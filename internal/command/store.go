@@ -5,6 +5,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/promptctl/lit2/internal/files"
 	"github.com/promptctl/lit2/internal/fold"
 	"github.com/promptctl/lit2/internal/store"
 )
@@ -13,62 +14,168 @@ import (
 // returned during one invocation, in the order they ran. Neither the store
 // nor the fold emits anything itself: their results carry their facts, and
 // the body that called them hands them here, so the event keeps one
-// emitter `[LAW:single-enforcer]`. The root records the store's opening
-// for every invocation, opened or why not; any other step that did not run
-// left nothing, and a fresh store's heads are a block of zeros
-// `[LAW:nothing-unseen]`.
+// emitter `[LAW:single-enforcer]`. A step that did not run left nothing,
+// and a fresh store's heads are a block of zeros `[LAW:nothing-unseen]`.
+// Whether the store opened is the place's the run ended in, not a store
+// step's result: see OpeningAt.
 type StoreFacts struct {
-	Opening   Opening
 	Heads     []store.Heads
 	Reads     []store.Scanned
 	Folds     []fold.FoldFacts
-	Appends   []store.Appended
+	Appends   []store.Appending
 	Publishes []store.Publishing
-	Inits     []Fresh
+	Creates   []Creation
+	Temps     []Leftovers
 }
 
-// Fresh is what admin init did to each identity file: created it, or
-// found it there already.
-type Fresh struct{ Checkout, Key store.Made }
-
-// Opening is the store an invocation's checkout opened, once, or why it has
-// none.
+// Leftovers is what one directory of the checkout's create-once files, or
+// its store's logs' directory, was found to hold of the temps creates
+// left, which no create of their name has reaped since: a crash's, said on
+// every command until a create reaps them `[LAW:no-silent-failure]`. A
+// directory is scanned, its temps none or some, or not scanned, and why,
+// so a directory with no temp is never said as one nobody looked in; a
+// scan that panicked is TempsScanBroke.
 //
 //sumtype:decl
-type Opening interface{ opening() }
+type Leftovers interface{ leftovers() }
 
-// Opened is a minted checkout's store.
-type Opened struct{ Store *store.Store }
-
-// Unopened is a place with no store: outside a checkout, in one not yet
-// minted, or one whose writer cannot be read.
-type Unopened struct{ Why error }
-
-func (Opened) opening()   {}
-func (Unopened) opening() {}
-
-func (f StoreFacts) empty() bool {
-	return f.Opening == nil && len(f.Heads)+len(f.Reads)+len(f.Folds)+len(f.Appends)+len(f.Publishes)+len(f.Inits) == 0
+// TempsScanned is the directory at Dir, listed: the temps it holds, none
+// or some.
+type TempsScanned struct {
+	Dir   string
+	Temps []string
 }
 
-// The store block as the line spells it: one object per step that ran,
-// and the reads summed, with torn bytes per ref.
+// TempsNotScanned is the directory at Dir, whose temps were not read, and
+// why.
+type TempsNotScanned struct {
+	Dir string
+	Why error
+}
+
+// TempsScanBroke is a scan that panicked, Broke, so no directory's temps
+// are known, those it had listed before the panic included.
+type TempsScanBroke struct{ Broke Internal }
+
+func (TempsScanned) leftovers()    {}
+func (TempsNotScanned) leftovers() {}
+func (TempsScanBroke) leftovers()  {}
+
+// Creation is one create-once a command ran: the file's path, and what
+// the create did, which a durable write and one whose sync failed say
+// apart `[LAW:no-silent-failure]`.
+type Creation struct {
+	Path    string
+	Placing files.Placing
+}
+
+// Landed is whether any append the facts hold wrote its frame, durable or
+// not: what the verbs block calls written.
+func (f StoreFacts) Landed() bool {
+	return slices.ContainsFunc(f.Appends, landed)
+}
+
+func landed(a store.Appending) (frame bool) {
+	switch a.(type) {
+	case store.Appended:
+		frame = true
+	case store.AppendedNotDurable:
+		frame = true
+	case store.NotAppended:
+		frame = false
+	}
+	return frame
+}
+
+// The store block as the line spells it: the opening, one object per step
+// that ran, and the reads summed, with torn bytes per ref.
 type (
 	storeLine struct {
-		Open    *openLine     `json:"open,omitempty"`
+		Open    openRow       `json:"open"`
 		Heads   []headsLine   `json:"heads,omitempty"`
 		Read    *readLine     `json:"read,omitempty"`
-		Append  []appendLine  `json:"append,omitempty"`
+		Append  []appendRow   `json:"append,omitempty"`
 		Publish []publishLine `json:"publish,omitempty"`
-		Init    []initLine    `json:"init,omitempty"`
+		Create  []createRow   `json:"create,omitempty"`
+		Temps   []tempsRow    `json:"temps,omitempty"`
 	}
-	initLine struct {
-		CheckoutCreated bool `json:"checkout_created"`
-		KeyCreated      bool `json:"key_created"`
+	// placedLine is a create that placed its file, durable: outcome
+	// placed.
+	placedLine struct {
+		Path    string `json:"path"`
+		Outcome string `json:"outcome"`
+		Made    string `json:"made"`
+		reapLine
 	}
-	openLine struct {
+	// placedNotDurableLine is a create that placed its file and whose
+	// sync failed: outcome not_durable, and why.
+	placedNotDurableLine struct {
+		Path    string `json:"path"`
+		Outcome string `json:"outcome"`
+		Made    string `json:"made"`
+		Why     string `json:"why"`
+		reapLine
+	}
+	// notPlacedLine is a create that placed nothing: outcome not_placed,
+	// why, and its own temp when it could not remove it.
+	notPlacedLine struct {
+		Path      string     `json:"path"`
+		Outcome   string     `json:"outcome"`
+		Why       string     `json:"why"`
+		TempsLeft []leftLine `json:"temps_left"`
+	}
+	// reapLine is what a create did about its name's temps: those it
+	// removed, those it could not, and why, and why it could not list them.
+	reapLine struct {
+		TempsReaped []string   `json:"temps_reaped"`
+		TempsLeft   []leftLine `json:"temps_left"`
+		Unlisted    string     `json:"unlisted,omitempty"`
+	}
+	// logLine is how an append came by its log: looked_up; created, its
+	// header the log's; existing, a racing create's header the log's; or
+	// none, and the reap of its create, or the temp its create left. Its
+	// log_sync is the sync of the log's name: synced, not_durable with
+	// log_sync_why, or none when it placed no log.
+	logLine struct {
+		Log        string `json:"log"`
+		LogSync    string `json:"log_sync"`
+		LogSyncWhy string `json:"log_sync_why,omitempty"`
+		reapLine
+	}
+	// scannedLine is a directory listed: scan scanned, and its temps,
+	// none or some.
+	scannedLine struct {
+		Dir   string   `json:"dir"`
+		Scan  string   `json:"scan"`
+		Temps []string `json:"temps"`
+	}
+	// notScannedLine is a directory whose temps were not read: scan
+	// not_scanned, and why.
+	notScannedLine struct {
+		Dir   string `json:"dir"`
+		Scan  string `json:"scan"`
+		Error string `json:"error"`
+	}
+	// scanBrokeLine is a scan that broke before it named a directory:
+	// scan broke, its panic, and its stack.
+	scanBrokeLine struct {
+		Scan  string `json:"scan"`
+		Error string `json:"error"`
+		Stack string `json:"stack"`
+	}
+	leftLine struct {
+		Name string `json:"name"`
+		Why  string `json:"why"`
+	}
+	// The store's opening: the writer it opened for, whose log the run's
+	// writes land in, or unopened. Why a store did not open is the place
+	// block's to say, so it is said once.
+	openedLine struct {
+		State  string `json:"state"`
+		Writer string `json:"writer"`
+	}
+	unopenedLine struct {
 		State string `json:"state"`
-		Why   string `json:"why,omitempty"`
 	}
 	headsLine struct {
 		RefsRead   int             `json:"refs_read"`
@@ -86,16 +193,47 @@ type (
 		IncompleteTailBytes uint64     `json:"incomplete_tail_bytes"`
 		Torn                []tornLine `json:"torn"`
 	}
+	// tornLine is a ref's torn spans, and how many were torn for each
+	// reason, every reason written, zeros included.
 	tornLine struct {
-		Ref   string `json:"ref"`
-		Spans int    `json:"torn_spans"`
-		Bytes uint64 `json:"torn_bytes"`
+		Ref   string  `json:"ref"`
+		Spans int     `json:"torn_spans"`
+		Bytes uint64  `json:"torn_bytes"`
+		Why   whyLine `json:"why"`
 	}
-	appendLine struct {
-		Records    int    `json:"records"`
-		Bytes      int    `json:"bytes"`
-		LogUntil   uint64 `json:"log_until"`
-		LogCreated bool   `json:"log_created"`
+	whyLine struct {
+		Truncated       int `json:"truncated"`
+		NoMagic         int `json:"no_magic"`
+		OverBound       int `json:"over_bound"`
+		CRCMismatch     int `json:"crc_mismatch"`
+		BadRecordLength int `json:"bad_record_length"`
+		NoRecords       int `json:"no_records"`
+	}
+	// appendedLine is an append that landed its frame, durable: outcome
+	// appended.
+	appendedLine struct {
+		Outcome  string `json:"outcome"`
+		Records  int    `json:"records"`
+		Bytes    int    `json:"bytes"`
+		LogUntil uint64 `json:"log_until"`
+		logLine
+	}
+	// appendedNotDurableLine is an append that landed its frame and whose
+	// sync failed: outcome not_durable, and why.
+	appendedNotDurableLine struct {
+		Outcome  string `json:"outcome"`
+		Records  int    `json:"records"`
+		Bytes    int    `json:"bytes"`
+		LogUntil uint64 `json:"log_until"`
+		Why      string `json:"why"`
+		logLine
+	}
+	// notAppendedLine is an append that wrote no frame: outcome
+	// not_appended, and why.
+	notAppendedLine struct {
+		Outcome string `json:"outcome"`
+		Why     string `json:"why"`
+		logLine
 	}
 	publishLine struct {
 		Outcome        string `json:"outcome"`
@@ -112,13 +250,45 @@ type (
 	}
 )
 
-// storeBlock is the facts as the line's store block, or nil when no store
-// step ran.
-func storeBlock(f StoreFacts) *storeLine {
-	if f.empty() {
-		return nil
-	}
-	l := &storeLine{Open: open(f.Opening)}
+// appendRow is one append as the line spells it; its outcome says which
+// `[LAW:types-are-the-program]`.
+//
+//sumtype:decl
+type appendRow interface{ appendRow() }
+
+// createRow is one create as the line spells it; its outcome says which.
+//
+//sumtype:decl
+type createRow interface{ createRow() }
+
+// tempsRow is one directory's temps as the line spells it; its scan says
+// which.
+//
+//sumtype:decl
+type tempsRow interface{ tempsRow() }
+
+// openRow is the store's opening as the line spells it; its state says
+// which.
+//
+//sumtype:decl
+type openRow interface{ openRow() }
+
+func (openedLine) openRow()               {}
+func (unopenedLine) openRow()             {}
+func (appendedLine) appendRow()           {}
+func (appendedNotDurableLine) appendRow() {}
+func (notAppendedLine) appendRow()        {}
+func (placedLine) createRow()             {}
+func (placedNotDurableLine) createRow()   {}
+func (notPlacedLine) createRow()          {}
+func (scannedLine) tempsRow()             {}
+func (notScannedLine) tempsRow()          {}
+func (scanBrokeLine) tempsRow()           {}
+
+// storeBlock is the facts as the line's store block, its store opened as o
+// says.
+func storeBlock(o Opening, f StoreFacts) storeLine {
+	l := storeLine{Open: open(o)}
 	for _, h := range f.Heads {
 		hl := headsLine{RefsRead: h.RefsRead, LogsRead: h.LogsRead, Streams: len(h.Streams), Unreadable: []badStreamLine{}}
 		for _, u := range h.Unreadable {
@@ -130,15 +300,113 @@ func storeBlock(f StoreFacts) *storeLine {
 		l.Read = reads(f.Reads)
 	}
 	for _, a := range f.Appends {
-		l.Append = append(l.Append, appendLine{Records: a.Records, Bytes: a.Bytes, LogUntil: uint64(a.Until.At), LogCreated: created(a.Log)})
+		l.Append = append(l.Append, appendOf(a))
 	}
 	for _, p := range f.Publishes {
 		l.Publish = append(l.Publish, publish(p))
 	}
-	for _, in := range f.Inits {
-		l.Init = append(l.Init, initLine{CheckoutCreated: created(in.Checkout), KeyCreated: created(in.Key)})
+	for _, c := range f.Creates {
+		l.Create = append(l.Create, createOf(c))
+	}
+	for _, left := range f.Temps {
+		l.Temps = append(l.Temps, tempsOf(left))
 	}
 	return l
+}
+
+// tempsOf is a directory's temps: scanned, and those it holds, or not
+// scanned, and why. Each builder below is a switch over its sum that
+// gochecksumtype holds exhaustive, so no variant goes unspelled.
+func tempsOf(l Leftovers) (row tempsRow) {
+	switch l := l.(type) {
+	case TempsScanned:
+		row = scannedLine{Dir: l.Dir, Scan: "scanned", Temps: append([]string{}, l.Temps...)}
+	case TempsNotScanned:
+		row = notScannedLine{Dir: l.Dir, Scan: "not_scanned", Error: l.Why.Error()}
+	case TempsScanBroke:
+		row = scanBrokeLine{Scan: "broke", Error: l.Broke.Error(), Stack: string(l.Broke.Stack())}
+	}
+	return row
+}
+
+// appendOf is an append as the line spells it: appended, not_durable with
+// the failed sync, or not_appended and why, each with how it came by its
+// log.
+func appendOf(a store.Appending) (row appendRow) {
+	switch a := a.(type) {
+	case store.Appended:
+		row = appendedLine{Outcome: "appended", Records: a.Records, Bytes: a.Bytes, LogUntil: uint64(a.Until.At), logLine: logOf(a.Log)}
+	case store.AppendedNotDurable:
+		row = appendedNotDurableLine{Outcome: "not_durable", Records: a.Records, Bytes: a.Bytes, LogUntil: uint64(a.Until.At), Why: a.Why.Error(), logLine: logOf(a.Log)}
+	case store.NotAppended:
+		row = notAppendedLine{Outcome: "not_appended", Why: a.Why.Error(), logLine: logOf(a.Log)}
+	}
+	return row
+}
+
+// logOf is how an append came by its log, and the sync of its name.
+func logOf(l store.LogAttempt) (line logLine) {
+	switch l := l.(type) {
+	case store.NoLog:
+		line = logLine{Log: "none", LogSync: "none", reapLine: reapLine{TempsReaped: []string{}, TempsLeft: leftOf(l.Left)}}
+	case store.LogLookedUp:
+		line = placedLog(l)
+	case store.LogCreated:
+		line = placedLog(l)
+	case store.LogNotDurable:
+		line = placedLog(l.Log)
+		line.LogSync, line.LogSyncWhy = "not_durable", l.Why.Error()
+	}
+	return line
+}
+
+// placedLog is a log looked up or created, its name's sync passing.
+func placedLog(l store.LogPlaced) (line logLine) {
+	switch l := l.(type) {
+	case store.LogLookedUp:
+		line = logLine{Log: "looked_up", reapLine: reapOf(files.Reap{})}
+	case store.LogCreated:
+		line = logLine{Log: made(l.Made), reapLine: reapOf(l.Reap)}
+	}
+	line.LogSync = "synced"
+	return line
+}
+
+// createOf is a create as the line spells it: placed, not_durable with the
+// failed sync, or not_placed and why.
+func createOf(c Creation) (row createRow) {
+	switch p := c.Placing.(type) {
+	case files.Placed:
+		row = placedLine{Path: c.Path, Outcome: "placed", Made: made(p.Made), reapLine: reapOf(p.Reap)}
+	case files.PlacedNotDurable:
+		row = placedNotDurableLine{Path: c.Path, Outcome: "not_durable", Made: made(p.Made), Why: p.Why.Error(), reapLine: reapOf(p.Reap)}
+	case files.NotPlaced:
+		row = notPlacedLine{Path: c.Path, Outcome: "not_placed", Why: p.Why.Error(), TempsLeft: leftOf(p.Left)}
+	}
+	return row
+}
+
+func reapOf(r files.Reap) reapLine {
+	l := reapLine{TempsReaped: append([]string{}, r.Reaped...), TempsLeft: leftOf(r.Left)}
+	if r.Unlisted != nil {
+		l.Unlisted = r.Unlisted.Error()
+	}
+	return l
+}
+
+func leftOf(ls []files.Leftover) []leftLine {
+	l := []leftLine{}
+	for _, left := range ls {
+		l = append(l, leftLine{Name: left.Name, Why: left.Why.Error()})
+	}
+	return l
+}
+
+func made(m files.Made) string {
+	if created(m) {
+		return "created"
+	}
+	return "existing"
 }
 
 // publish is a publish as the line spells it. Nothing to publish touched no
@@ -162,12 +430,13 @@ func reads(rs []store.Scanned) *readLine {
 	for _, r := range rs {
 		l.FramesRead += len(r.Scan.Frames)
 		l.BytesRead += uint64(r.Scan.Until - r.Range.From)
-		l.IncompleteTailBytes += uint64(r.Scan.Until - r.Scan.End)
+		l.IncompleteTailBytes += r.Scan.InFlight().Len()
 		name := string(r.Range.Stream.Ref.Name())
 		t := torn[name]
 		for _, s := range r.Scan.Torn {
 			t.Spans++
 			t.Bytes += s.Len()
+			t.Why.count(s.Why)
 		}
 		if t.Spans > 0 {
 			t.Ref = name
@@ -180,11 +449,31 @@ func reads(rs []store.Scanned) *readLine {
 	return l
 }
 
-func created(o store.Made) bool {
+// count is w with one more span torn for r.
+func (w *whyLine) count(r store.Refusal) {
+	switch r.(type) {
+	case store.Truncated:
+		w.Truncated++
+	case store.NoMagic:
+		w.NoMagic++
+	case store.OverBound:
+		w.OverBound++
+	case store.CRCMismatch:
+		w.CRCMismatch++
+	case store.BadRecordLength:
+		w.BadRecordLength++
+	case store.NoRecords:
+		w.NoRecords++
+	default:
+		panic(fmt.Sprintf("command: %T is not a Refusal", r))
+	}
+}
+
+func created(o files.Made) bool {
 	switch o {
-	case store.Created:
+	case files.Created:
 		return true
-	case store.Existing:
+	case files.Existing:
 		return false
 	}
 	panic(fmt.Sprintf("command: %d is not a Made", uint8(o)))
@@ -216,15 +505,13 @@ func prior(p store.Prior) (kept, commit, why string) {
 	panic(fmt.Sprintf("command: %T is not a Prior", p))
 }
 
-// open is the opening as the line spells it, absent when none was recorded.
-func open(o Opening) *openLine {
+// open is o as the line spells it.
+func open(o Opening) openRow {
 	switch o := o.(type) {
-	case nil:
-		return nil
-	case Opened:
-		return &openLine{State: "opened"}
-	case Unopened:
-		return &openLine{State: "unopened", Why: o.Why.Error()}
+	case Opens:
+		return openedLine{State: "opened", Writer: o.Writer.Checkout.String()}
+	case NoStore:
+		return unopenedLine{State: "unopened"}
 	}
 	panic(fmt.Sprintf("command: %T is not an Opening", o))
 }

@@ -5,6 +5,7 @@ import (
 
 	"github.com/promptctl/lit2/internal/cli"
 	"github.com/promptctl/lit2/internal/command"
+	"github.com/promptctl/lit2/internal/commandname"
 	"github.com/promptctl/lit2/internal/events"
 	"github.com/promptctl/lit2/internal/fold"
 	"github.com/promptctl/lit2/internal/git"
@@ -24,53 +25,55 @@ func foldEnv(workers int) fold.Env {
 	return env
 }
 
-// opened is a run whose store opened and folded, the Open and Fold steps
-// (specifications/code-layout.md, "One command, start to finish"): the
-// store, the checkout it is minted for, and the state.
+// opened is a run whose store opened and folded, §5 steps 1 and 3: the
+// writer and its store, the founding, and the state.
 type opened struct {
 	body
-	store    command.Opened
+	writer
 	founding fold.Founding
-	checkout git.Checkout
-	id       command.Minted
 	folded   fold.Folded
 }
 
-// open opens the run's store and folds it, or fails as an environment that
-// has none, or whose store no enrollment founded: only admin init, which
-// founds it, reads such a store.
+// open folds the run's store, or fails as an environment that has none,
+// or whose store no enrollment founded: only admin init, which founds it,
+// reads such a store.
 func (r body) open() (opened, error) {
-	switch o := r.p.Store.(type) {
-	case command.Opened:
-		in := r.p.Place.(command.InCheckout) // a store opens only for a minted checkout
-		op, err := r.openAs(o, in.Checkout, in.Identity.(command.Minted))
-		if err != nil {
-			return opened{}, err
-		}
-		if err := unjudged(op.folded.State.Policy(), in.Checkout); err != nil {
-			return opened{}, err
-		}
-		return op, nil
-	case command.Unopened:
-		return opened{}, storeFailure{err: o.Why}
-	}
-	panic(fmt.Sprintf("root: %T is not an Opening", r.p.Store))
-}
-
-// openAs folds o, the store of c minted as id, seeded with the founding
-// its clone pinned.
-func (r body) openAs(o command.Opened, c git.Checkout, id command.Minted) (opened, error) {
-	shared, _ := r.p.IdentityFiles(c)
-	founding, err := pinned(shared)
+	op, err := r.openFounded()
 	if err != nil {
 		return opened{}, err
 	}
-	folded, err := replay(r.p.Fold, founding, o.Store, r.rec.Stored)
+	if err := unjudged(op.folded.State.Policy(), op.checkout); err != nil {
+		return opened{}, err
+	}
+	return op, nil
+}
+
+// openFounded folds the store r's place opens, seeded with the founding
+// its clone pinned, or fails as an environment that has none: the one way
+// a body opens a store, admin init's after its mint included, so the store
+// opened is always the place's `[LAW:one-source-of-truth]`.
+func (r body) openFounded() (opened, error) {
+	switch o := command.OpeningAt(r.run.Place()).(type) {
+	case command.Opens:
+		return r.openAs(r.p.writerOf(o))
+	case command.NoStore:
+		return opened{}, storeFailure{err: o.Why}
+	}
+	panic(fmt.Sprintf("root: %T is not an Opening", command.OpeningAt(r.run.Place())))
+}
+
+// openAs folds w's store, seeded with the founding its clone pinned.
+func (r body) openAs(w writer) (opened, error) {
+	founding, err := pinned(r.p.Pin(w.checkout))
+	if err != nil {
+		return opened{}, err
+	}
+	folded, err := replay(r.p.Fold, founding, w.store, r.run.Stored())
 	if err != nil {
 		return opened{}, storeFailure{err: err}
 	}
-	r.rec.Policy.Founding, r.rec.Policy.Under = founding, folded.State.Policy()
-	return opened{body: r, store: o, founding: founding, checkout: c, id: id, folded: folded}, nil
+	r.run.Policy().Founding, r.run.Policy().Under = founding, folded.State.Policy()
+	return opened{body: r, writer: w, founding: founding, folded: folded}, nil
 }
 
 // stored runs do on the run's store, opened and folded.
@@ -100,23 +103,21 @@ func replay(env fold.Env, founding fold.Founding, s *store.Store, stored *comman
 // mint signs drafts as one frame of events after the folded state,
 // written under the version ref names.
 func (o opened) mint(drafts []events.Draft, ref git.ObjectID) (events.Minted, error) {
-	ctx := events.Context{Writer: o.id.Checkout, Agent: o.p.Agent, ConfigRef: ref, Policy: o.folded.State.Cites(),
-		Frontier: o.folded.State.Frontier(), Known: o.folded.State.Known(), Now: o.now}
+	ctx := events.Context{Writer: o.id.Checkout, Agent: command.AgentOf(o.p.LitAgent), ConfigRef: ref, Policy: o.folded.State.Cites(),
+		Frontier: o.folded.State.Frontier(), Known: o.folded.State.Known(), Now: o.now()}
 	m, err := events.Mint(ctx, events.NewDrafts(drafts[0], drafts[1:]...), o.id.Key.Signer(), o.p.Entropy)
 	if err != nil {
-		return events.Minted{}, command.Internal{Err: fmt.Errorf("minting: %w", err)}
+		return events.Minted{}, command.Broke(fmt.Errorf("minting: %w", err))
 	}
 	return m, nil
 }
 
-// append writes m's frame to the store, recording what it wrote.
+// append writes m's frame to the store, said by w. Only a frame that
+// never landed fails it: one that landed and whose sync failed is written,
+// which every later read sees, so the caller goes on and says what it
+// wrote, and w then ends the run notDurable.
 func (o opened) append(m events.Minted) error {
-	appended, err := o.store.Store.Append(m.Batch)
-	if err != nil {
-		return storeFailure{err: err}
-	}
-	o.rec.Stored.Appends = append(o.rec.Stored.Appends, appended)
-	return nil
+	return o.writes().appended(o.store.Append(m.Batch))
 }
 
 // storeFailure is a verb that has no store to read, or whose store failed
@@ -132,7 +133,7 @@ func (storeFailure) Reason() string      { return "store" }
 type unenrolled struct{}
 
 func (unenrolled) Error() string {
-	return "this clone names no founding enrollment, so no policy says who may write: lit2 admin init founds the store, or adopts the one " + string(FoundingFile) + " names"
+	return fmt.Sprintf("this clone names no founding enrollment, so no policy says who may write: lit2 %s founds the store, or adopts the one %s names", commandname.Init(), foundingPath())
 }
 func (unenrolled) Class() reason.Class { return reason.ClassEnvironment }
 func (unenrolled) Reason() string      { return "policy" }

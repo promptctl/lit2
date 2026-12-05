@@ -3,35 +3,53 @@ package root
 import (
 	"errors"
 	"fmt"
-	"path/filepath"
 
+	"github.com/promptctl/lit2/internal/commandname"
 	"github.com/promptctl/lit2/internal/events"
+	"github.com/promptctl/lit2/internal/files"
 	"github.com/promptctl/lit2/internal/fold"
 	"github.com/promptctl/lit2/internal/git"
 	"github.com/promptctl/lit2/internal/reason"
-	"github.com/promptctl/lit2/internal/store"
+	"github.com/promptctl/lit2/internal/verbs"
 )
 
 // A store's founding is named by the clone, never by the events, which any
-// writer can mint to sort first (specifications/access.md, "Enrollment and
-// joining"): the pin, in the clone's shared dir
-// beside its key, seeds every fold of its store, and is written once, by
-// the init that founds the store or adopts the committed FoundingFile. No
-// command moves it: a clone joins another store only when a person removes
-// the pin.
-const (
-	pinFile      store.Path = "founding"
-	FoundingFile store.Path = ".lit/founding"
+// writer can mint to sort first (§3.17): the pin, in the clone's shared
+// dir, seeds every fold of its store, and is written once, by the init
+// that founds the store or adopts the committed FoundingFile. No command
+// moves it: a clone joins another store only when a person removes the
+// pin.
+var (
+	pinFile      = files.MustName("founding")
+	foundingFile = files.MustName("founding")
 )
 
-// pinPath is the pin's path in c, as a failure names it.
-func pinPath(c git.Checkout) string { return filepath.Join(c.SharedDir(), string(pinFile)) }
+// FoundingFile is the founding file's name in the work tree's .lit.
+func FoundingFile() files.Name { return foundingFile }
 
-// pinned is the founding the clone's pin names, NoFounding before init
-// writes one.
-func pinned(shared store.Files) (fold.Founding, error) {
-	id, err := read(shared, pinFile, events.ReadEventIDFile)
-	var none store.NotFound
+// foundingPath is FoundingFile's path from the work tree's root, as a
+// message names it.
+func foundingPath() string { return verbs.LitPath(foundingFile) }
+
+// pinDir is the directory of c's pin: the clone's shared dir, which every
+// worktree of the clone reads, so one pin seeds every fold of its store.
+// It is the pin's own, whatever directory the principal's key is in.
+func pinDir(c git.Checkout) files.Dir { return c.Shared() }
+
+// pinFiles is the files of c's pin on disk, a port of its own, its syncs
+// kept by u, which the identity's ports over the same directory share.
+func pinFiles(u *files.Durability) func(git.Checkout) files.Files {
+	return func(c git.Checkout) files.Files { return files.At(pinDir(c), u) }
+}
+
+// pinPath is the pin's path in c, as a failure names it.
+func pinPath(c git.Checkout) string { return pinDir(c).PathOf(pinFile) }
+
+// pinned is the founding the clone's pin, in pins, names, NoFounding
+// before init writes one.
+func pinned(pins files.Files) (fold.Founding, error) {
+	id, err := read(pins, pinFile, events.ReadEventIDFile)
+	var none files.NotFound
 	switch {
 	case errors.As(err, &none):
 		return fold.NoFounding{}, nil
@@ -43,11 +61,13 @@ func pinned(shared store.Files) (fold.Founding, error) {
 
 // pin names e the clone's founding unless a pin exists, and reads it
 // back, so a race to pin seeds every fold with the winner's.
-func pin(shared store.Files, e events.EventID) (fold.FoundedBy, error) {
-	if _, err := shared.CreateOnce(pinFile, e.FileText()); err != nil {
+func pin(w writes, pins onceFile, e events.EventID) (fold.FoundedBy, error) {
+	// a pin whose sync failed is written: the run reads it back and goes
+	// on, and w ends it notDurable
+	if err := w.create(pins, e.FileText()); err != nil {
 		return fold.FoundedBy{}, storeFailure{err: fmt.Errorf("writing the founding pin: %w", err)}
 	}
-	f, err := pinned(shared)
+	f, err := pinned(pins.files)
 	if err != nil {
 		return fold.FoundedBy{}, err
 	}
@@ -60,8 +80,8 @@ func pin(shared store.Files, e events.EventID) (fold.FoundedBy, error) {
 
 // adopt pins the founding FoundingFile in tree names, when the clone pins
 // none: a clone adopts the committed founding once.
-func adopt(shared, tree store.Files) error {
-	f, err := pinned(shared)
+func adopt(w writes, pins onceFile, tree files.Files) error {
+	f, err := pinned(pins.files)
 	if err != nil {
 		return err
 	}
@@ -73,40 +93,40 @@ func adopt(shared, tree store.Files) error {
 		return err
 	}
 	if n, names := named.(fold.FoundedBy); names {
-		_, err = pin(shared, n.Enrollment)
+		_, err = pin(w, pins, n.Enrollment)
 	}
 	return err
 }
 
 // foundingFileIn is the founding FoundingFile names in tree, NoFounding
 // when there is none.
-func foundingFileIn(tree store.Files) (fold.Founding, error) {
-	id, err := read(tree, FoundingFile, events.ReadEventIDFile)
-	var none store.NotFound
+func foundingFileIn(tree files.Files) (fold.Founding, error) {
+	id, err := read(tree, foundingFile, events.ReadEventIDFile)
+	var none files.NotFound
 	switch {
 	case errors.As(err, &none):
 		return fold.NoFounding{}, nil
 	case err != nil:
-		return nil, workspaceFailure{err: fmt.Errorf("reading %s: %w", FoundingFile, err)}
+		return nil, workspaceFailure{err: fmt.Errorf("reading %s: %w", foundingPath(), err)}
 	}
 	return fold.FoundedBy{Enrollment: id}, nil
 }
 
-// writeFoundingFile writes FoundingFile naming f, the founding pinned at
-// pin, into tree unless the file exists, and refuses a file that names
+// writeFoundingFile writes FoundingFile, at file, naming f, the founding
+// pinned at pin, unless the file exists, and refuses a file that names
 // another founding: the pin stands, and the file is what the next clone
 // adopts.
-func writeFoundingFile(tree store.Files, f fold.FoundedBy, pin string) error {
-	if _, err := tree.CreateOnce(FoundingFile, f.Enrollment.FileText()); err != nil {
-		return workspaceFailure{err: fmt.Errorf("writing %s: %w", FoundingFile, err)}
+func writeFoundingFile(w writes, file onceFile, f fold.FoundedBy, pin string) error {
+	if err := w.create(file, f.Enrollment.FileText()); err != nil {
+		return workspaceFailure{err: fmt.Errorf("writing %s: %w", foundingPath(), err)}
 	}
-	got, err := foundingFileIn(tree)
+	got, err := foundingFileIn(file.files)
 	if err != nil {
 		return err
 	}
 	switch got := got.(type) {
 	case fold.NoFounding:
-		return workspaceFailure{err: fmt.Errorf("%s written is not there", FoundingFile)}
+		return workspaceFailure{err: fmt.Errorf("%s written is not there", foundingPath())}
 	case fold.FoundedBy:
 		if got != f {
 			return foundingContradicted{pinned: f, file: got, pin: pin}
@@ -143,7 +163,7 @@ type foundingAbsent struct {
 
 func (f foundingAbsent) Error() string {
 	return fmt.Sprintf("this store was founded by enrollment %s, which it does not hold yet: it arrives when this clone syncs. If %s is not the store this clone joins, remove the pin at %s: %s",
-		f.Enrollment, f.Enrollment, f.pin, afterUnpin)
+		f.Enrollment, f.Enrollment, f.pin, afterUnpin())
 }
 func (foundingAbsent) Class() reason.Class { return reason.ClassEnvironment }
 func (foundingAbsent) Reason() string      { return "policy" }
@@ -168,13 +188,15 @@ type foundingCarried struct {
 
 func (f foundingCarried) Error() string {
 	return fmt.Sprintf("this store's founding, enrollment %s, is carried as %s, so no policy says who may write: if its suite is unknown, upgrade lit2; if the pin at %s names the wrong event, remove it: %s",
-		f.Enrollment, fold.ReasonName(f.Why), f.pin, afterUnpin)
+		f.Enrollment, fold.ReasonName(f.Why), f.pin, afterUnpin())
 }
 func (foundingCarried) Class() reason.Class { return reason.ClassEnvironment }
 func (foundingCarried) Reason() string      { return "policy" }
 
 // afterUnpin is what admin init does in a clone whose pin a person removed.
-const afterUnpin = "lit2 admin init then adopts the founding " + string(FoundingFile) + " names, or founds the store when there is no file"
+func afterUnpin() string {
+	return fmt.Sprintf("lit2 %s then adopts the founding %s names, or founds the store when there is no file", commandname.Init(), foundingPath())
+}
 
 // unwritten is a founding frame whose append failed after its enrollment
 // was pinned: the store does not hold the founding the pin names.
@@ -184,7 +206,7 @@ type unwritten struct {
 }
 
 func (u unwritten) Error() string {
-	return fmt.Sprintf("%v; the pin at %s names the founding this run did not write: remove it, and %s", u.err, u.pin, afterUnpin)
+	return fmt.Sprintf("%v; the pin at %s names the founding this run did not write: remove it, and %s", u.err, u.pin, afterUnpin())
 }
 func (unwritten) Class() reason.Class { return reason.ClassEnvironment }
 func (unwritten) Reason() string      { return "store" }
@@ -194,7 +216,7 @@ func (unwritten) Reason() string      { return "store" }
 type foundingRaced struct{ won fold.FoundedBy }
 
 func (f foundingRaced) Error() string {
-	return fmt.Sprintf("another checkout of this clone founded its store first, by enrollment %s: lit2 admin init again joins it", f.won.Enrollment)
+	return fmt.Sprintf("another checkout of this clone founded its store first, by enrollment %s: lit2 %s again joins it", f.won.Enrollment, commandname.Init())
 }
 func (foundingRaced) Class() reason.Class { return reason.ClassEnvironment }
 func (foundingRaced) Reason() string      { return "founding" }
@@ -208,8 +230,8 @@ type foundingContradicted struct {
 }
 
 func (c foundingContradicted) Error() string {
-	return fmt.Sprintf("this clone's store was founded by enrollment %s, which its pin at %s names, and %s names %s: the pin stands. If %s is the store this clone joins, remove the pin and run lit2 admin init again",
-		c.pinned.Enrollment, c.pin, FoundingFile, c.file.Enrollment, c.file.Enrollment)
+	return fmt.Sprintf("this clone's store was founded by enrollment %s, which its pin at %s names, and %s names %s: the pin stands. If %s is the store this clone joins, remove the pin and run lit2 %s again",
+		c.pinned.Enrollment, c.pin, foundingPath(), c.file.Enrollment, c.file.Enrollment, commandname.Init())
 }
 func (foundingContradicted) Class() reason.Class { return reason.ClassEnvironment }
 func (foundingContradicted) Reason() string      { return "founding" }

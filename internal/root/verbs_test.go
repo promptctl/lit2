@@ -2,13 +2,15 @@ package root
 
 import (
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/promptctl/lit2/internal/assets"
 	"github.com/promptctl/lit2/internal/command"
+	"github.com/promptctl/lit2/internal/commandname"
+	"github.com/promptctl/lit2/internal/files"
 	"github.com/promptctl/lit2/internal/git"
-	"github.com/promptctl/lit2/internal/store"
 )
 
 // session is one twin run many times, as a person in one checkout does.
@@ -62,7 +64,7 @@ func (s session) refused(reason string, args ...string) said {
 	s.t.Helper()
 	r := s.lit(args...)
 	if r.status != 1 || reasonOf(r.event) != reason {
-		s.t.Fatalf("lit2 %q: status %d, stderr %q; want refused as %s", args, r.status, r.err, reason)
+		s.t.Fatalf("lit2 %q: status %d, reason %q, stderr %q; want refused as %s", args, r.status, reasonOf(r.event), r.err, reason)
 	}
 	if r.out != "" {
 		s.t.Errorf("lit2 %q was refused and printed %q", args, r.out)
@@ -295,7 +297,7 @@ func TestPlacementIsTheNodesAddedTo(t *testing.T) {
 	}
 	s.refused("not_on_level", "add", s1+"/children", "{title: x}")
 	s.refused("not_on_level", "get", m2q+"/status")
-	// a label on the feature grooms its stories
+	// scenarios.md §2 step 5: a label on the feature grooms its stories
 	s.ok("add", m2q+"/labels", "ready")
 	if got := s.ok("get", s1+"/ready"); got != "unmet description (ready)\n" {
 		t.Errorf("a story under a ready feature reads %q; want only description unmet", got)
@@ -357,8 +359,14 @@ func TestInitPrintsThePrincipal(t *testing.T) {
 	if r.out != "principal "+twinKey().Principal().String()+"\n" {
 		t.Errorf("admin init printed %q", r.out)
 	}
-	if got := r.event.Store.Inits; len(got) != 1 || got[0] != (command.Fresh{Checkout: store.Existing, Key: store.Existing}) {
-		t.Errorf("admin init's event records %+v; want both files found", got)
+	found := files.Placed{Made: files.Existing}
+	want := []command.Creation{
+		{Path: command.PathOf(command.IDFile{}, twinCheckout), Placing: found},
+		{Path: command.PathOf(command.PrincipalFile{}, twinCheckout), Placing: found},
+		{Path: litDir(twinCheckout).PathOf(foundingFile), Placing: found},
+	}
+	if got := r.event.Store.Creates; !reflect.DeepEqual(got, want) {
+		t.Errorf("admin init's event records %+v; want exactly %+v: both identity files and the founding file found, each by its path, durable", got, want)
 	}
 	if again := s.ok("admin", "init"); again != r.out {
 		t.Errorf("a second init printed %q; want %q", again, r.out)
@@ -383,14 +391,14 @@ func TestAnItemReadsItsFieldsThenItsComments(t *testing.T) {
 
 // TestABareLit2IsTheBoardOfAnEmptyWorkspace: a fresh workspace reads its
 // homes, no lanes, and nothing next out of none considered, and bare lit2
-// is that read.
+// is that read (scenarios.md 1).
 func TestABareLit2IsTheBoardOfAnEmptyWorkspace(t *testing.T) {
 	s := newSession(t)
 	want := "$ = /\n$/children\tunassigned · home\n$/children\tunfiled · home\n" + integrityRow + membersRow + "$/next\tlanes considered: 0\n" + policyRows + workspaceRow
 	if got := s.ok(); got != want {
 		t.Errorf("a bare lit2 prints\n%s\nwant\n%s", got, want)
 	}
-	if r := s.lit(); r.event.Command.Name != "get" || len(r.event.Command.Paths) != 1 || r.event.Command.Paths[0] != "/" {
+	if r := s.lit(); r.event.Command.Name != commandname.Get() || len(r.event.Command.Paths) != 1 || r.event.Command.Paths[0] != "/" {
 		t.Errorf("a bare lit2 records %+v; want a get of /", r.event.Command)
 	}
 }
@@ -398,7 +406,7 @@ func TestABareLit2IsTheBoardOfAnEmptyWorkspace(t *testing.T) {
 // TestTheBoardIsTheTreeTheLanesAndNext: get / shows every node with its
 // stage, each at the children row of the node holding it, each leaf its own lane in the order it was filed, and next the
 // first lane's head; once that head is done, next serves the second
-// (at slice 1's depth).
+// (scenarios.md 2 and 14, at slice 1's depth).
 func TestTheBoardIsTheTreeTheLanesAndNext(t *testing.T) {
 	s := newSession(t)
 	feature := filed(t, s.ok("add", "unfiled/children", "{title: board}"))

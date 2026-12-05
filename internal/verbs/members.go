@@ -14,8 +14,7 @@ import (
 
 // The governed paths: the policy's members, a member's role, the owner
 // threshold and the approvals, each written as a proposal of the policy's
-// next version or an approval of one (specifications/access.md, "The
-// policy").
+// next version or an approval of one (architecture.md §3.18).
 const (
 	membersPath   field.Path = "members"
 	rolePath      field.Path = "role"
@@ -260,7 +259,7 @@ func memberOf(in events.Policy, v field.Literal) (events.PrincipalID, events.Nam
 		return events.PrincipalID{}, events.Name{}, refuse("value", `a member is {principal: "did:key:…", role: …}`)
 	}
 	if held, ok := in.Role(id); ok {
-		return events.PrincipalID{}, events.Name{}, refuse("value", "%s is already a member, as %s: set /members/%s/role moves it", id, held, id)
+		return events.PrincipalID{}, events.Name{}, refuse("value", "%s is already a member, as %s: %s /members/%s/role moves it", id, held, Set, id)
 	}
 	return id, role, nil
 }

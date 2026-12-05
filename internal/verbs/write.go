@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/promptctl/lit2/internal/address"
+	"github.com/promptctl/lit2/internal/commandname"
 	"github.com/promptctl/lit2/internal/config"
 	"github.com/promptctl/lit2/internal/evaluate"
 	"github.com/promptctl/lit2/internal/events"
@@ -26,14 +27,15 @@ const (
 	Rm
 )
 
+// String is the verb as a person types it: its command's name.
 func (v Verb) String() string {
 	switch v {
 	case Set:
-		return "set"
+		return commandname.Set().String()
 	case Add:
-		return "add"
+		return commandname.Add().String()
 	case Rm:
-		return "rm"
+		return commandname.Rm().String()
 	}
 	panic(fmt.Sprintf("verbs: %d is not a Verb", uint8(v)))
 }
@@ -209,7 +211,7 @@ func Compile(w World, verb Verb, operands []Operand, stdin func() (string, error
 	for i, ks := range claims {
 		for _, k := range ks {
 			if seen[k] {
-				c.Operands[i] = Refused{Text: operands[i].Path, Reason: "twice", Err: k.twice(operands[i].Path)}
+				c.Operands[i] = Refused{Text: operands[i].Path, Reason: "twice", err: k.twice(operands[i].Path)}
 				break
 			}
 			seen[k] = true
@@ -272,13 +274,18 @@ type Accepted struct {
 }
 
 // Refused is an operand that did not: why, and for an address, the
-// detail that names its paths. A value's text is never in it.
+// detail that names its paths. A value's text is never in it. Its error is
+// unexported: every refusal this package makes sets it, and the zero a
+// false Refusal returns beside its false holds none.
 type Refused struct {
 	Text   string
 	Reason string
-	Err    error
+	err    error
 	Detail string
 }
+
+// Err is the refusal's error, the command's when it is the first.
+func (r Refused) Err() error { return r.err }
 
 func (Accepted) result() {}
 func (Refused) result()  {}
@@ -287,7 +294,7 @@ func (Refused) result()  {}
 // the twice pass reads. A refused operand overwrites nothing.
 func (c *Compiled) operand(w World, verb Verb, n int, op Operand, stdin func() (string, error), created *int) (Result, []claim) {
 	no := func(r *refusal) (Result, []claim) {
-		return Refused{Text: op.Path, Reason: r.reason, Err: r.err, Detail: r.detail}, nil
+		return Refused{Text: op.Path, Reason: r.reason, err: r.err, Detail: r.detail}, nil
 	}
 	x, r := expand(w, verb, op, stdin, created)
 	if r != nil {
@@ -413,7 +420,7 @@ func fieldOf(r config.Row, path field.Path) (field.FieldDecl, *refusal) {
 
 // value reads an operand's value. `-` is standard input, which the literal
 // grammar never reads: verbatim less one final newline, and for a set one
-// member per line, so a list of names pipes in (specifications/command-line.md,
+// member per line, so a list of names pipes in (path-addressed-cli.md
 // "Values"). Any other value is read by the literal grammar alone.
 func (x *expanded) value(op Operand, stdin func() (string, error), d field.FieldDecl) (field.Literal, *refusal) {
 	if op.Value != Stdin {
@@ -460,7 +467,7 @@ func (x *expanded) rm(w World) *refusal {
 		}
 		r, err := w.Schema().Table().Find(x.addr.Place, field.Deleted)
 		if err != nil {
-			return refuse("not_removable", "%s has no deleted flag: the root and a home are the tree's, and rm removes an item, a comment or a member", x.addr)
+			return refuse("not_removable", "%s has no deleted flag: the root and a home are the tree's, and %s removes an item, a comment or a member", x.addr, Rm)
 		}
 		x.writes = []write{{subject: existing(w, x.addr), path: field.Deleted, decl: r.(config.FieldRow).Decl, value: field.Scalar{Text: "true"}, source: FromOperand{}, shape: setOne}}
 		return nil
@@ -472,7 +479,7 @@ func (x *expanded) rm(w World) *refusal {
 		x.writes = []write{{subject: existing(w, x.addr), path: t.Path, decl: t.Decl, value: field.Scalar{Text: t.Name.String()}, source: FromOperand{}, shape: sh}}
 		return nil
 	case address.Field:
-		return refuse("not_removable", "rm removes an item, a comment or a member, and %s is a field", x.addr)
+		return refuse("not_removable", "%s removes an item, a comment or a member, and %s is a field", Rm, x.addr)
 	}
 	panic(fmt.Sprintf("verbs: %T is not a Target", x.addr.Target))
 }
@@ -552,12 +559,12 @@ func VerbsOf(r config.Row) []string {
 	switch f.Decl.Multi {
 	case field.Set:
 		if _, ok := shapeOf(Rm, f.Decl); ok {
-			out = append(out, "rm "+string(f.At)+"/<member>")
+			out = append(out, Rm.String()+" "+string(f.At)+"/<member>")
 		}
 	case field.Elements:
-		out = append(out, "rm "+string(f.At)+"/<id>")
+		out = append(out, Rm.String()+" "+string(f.At)+"/<id>")
 	case field.Principals:
-		out = append(out, "rm "+string(f.At)+"/<principal>")
+		out = append(out, Rm.String()+" "+string(f.At)+"/<principal>")
 	case field.One, field.Children:
 	}
 	return out
@@ -565,7 +572,7 @@ func VerbsOf(r config.Row) []string {
 
 func wrongVerb(verb Verb, path field.Path, r config.Row) *refusal {
 	if r == nil {
-		return refuse("wrong_verb", "%s writes a field, not a whole node or a member; rm removes an item, a comment or a member", verb)
+		return refuse("wrong_verb", "%s writes a field, not a whole node or a member; %s removes an item, a comment or a member", verb, Rm)
 	}
 	if no := Unwritten(r); no != nil {
 		return refuse(no.Reason(), "%s: %v", path, no)

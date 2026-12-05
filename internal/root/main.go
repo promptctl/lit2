@@ -7,18 +7,18 @@ import (
 	"io"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"runtime"
 	"runtime/debug"
-	"strings"
 	"syscall"
 	"time"
 
+	"github.com/promptctl/lit2/internal/cli"
 	"github.com/promptctl/lit2/internal/command"
 	"github.com/promptctl/lit2/internal/config"
-	"github.com/promptctl/lit2/internal/events"
+	"github.com/promptctl/lit2/internal/files"
 	"github.com/promptctl/lit2/internal/git"
 	"github.com/promptctl/lit2/internal/store"
+	"github.com/promptctl/lit2/internal/verbs"
 )
 
 // Main is production: it reads the world into a Process, once, and runs the
@@ -33,104 +33,94 @@ func Main(args []string) int {
 	// [LAW:no-silent-failure] a build with no version cannot say which
 	// workspace versions it reads, so it does not run. Nothing is recorded,
 	// since an invocation records the version it ran as, so it exits with
-	// status 2, outside every recorded class, which reads as unrecorded.
+	// the unrecorded status.
 	reader, err := config.ReadReaderVersion(buildStamp())
 	if err != nil {
-		_, _ = io.WriteString(os.Stderr, "lit2: "+err.Error()+"\n")
-		return 2
+		// [LAW:no-silent-failure] exception: the status says the run unrecorded
+		// whatever stderr takes.
+		_ = told(os.Stderr, "lit2: "+err.Error()+"\n")
+		return cli.Unrecorded
 	}
 	g := git.Find(os.Environ())
-	place, open := here(g), diskStore(g, rand.Reader)
+	// [LAW:single-enforcer] one keeper of failed syncs for the process,
+	// handed to every disk port, so a failure one port saw is answered to
+	// every other over that directory
+	u := files.NewDurability()
 	return Run(Process{
 		Clock:         systemClock{},
 		Entropy:       rand.Reader,
-		Agent:         events.AgentFrom(os.Getenv("LIT_AGENT")),
-		Place:         place,
-		Store:         opening(place, open),
-		Open:          open,
-		WorkTree:      func(c git.Checkout) store.Files { return store.FilesAt(c.WorkTree) },
+		LitAgent:      variable("LIT_AGENT"),
+		Locate:        here(g),
+		Stores:        diskStores(g, rand.Reader, u),
+		WorkTree:      workTree(u),
 		Code:          g.CodeAt,
 		Git:           g.Spawns,
 		Fold:          foldEnv(runtime.GOMAXPROCS(0)),
 		Reader:        reader,
 		Commands:      commandLog(),
-		IdentityFiles: identityFiles,
+		IdentityFiles: identityFiles(u),
+		Pin:           pinFiles(u),
 		In:            os.Stdin,
 		Out:           os.Stdout,
 		Err:           os.Stderr,
 	}, args)
 }
 
+// workTree is the files of c's .lit directory on disk, the real
+// directory at that name in the work tree: a .lit that is a symlink,
+// wherever it points, is refused, so nothing a work tree commits writes
+// into the store or anywhere else. Its syncs are kept by u.
+func workTree(u *files.Durability) func(git.Checkout) files.Files {
+	return func(c git.Checkout) files.Files { return files.At(litDir(c), u) }
+}
+
+// litDir is c's .lit directory, in its work tree.
+func litDir(c git.Checkout) files.Dir { return files.DirAt(c.WorkTree, verbs.LitDir()) }
+
 type systemClock struct{}
 
 func (systemClock) Now() time.Time { return time.Now() }
 
-// here is the place of the working directory.
-func here(g *git.Git) command.Place {
-	dir, err := os.Getwd()
-	if err != nil {
-		return command.Unlocatable{Err: fmt.Errorf("reading the working directory: %w", err)}
+// here locates the checkout of the working directory through g. A working
+// directory that has no path is ".", the one name it still has.
+func here(g *git.Git) func() command.Located {
+	return func() command.Located {
+		dir, err := os.Getwd()
+		if err != nil {
+			return command.Unlocatable{Dir: ".", Err: fmt.Errorf("reading the working directory: %w", err)}
+		}
+		return locate(g, dir)
 	}
-	return place(g, dir)
 }
 
-// place is the checkout git locates at dir, and its writer.
-func place(g *git.Git, dir string) command.Place {
+// locate is the checkout g finds from dir, none, or why the search failed.
+func locate(g *git.Git, dir string) command.Located {
 	c, err := g.Locate(dir)
-	var none git.NotFound
-	if errors.As(err, &none) {
+	if errors.As(err, new(git.NotFound)) {
 		return command.NoCheckout{Dir: dir}
 	}
 	if err != nil {
 		return command.Unlocatable{Dir: dir, Err: err}
 	}
-	return command.InCheckout{Checkout: c, Identity: readIdentity(identityFiles(c))}
+	return command.AtCheckout{Checkout: c}
 }
 
-// opening opens the store of a minted checkout through open, the one place
-// a run's store is opened. Any other place has no store and says why.
-func opening(p command.Place, open func(git.Checkout, command.Minted) command.Opening) command.Opening {
-	switch p := p.(type) {
-	case command.InCheckout:
-		switch id := p.Identity.(type) {
-		case command.Minted:
-			return open(p.Checkout, id)
-		case command.Unminted:
-			return command.Unopened{Why: fmt.Errorf("this checkout has no identity, %s missing: lit2 admin init mints it", strings.Join(id.Paths(p.Checkout), " and "))}
-		case command.Unreadable:
-			return command.Unopened{Why: fmt.Errorf("reading %s: %w", command.PathOf(id.File, p.Checkout), id.Err)}
-		}
-		panic(fmt.Sprintf("root: %T is not an Identity", p.Identity))
-	case command.NoCheckout:
-		return command.Unopened{Why: fmt.Errorf("no git checkout at or above %s", p.Dir)}
-	case command.Unlocatable:
-		return command.Unopened{Why: p.Err}
-	}
-	panic(fmt.Sprintf("root: %T is not a Place", p))
+// diskStores is the ports of a checkout's clone's store on disk, lit's
+// repository written by g, its syncs kept by u.
+func diskStores(g *git.Git, entropy io.Reader, u *files.Durability) func(git.Checkout) store.Ports {
+	return func(c git.Checkout) store.Ports { return store.DiskPorts(g, c, entropy, u) }
 }
 
-// diskStore opens a minted checkout's store over its clone's common dir on
-// disk, lit's repository written by g.
-func diskStore(g *git.Git, entropy io.Reader) func(git.Checkout, command.Minted) command.Opening {
-	return func(c git.Checkout, id command.Minted) command.Opening {
-		return command.Opened{Store: store.Open(id.Checkout, store.DiskPorts(g, c, entropy), store.DefaultSegmentBound)}
-	}
-}
+// commandLog is this machine's command log, under the state directory
+// XDG_STATE_HOME names (D12).
+func commandLog() command.Sink { return command.NewLog(variable("XDG_STATE_HOME"), os.UserHomeDir) }
 
-// commandLog is this machine's command log, $XDG_STATE_HOME/lit/commands,
-// ~/.local/state when XDG_STATE_HOME is unset (specifications/code-layout.md,
-// "On disk"). The XDG spec makes a
-// relative value invalid, to be ignored, so one counts as unset.
-func commandLog() command.Sink {
-	state := os.Getenv("XDG_STATE_HOME")
-	if !filepath.IsAbs(state) {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return command.Unwritable{Err: fmt.Errorf("no directory for the command log: XDG_STATE_HOME is unset or relative and %w", err)}
-		}
-		state = filepath.Join(home, ".local", "state")
+// variable is the environment's name as the process reads it.
+func variable(name string) command.Variable {
+	if v, set := os.LookupEnv(name); set {
+		return command.Set{Value: v}
 	}
-	return command.NewLog(filepath.Join(state, "lit", "commands"))
+	return command.Unset{}
 }
 
 // buildStamp is the main module's version as Go stamped it. A build with no

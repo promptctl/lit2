@@ -2,8 +2,8 @@
 // git binary writes lit's repository and reads the code repository, and
 // go-git reads lit's repository in process.
 //
-// Its layer: specifications/code-layout.md, "Units, downhill". Every git
-// process lit2 starts is started by Git, which owns the environment git runs under and records
+// Its layer in architecture.md §6. Every git process lit2 starts is
+// started by Git, which owns the environment git runs under and records
 // each process for the command's event. Here are checkout discovery and
 // the code repository's object format, both answered by git rev-parse; the
 // code repository's HEAD and history, read and never written; and lit's
@@ -14,8 +14,9 @@ package git
 import (
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
+
+	"github.com/promptctl/lit2/internal/files"
 )
 
 // Checkout is one git checkout: its work tree, its private git dir, the
@@ -27,16 +28,20 @@ type Checkout struct {
 	Format                      ObjectFormat
 }
 
-// PrivateDir is the root of what lit2 keeps for this checkout alone,
-// <git-dir>/lit/checkout, which git deletes with the worktree
-// (specifications/code-layout.md, "On disk").
-func (c Checkout) PrivateDir() string { return filepath.Join(c.GitDir, "lit", "checkout") }
+// lit's directory in a git dir, and the private one beneath it.
+var (
+	litDir      = files.MustName("lit")
+	checkoutDir = files.MustName("checkout")
+)
 
-// SharedDir is the root of what lit2 keeps once per clone,
+// Private is the directory of what lit2 keeps for this checkout alone,
+// <git-dir>/lit/checkout, which git deletes with the worktree (D11).
+func (c Checkout) Private() files.Dir { return files.DirAt(c.GitDir, litDir).Sub(checkoutDir) }
+
+// Shared is the directory of what lit2 keeps once per clone,
 // <git-common-dir>/lit, holding store/, principal and founding, the pin
-// naming the enrollment that founded the store (specifications/code-layout.md,
-// "On disk"; specifications/access.md, "Enrollment and joining").
-func (c Checkout) SharedDir() string { return filepath.Join(c.CommonDir, "lit") }
+// naming the enrollment that founded the store (D11, §3.17).
+func (c Checkout) Shared() files.Dir { return files.DirAt(c.CommonDir, litDir) }
 
 // NotFound is git finding no repository at or above a directory.
 type NotFound struct{ Dir string }
@@ -45,9 +50,8 @@ func (n NotFound) Error() string { return fmt.Sprintf("no git checkout at or abo
 
 // Locate is the checkout git finds from dir, as it finds one for the user
 // there: under the process's environment, so GIT_DIR, GIT_WORK_TREE and
-// GIT_CEILING_DIRECTORIES count as they do for git
-// (specifications/code-layout.md, "On disk"), in the one git process every
-// command starts. git finding no repository is NotFound;
+// GIT_CEILING_DIRECTORIES count as they do for git (D10), in the one git
+// process every command starts. git finding no repository is NotFound;
 // any other refusal, a bare repository, one git will not trust, or a .git
 // naming a git dir that is gone, as a pruned worktree's does, is git's own
 // error.

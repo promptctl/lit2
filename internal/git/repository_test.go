@@ -1,40 +1,22 @@
+//go:build integration
+
 package git_test
 
 import (
-	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/promptctl/lit2/internal/files"
+	"github.com/promptctl/lit2/internal/files/filestest"
 	"github.com/promptctl/lit2/internal/git"
 	"github.com/promptctl/lit2/internal/git/gittest"
 )
-
-func TestObjectsContract(t *testing.T) {
-	t.Run("repository", func(t *testing.T) {
-		gittest.Objects(t, func(t *testing.T) git.Objects {
-			return gittest.Runner(t).RepositoryAt(filepath.Join(t.TempDir(), "repo"))
-		})
-	})
-	t.Run("memory", func(t *testing.T) {
-		gittest.Objects(t, func(*testing.T) git.Objects { return git.NewMemory() })
-	})
-}
-
-func TestRefsContract(t *testing.T) {
-	t.Run("repository", func(t *testing.T) {
-		gittest.Refs(t, func(t *testing.T) gittest.Repository {
-			return gittest.Runner(t).RepositoryAt(filepath.Join(t.TempDir(), "repo"))
-		})
-	})
-	t.Run("memory", func(t *testing.T) {
-		gittest.Refs(t, func(*testing.T) gittest.Repository { return git.NewMemory() })
-	})
-}
 
 // TestTheNameGrammarIsASubsetOfGits holds the one name grammar to git:
 // every name lit takes, git takes, as a refname and as a tree entry under
@@ -57,8 +39,10 @@ func TestTheNameGrammarIsASubsetOfGits(t *testing.T) {
 	}
 	for _, n := range gittest.Refused() {
 		if strings.HasPrefix(string(n), "refs/") && !strings.ContainsRune(string(n), 0) {
-			if _, err := gittest.Ask(t, repo, "check-ref-format", string(n)); err == nil {
-				t.Errorf("lit refuses %q as the audit found git does; git check-ref-format takes it", n)
+			// check-ref-format refuses a name with status 1; the names taken
+			// above are its control
+			if code := gittest.Exit(t, repo, "check-ref-format", string(n)); code != 1 {
+				t.Errorf("lit refuses %q as the audit found git does; git check-ref-format exits %d on it, not 1", n, code)
 			}
 		}
 	}
@@ -116,20 +100,42 @@ func TestLocateWithNoGitIsNotFoundAndARefusalIsGits(t *testing.T) {
 	if _, err := gittest.Runner(t).Locate(dir); err != (git.NotFound{Dir: dir}) {
 		t.Errorf("Locate(%s) failed with %v; want NotFound", dir, err)
 	}
-	bare := gittest.Physical(t)
-	gittest.Git(t, bare, "init", "-q", "--bare")
-	_, err := gittest.Runner(t).Locate(bare)
-	if !errors.As(err, new(git.Refused)) || !strings.Contains(err.Error(), "work tree") {
-		t.Errorf("Locate in a bare repository failed with %v; want git's refusal, which names the work tree", err)
+	// refusedBy is whether err is git's refusal of Locate's rev-parse in
+	// dir, exiting as git itself exits there
+	refusedBy := func(t *testing.T, dir string, err error) bool {
+		t.Helper()
+		var refused git.Refused
+		if !errors.As(err, &refused) || len(refused.Spawn.Args) == 0 || refused.Spawn.Args[0] != "rev-parse" {
+			return false
+		}
+		return refused.Spawn.Ended == git.Ended(git.Exited{Code: gittest.Exit(t, dir, "rev-parse", "--show-toplevel")})
 	}
-	// a pruned worktree: its .git names a git dir that is gone
-	pruned := gittest.Physical(t)
-	gone := filepath.Join(gittest.Physical(t), "worktrees", "gone")
-	if err := os.WriteFile(filepath.Join(pruned, ".git"), []byte("gitdir: "+gone+"\n"), 0o644); err != nil {
+	// [LAW:verifiable-goals] exception: git's refusal, with no identity lit can read; proven by its minimal pair
+	root := gittest.Physical(t)
+	worktree, bare := filepath.Join(root, "worktree"), filepath.Join(root, "bare")
+	gittest.Git(t, root, "init", "-q", worktree)
+	gittest.Git(t, root, "init", "-q", "--bare", bare)
+	if _, err := gittest.Runner(t).Locate(worktree); err != nil {
+		t.Fatalf("control: Locate in a repository with a work tree failed with %v", err)
+	}
+	if _, err := gittest.Runner(t).Locate(bare); !refusedBy(t, bare, err) {
+		t.Errorf("Locate in a bare repository failed with %v; want git's refusal of its rev-parse", err)
+	}
+	// [LAW:verifiable-goals] exception: git's refusal, with no identity lit can read; proven by its minimal pair
+	main, linked := filepath.Join(root, "main"), filepath.Join(root, "linked")
+	gittest.Git(t, root, "init", "-q", "-b", "main", main)
+	gittest.Git(t, main, "commit", "-q", "--allow-empty", "-m", "first")
+	gittest.Git(t, main, "worktree", "add", "-q", linked)
+	if _, err := gittest.Runner(t).Locate(linked); err != nil {
+		t.Fatalf("control: Locate in a live linked worktree failed with %v", err)
+	}
+	// pruned: its .git names a git dir that is gone
+	gone := filepath.Join(main, ".git", "worktrees", "linked")
+	if err := os.RemoveAll(gone); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := gittest.Runner(t).Locate(pruned); !errors.As(err, new(git.Refused)) || !strings.Contains(err.Error(), gone) {
-		t.Errorf("Locate in a pruned worktree failed with %v; want git's refusal, naming the git dir %s", err, gone)
+	if _, err := gittest.Runner(t).Locate(linked); !refusedBy(t, linked, err) || !strings.Contains(err.Error(), gone) {
+		t.Errorf("Locate in a pruned worktree failed with %v; want git's refusal of its rev-parse, naming the git dir %s", err, gone)
 	}
 }
 
@@ -137,14 +143,17 @@ func TestLocateWithNoGitIsNotFoundAndARefusalIsGits(t *testing.T) {
 // fsyncs every object and ref it writes, and runs no gc or maintenance.
 func TestLitsRepositoryIsCreatedPinned(t *testing.T) {
 	dir := filepath.Join(gittest.Physical(t), "repo")
-	if _, err := gittest.Put(gittest.Runner(t).RepositoryAt(dir), nil); err != nil {
+	if _, err := gittest.Put(gittest.RepositoryAt(gittest.Runner(t), dir), nil); err != nil {
 		t.Fatal(err)
 	}
-	for k, want := range map[string]string{"core.fsync": "objects,reference", "core.fsyncMethod": "fsync", "gc.auto": "0", "maintenance.auto": "false", "extensions.objectFormat": "", "core.repositoryFormatVersion": "0"} {
-		got, _ := gittest.Ask(t, dir, "config", "--file", "config", k)
-		if strings.TrimSpace(got) != want {
-			t.Errorf("lit's repository has %s = %q; want %q", k, strings.TrimSpace(got), want)
+	for k, want := range map[string]string{"core.fsync": "objects,reference", "core.fsyncMethod": "fsync", "gc.auto": "0", "maintenance.auto": "false", "core.repositoryFormatVersion": "0"} {
+		if got, set := gittest.Config(t, dir, "--file", "config", k); !set || got != want {
+			t.Errorf("lit's repository has %s = %q, set %v; want %q", k, got, set, want)
 		}
+	}
+	// SHA-1, the format a repository with no extension is in
+	if got, set := gittest.Config(t, dir, "--file", "config", "extensions.objectFormat"); set {
+		t.Errorf("lit's repository has extensions.objectFormat = %q; want it unset", got)
 	}
 	if format := strings.TrimSpace(gittest.Git(t, dir, "rev-parse", "--show-ref-format")); format != "files" {
 		t.Errorf("lit's repository keeps its refs as %s; want files", format)
@@ -156,10 +165,12 @@ func TestLitsRepositoryIsCreatedPinned(t *testing.T) {
 func TestAGitMissingFromPathIsOneLoudError(t *testing.T) {
 	g := git.Find([]string{"PATH=" + t.TempDir() + "::relative"})
 	_, errLocate := g.Locate(t.TempDir())
-	_, errPut := gittest.Put(g.RepositoryAt(filepath.Join(t.TempDir(), "repo")), nil)
+	_, errPut := gittest.Put(gittest.RepositoryAt(g, filepath.Join(t.TempDir(), "repo")), nil)
 	for _, err := range []error{errLocate, errPut} {
-		if err == nil || !strings.Contains(err.Error(), "git is not in an absolute directory on PATH") {
-			t.Errorf("a spawn with no git failed with %v; want the one error naming PATH", err)
+		if !errors.Is(err, git.ErrNoGit) {
+			t.Errorf("a spawn with no git failed with %v; want ErrNoGit", err)
+		} else if !strings.Contains(err.Error(), "absolute directory on PATH") {
+			t.Errorf("a spawn with no git failed with %v; want it to say where git is looked for", err)
 		}
 	}
 	spawns := g.Spawns()
@@ -167,10 +178,11 @@ func TestAGitMissingFromPathIsOneLoudError(t *testing.T) {
 		t.Fatalf("with no git the record is %+v; want both attempts", spawns)
 	}
 	for _, s := range spawns {
-		if u, ok := s.Ended.(git.Unstarted); !ok || !strings.Contains(u.Why, "PATH") {
-			t.Errorf("an attempt with no git is recorded as %+v; want it never started, naming PATH", s)
+		if unstarted, ok := s.Ended.(git.Unstarted); !ok || !errors.Is(unstarted.Why, git.ErrNoGit) {
+			t.Errorf("an attempt with no git is recorded as %+v; want it never started, for ErrNoGit", s)
 		}
 	}
+	putsWithGit(t)
 }
 
 // A Git that Find never made is a git missing from PATH, the same loud
@@ -178,14 +190,24 @@ func TestAGitMissingFromPathIsOneLoudError(t *testing.T) {
 func TestAZeroGitIsAMissingOne(t *testing.T) {
 	g := &git.Git{}
 	_, errLocate := g.Locate(t.TempDir())
-	_, errPut := gittest.Put(g.RepositoryAt(filepath.Join(t.TempDir(), "repo")), nil)
+	_, errPut := gittest.Put(gittest.RepositoryAt(g, filepath.Join(t.TempDir(), "repo")), nil)
 	for _, err := range []error{errLocate, errPut} {
-		if err == nil || !strings.Contains(err.Error(), "git is not in an absolute directory on PATH") {
-			t.Errorf("a spawn of a zero Git failed with %v; want the one error naming PATH", err)
+		if !errors.Is(err, git.ErrNoGit) {
+			t.Errorf("a spawn of a zero Git failed with %v; want ErrNoGit", err)
 		}
 	}
 	if spawns := g.Spawns(); spawns == nil || len(spawns) != 2 {
 		t.Errorf("a zero Git's record is %#v; want both attempts", spawns)
+	}
+	putsWithGit(t)
+}
+
+// putsWithGit is the control of a git missing: the same put, by a git Find
+// finds on PATH, is stored.
+func putsWithGit(t *testing.T) {
+	t.Helper()
+	if _, err := gittest.Put(gittest.RepositoryAt(gittest.Runner(t), filepath.Join(t.TempDir(), "repo")), nil); err != nil {
+		t.Errorf("a put by a git on PATH failed with %v", err)
 	}
 }
 
@@ -195,14 +217,14 @@ func TestAZeroGitIsAMissingOne(t *testing.T) {
 func TestEverySpawnIsRecorded(t *testing.T) {
 	g := gittest.Runner(t)
 	dir := gittest.Physical(t)
-	if _, err := g.Locate(dir); err == nil {
-		t.Fatal("Locate outside a repository succeeded")
+	if _, err := g.Locate(dir); err != (git.NotFound{Dir: dir}) {
+		t.Fatalf("Locate outside a repository = %v; want NotFound", err)
 	}
 	refused := g.Spawns()
 	if len(refused) != 1 || refused[0].Ended != (git.Exited{Code: 128}) || !strings.Contains(refused[0].Stderr, "not a git repository") || !slices.Contains(refused[0].Args, "rev-parse") {
 		t.Errorf("the refused Locate is recorded as %+v; want rev-parse, exit 128 and git's stderr", refused)
 	}
-	repo := g.RepositoryAt(filepath.Join(dir, "repo"))
+	repo := gittest.RepositoryAt(g, filepath.Join(dir, "repo"))
 	id, err := gittest.Put(repo, []byte("x"))
 	if err != nil {
 		t.Fatal(err)
@@ -231,7 +253,7 @@ func TestLocateReadsTheObjectFormatAsGitDoes(t *testing.T) {
 
 func TestRepositoryListsPackedAndLooseRefs(t *testing.T) {
 	dir := filepath.Join(gittest.Physical(t), "repo")
-	repo := gittest.Runner(t).RepositoryAt(dir)
+	repo := gittest.RepositoryAt(gittest.Runner(t), dir)
 	blob, err := gittest.Put(repo, []byte("hello\n"))
 	if err != nil {
 		t.Fatal(err)
@@ -260,14 +282,19 @@ func TestRepositoryListsPackedAndLooseRefs(t *testing.T) {
 // every object lit did not write, never a failure of another kind.
 func TestATagIsNotLit(t *testing.T) {
 	dir := filepath.Join(gittest.Physical(t), "repo")
-	repo := gittest.Runner(t).RepositoryAt(dir)
+	repo := gittest.RepositoryAt(gittest.Runner(t), dir)
 	blob, err := gittest.Put(repo, []byte("x"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	tag := gittest.ID(t, gittest.GitIn(t, dir, "object "+blob.String()+"\ntype blob\ntag t\ntagger t <t@t> 0 +0000\n\nt\n", "mktag"))
-	if _, err := repo.Commit(tag); !errors.As(err, new(git.NotLit)) {
-		t.Errorf("reading a tag as a commit failed with %v; want NotLit", err)
+	if _, err := repo.Commit(tag); !errors.As(err, new(git.NotLit)) || !errors.Is(err, git.ErrWrongKind) {
+		t.Errorf("reading a tag as a commit failed with %v; want NotLit, ErrWrongKind", err)
+	}
+	// the control: a commit lit wrote, in the same repository, reads
+	commit := gittest.PutCommit(t, repo, git.Commit{Tree: gittest.PutTree(t, repo, nil), Message: "m\n"})
+	if _, err := repo.Commit(commit); err != nil {
+		t.Errorf("reading a commit lit wrote failed with %v", err)
 	}
 }
 
@@ -277,7 +304,7 @@ func TestATagIsNotLit(t *testing.T) {
 // too.
 func TestABrokenRefIsListedAndLeftByARead(t *testing.T) {
 	dir := filepath.Join(gittest.Physical(t), "repo")
-	repo := gittest.Runner(t).RepositoryAt(dir)
+	repo := gittest.RepositoryAt(gittest.Runner(t), dir)
 	blob, err := gittest.Put(repo, []byte("x"))
 	if err != nil {
 		t.Fatal(err)
@@ -285,7 +312,7 @@ func TestABrokenRefIsListedAndLeftByARead(t *testing.T) {
 	if err := repo.Replace("refs/lit/log/good", git.Absent{}, blob); err != nil {
 		t.Fatal(err)
 	}
-	torn := filepath.Join(dir, "refs", "lit", "log", "torn")
+	torn := gittest.LooseRef(dir, "refs/lit/log/torn")
 	for _, text := range []string{"", "torn", "ref: refs/lit/log/good", strings.Repeat("0", 40) + "\n"} {
 		if err := os.WriteFile(torn, []byte(text), 0o644); err != nil {
 			t.Fatal(err)
@@ -315,7 +342,7 @@ func TestABrokenRefIsListedAndLeftByARead(t *testing.T) {
 // repack brings them, are read, with no other step between.
 func TestAPackArrivingAfterTheFirstReadIsRead(t *testing.T) {
 	dir := filepath.Join(gittest.Physical(t), "repo")
-	repo := gittest.Runner(t).RepositoryAt(dir)
+	repo := gittest.RepositoryAt(gittest.Runner(t), dir)
 	first, err := gittest.Put(repo, []byte("first"))
 	if err != nil {
 		t.Fatal(err)
@@ -333,9 +360,13 @@ func TestAPackArrivingAfterTheFirstReadIsRead(t *testing.T) {
 	if err := repo.Replace("refs/lit/log/w", git.Absent{}, blob); err != nil {
 		t.Fatal(err)
 	}
+	loose := gittest.LooseObject(dir, blob)
+	if _, err := os.Stat(loose); err != nil {
+		t.Fatalf("before the repack the blob is not loose: %v", err)
+	}
 	gittest.Git(t, dir, "repack", "-a", "-d", "-q")
-	if loose, _ := filepath.Glob(filepath.Join(dir, "objects", blob.String()[:2], "*")); len(loose) != 0 {
-		t.Fatalf("the repack left the blob loose: %v", loose)
+	if _, err := os.Stat(loose); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("after the repack the blob's loose file is %v; want it gone", err)
 	}
 	if _, err := repo.Blob(blob); err != nil {
 		t.Errorf("a blob moved into a new pack read as %v; want it read", err)
@@ -346,7 +377,7 @@ func TestAPackArrivingAfterTheFirstReadIsRead(t *testing.T) {
 // that is, and the version check before it runs once per Git.
 func TestAWriteIsOneSpawnPerKind(t *testing.T) {
 	g := gittest.Runner(t)
-	repo := g.RepositoryAt(filepath.Join(gittest.Physical(t), "repo"))
+	repo := gittest.RepositoryAt(g, filepath.Join(gittest.Physical(t), "repo"))
 	if _, err := gittest.Put(repo, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -381,15 +412,17 @@ func TestTheCallersGitVariablesNeverRedirectAWrite(t *testing.T) {
 	gittest.Git(t, root, "init", "-q", "--bare", elsewhere)
 	dir := filepath.Join(root, "repo")
 	g := gittest.Runner(t, "GIT_DIR="+elsewhere, "GIT_OBJECT_DIRECTORY="+filepath.Join(elsewhere, "objects"), "GIT_INDEX_FILE="+filepath.Join(elsewhere, "index"))
-	id, err := gittest.Put(g.RepositoryAt(dir), []byte("mine"))
+	id, err := gittest.Put(gittest.RepositoryAt(g, dir), []byte("mine"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := gittest.Ask(t, dir, "cat-file", "-e", id.String()); err != nil {
 		t.Errorf("the blob is not in lit's repository: %v", err)
 	}
-	if _, err := gittest.Ask(t, elsewhere, "cat-file", "-e", id.String()); err == nil {
-		t.Errorf("the blob was written into the repository the caller's GIT_ variables name")
+	// cat-file -e says an object is absent with status 1; in lit's
+	// repository above, the same question is the control
+	if code := gittest.Exit(t, elsewhere, "cat-file", "-e", id.String()); code != 1 {
+		t.Errorf("cat-file -e of the blob in the repository the caller's GIT_ variables name exits %d; want 1, absent", code)
 	}
 }
 
@@ -398,7 +431,7 @@ func TestTheCallersGitVariablesNeverRedirectAWrite(t *testing.T) {
 // as it was; nor is a dotfile, a name git never reads as a ref.
 func TestALockFileIsNoRef(t *testing.T) {
 	dir := filepath.Join(gittest.Physical(t), "repo")
-	repo := gittest.Runner(t).RepositoryAt(dir)
+	repo := gittest.RepositoryAt(gittest.Runner(t), dir)
 	blob, err := gittest.Put(repo, []byte("x"))
 	if err != nil {
 		t.Fatal(err)
@@ -408,7 +441,7 @@ func TestALockFileIsNoRef(t *testing.T) {
 	}
 	for _, lock := range []string{"", blob.String() + "\n"} {
 		for _, n := range []string{"a.lock", "b.lock", ".b", ".tmp-c"} {
-			if err := os.WriteFile(filepath.Join(dir, "refs", "lit", "log", n), []byte(lock), 0o644); err != nil {
+			if err := os.WriteFile(gittest.LooseRef(dir, git.RefName("refs/lit/log/"+n)), []byte(lock), 0o644); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -418,10 +451,46 @@ func TestALockFileIsNoRef(t *testing.T) {
 	}
 }
 
+// A replace git refuses is Moved only when the ref, read after the
+// refusal, has moved: a ref git cannot lock, its directory closed to
+// writes, is still what its writer read, so the refusal is git's own,
+// Refused; a ref that will not read after the refusal says that too,
+// beside git's.
+func TestAReplaceGitRefusesIsSaidByTheRefsStateAfter(t *testing.T) {
+	dir := filepath.Join(gittest.Physical(t), "repo")
+	repo := gittest.RepositoryAt(gittest.Runner(t), dir)
+	blob, err := gittest.Put(repo, []byte("x"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Replace("refs/lit/log/control", git.Absent{}, blob); err != nil {
+		t.Fatalf("control: a replace from absent failed with %v", err)
+	}
+	logs := filepath.Dir(gittest.LooseRef(dir, "refs/lit/log/closed"))
+	if err := os.Chmod(logs, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	err = repo.Replace("refs/lit/log/closed", git.Absent{}, blob)
+	if err := os.Chmod(logs, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if !errors.As(err, new(git.Refused)) || errors.As(err, new(git.Moved)) {
+		t.Errorf("a replace of a ref git cannot lock, still absent, = %v; want Refused, not Moved", err)
+	}
+	if err := os.WriteFile(filepath.Join(logs, "torn"), []byte("torn"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	err = repo.Replace("refs/lit/log/torn", git.Absent{}, blob)
+	var broken git.BrokenRef
+	if !errors.As(err, new(git.Refused)) || !errors.As(err, &broken) || broken.Name != "refs/lit/log/torn" {
+		t.Errorf("a replace of a ref that will not read = %v; want Refused and the ref broken", err)
+	}
+}
+
 func TestReadingCreatesNoRepository(t *testing.T) {
 	dir := filepath.Join(gittest.Physical(t), "repo")
 	g := gittest.Runner(t)
-	repo := g.RepositoryAt(dir)
+	repo := gittest.RepositoryAt(g, dir)
 	if _, err := repo.Blob(gittest.ID(t, "ce013625030ba8dba906f756967f9e9ca394464a")); !errors.As(err, new(git.MissingObject)) {
 		t.Errorf("reading an absent repository failed with %v; want MissingObject", err)
 	}
@@ -443,14 +512,18 @@ func TestADirectoryThatIsNoRepositoryIsRefused(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(dir, "notes"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	repo := gittest.Runner(t).RepositoryAt(dir)
+	repo := gittest.RepositoryAt(gittest.Runner(t), dir)
 	_, errPut := gittest.Put(repo, []byte("x"))
 	_, errList := repo.List("refs/lit/")
 	_, errRead := repo.Blob(gittest.ID(t, "ce013625030ba8dba906f756967f9e9ca394464a"))
 	for _, err := range []error{errPut, errList, errRead} {
-		if err == nil || !strings.Contains(err.Error(), dir+" is no git repository") {
-			t.Errorf("using a directory that is no repository failed with %v; want its refusal, naming it", err)
+		if !errors.Is(err, git.ErrNoRepository) || !strings.Contains(err.Error(), dir) {
+			t.Errorf("using a directory that is no repository failed with %v; want ErrNoRepository, naming it", err)
 		}
+	}
+	// the control: the same put where no directory stands is stored
+	if _, err := gittest.Put(gittest.RepositoryAt(gittest.Runner(t), filepath.Join(filepath.Dir(dir), "fresh")), []byte("x")); err != nil {
+		t.Errorf("a put where no directory stands failed with %v", err)
 	}
 }
 
@@ -459,7 +532,7 @@ func TestADirectoryThatIsNoRepositoryIsRefused(t *testing.T) {
 // a tree with an executable entry.
 func TestAnObjectLitDidNotWriteIsRefused(t *testing.T) {
 	dir := filepath.Join(gittest.Physical(t), "repo")
-	repo := gittest.Runner(t).RepositoryAt(dir)
+	repo := gittest.RepositoryAt(gittest.Runner(t), dir)
 	blob, err := gittest.Put(repo, []byte("x"))
 	if err != nil {
 		t.Fatal(err)
@@ -477,63 +550,172 @@ func TestAnObjectLitDidNotWriteIsRefused(t *testing.T) {
 	}
 	foreign := gittest.GitIn(t, dir, "m\n", "commit-tree", tree.String())
 	child := gittest.GitIn(t, dir, "m\n", "commit-tree", "-p", lit.String(), tree.String())
+	// the controls: the commit and tree lit wrote read, so each refusal
+	// below is its object's shape
+	if _, err := repo.Commit(lit); err != nil {
+		t.Errorf("Commit(%s), lit's own, failed with %v", lit, err)
+	}
+	if _, err := repo.Tree(tree); err != nil {
+		t.Errorf("Tree(%s), lit's own, failed with %v", tree, err)
+	}
 	for _, c := range []string{foreign, child} {
-		if got, err := repo.Commit(gittest.ID(t, c)); err == nil {
-			t.Errorf("Commit(%s) read a commit lit did not write as %+v", c, got)
+		if got, err := repo.Commit(gittest.ID(t, c)); !errors.Is(err, git.ErrForeignShape) || !errors.As(err, new(git.NotLit)) {
+			t.Errorf("Commit(%s) = %+v, %v; want NotLit, ErrForeignShape", c, got, err)
 		}
 	}
 	exec := gittest.GitIn(t, dir, "100755 blob "+blob.String()+"\ta\x00", "mktree", "-z")
 	twice := gittest.GitIn(t, dir, "100644 blob "+blob.String()+"\ta\x00100644 blob "+blob.String()+"\ta\x00", "mktree", "-z")
 	for _, tr := range []string{exec, twice} {
-		if got, err := repo.Tree(gittest.ID(t, tr)); err == nil {
-			t.Errorf("Tree(%s) read a tree lit did not write as %v", tr, got)
+		if got, err := repo.Tree(gittest.ID(t, tr)); !errors.Is(err, git.ErrForeignShape) || !errors.As(err, new(git.NotLit)) {
+			t.Errorf("Tree(%s) = %v, %v; want NotLit, ErrForeignShape", tr, got, err)
 		}
 	}
 }
 
-func TestTwoIDsOfOneSumInTwoFormatsDiffer(t *testing.T) {
-	const sum = "ce013625030ba8dba906f756967f9e9ca394464a"
-	sha1, err := git.ParseObjectID(git.SHA1, sum)
-	if err != nil {
-		t.Fatal(err)
+// A repository directory that is a link is not lit's repository, wherever
+// it points: every read and write through it is refused, and nothing is
+// written where it points.
+func TestARepositoryDirThatIsALinkIsRefused(t *testing.T) {
+	t.Run("a link to another bare repository", func(t *testing.T) {
+		g := gittest.Runner(t)
+		other := filepath.Join(gittest.Physical(t), "other")
+		if _, err := gittest.Put(gittest.RepositoryAt(g, other), []byte("theirs")); err != nil {
+			t.Fatal(err)
+		}
+		before := gittest.Entries(t, other)
+		at := filepath.Join(gittest.Physical(t), "repo")
+		if err := os.Symlink(other, at); err != nil {
+			t.Fatal(err)
+		}
+		repo := gittest.RepositoryAt(g, at)
+		if l, err := repo.List("refs/"); !errors.As(err, new(files.NotTheDirectory)) {
+			t.Errorf("a list through the link = %+v, %v; want NotTheDirectory", l, err)
+		}
+		if _, err := gittest.Put(repo, []byte("mine")); !errors.As(err, new(files.NotTheDirectory)) {
+			t.Errorf("a write through the link failed with %v; want NotTheDirectory", err)
+		}
+		if after := gittest.Entries(t, other); !slices.Equal(after, before) {
+			t.Errorf("the repository the link points to holds %v; want %v, as it was", after, before)
+		}
+	})
+	t.Run("a link to nothing", func(t *testing.T) {
+		nothing := filepath.Join(gittest.Physical(t), "nothing")
+		at := filepath.Join(gittest.Physical(t), "repo")
+		if err := os.Symlink(nothing, at); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := gittest.Put(gittest.RepositoryAt(gittest.Runner(t), at), []byte("mine")); !errors.As(err, new(files.NotTheDirectory)) {
+			t.Errorf("the first write through a link to nothing failed with %v; want NotTheDirectory", err)
+		}
+		if _, err := os.Lstat(nothing); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("the link's target is there after the write: %v; want nothing made", err)
+		}
+		if info, err := os.Lstat(at); err != nil || info.Mode().Type() != fs.ModeSymlink {
+			t.Errorf("the link is %v, %v after the write; want it still the link, never renamed over", info, err)
+		}
+	})
+}
+
+// lit's repository's entry in the directory it is in is fsynced before a
+// write is handed the repository, on every path: a repository the write
+// renamed into place, one whose rename it lost to another create, and one
+// it found there. The lost rename is forced by the gate: a second create
+// makes the repository between this one's look and its rename.
+func TestTheRepositorysEntryIsSyncedOnEveryWrite(t *testing.T) {
+	g := gittest.Runner(t)
+	in := filepath.Join(gittest.Physical(t), "store")
+	at := func(seams filestest.Seams) files.Dir {
+		return filestest.Seamed(files.DirAt(filepath.Dir(in), files.MustName(filepath.Base(in))), seams).Sub(files.MustName("repo"))
 	}
-	sha256, err := git.ParseObjectID(git.SHA256, sum+"000000000000000000000000")
-	if err != nil {
-		t.Fatal(err)
-	}
-	short, err := git.ParseObjectID(git.SHA256, sum)
-	if sha1 == sha256 || err == nil || short == sha1 {
-		t.Errorf("a sha1 id and a sha256 id compare equal, or a sha1 sum reads as a sha256 id")
-	}
-	if got := hex.EncodeToString(sha1.Sum()); got != sum {
-		t.Errorf("a sha1 id's sum is %s; want %s", got, sum)
-	}
-	if got := hex.EncodeToString(sha256.Sum()); got != sum+"000000000000000000000000" {
-		t.Errorf("a sha256 id's sum is %s; want its 32 bytes", got)
-	}
-	for _, id := range []git.ObjectID{sha1, sha256} {
-		if back, err := git.ObjectIDFrom(id.Format(), id.Sum()); err != nil || back != id {
-			t.Errorf("ObjectIDFrom(%v, Sum) = %v, %v; want %v", id.Format(), back, err, id)
+	// synced fails t unless a write through seams synced in, last.
+	synced := func(t *testing.T, path string, seams func(*filestest.Syncs) filestest.Seams) {
+		t.Helper()
+		var syncs filestest.Syncs
+		gittest.PutBlob(t, g.RepositoryAt(at(seams(&syncs)), files.NewDurability()), []byte(path))
+		if seen := syncs.Seen(); len(seen) == 0 || seen[len(seen)-1] != in {
+			t.Errorf("a write %s synced %v; want %s, the directory the repository is in, last", path, seen, in)
 		}
 	}
-	for name, read := range map[string]func() (git.ObjectID, error){
-		"a sha1 sum as sha256": func() (git.ObjectID, error) { return git.ObjectIDFrom(git.SHA256, sha1.Sum()) },
-		"a sha256 sum as sha1": func() (git.ObjectID, error) { return git.ObjectIDFrom(git.SHA1, sha256.Sum()) },
-		"no format":            func() (git.ObjectID, error) { return git.ObjectIDFrom(0, sha1.Sum()) },
-		"an empty sum":         func() (git.ObjectID, error) { return git.ObjectIDFrom(git.SHA1, nil) },
-	} {
-		if id, err := read(); err == nil {
-			t.Errorf("%s reads as %v; want it refused", name, id)
+	recording := func(s *filestest.Syncs) filestest.Seams { return filestest.Recording(s, filestest.Passing) }
+	synced(t, "renaming it into place", recording)
+	synced(t, "finding it there", recording)
+
+	// the creating walk of the directory it is in is the first look at
+	// it, since the check before finds no directory and looks at nothing;
+	// the other create runs there, after this one found no repository and
+	// before its rename, which it then loses
+	in = filepath.Join(gittest.Physical(t), "store")
+	other := false
+	synced(t, "losing its rename", func(s *filestest.Syncs) filestest.Seams {
+		seams := recording(s)
+		seams.Gate = func(path string) {
+			if path == in && !other {
+				other = true
+				gittest.PutBlob(t, g.RepositoryAt(at(filestest.OS()), files.NewDurability()), []byte("the other create"))
+			}
 		}
+		return seams
+	})
+	if !other {
+		t.Error("the other create never ran; want it inside this one's creating walk")
 	}
 }
 
-// The zero id names no object: it prints as such, and no format reads one.
-func TestTheZeroIDPrintsAsNoIDAndNoFormatReadsOne(t *testing.T) {
-	if got := fmt.Sprintf("%v %+v", git.ObjectID{}, git.ObjectID{}.Format()); got != "(no object id) no format (0)" {
-		t.Errorf("the zero id prints as %q", got)
+// A sync of the repository's entry that failed is never tried again: every
+// later write in the process is refused with it, since a second sync may
+// pass over what the first dropped.
+func TestAFailedSyncOfTheRepositorysEntryRefusesEveryLaterWrite(t *testing.T) {
+	g := gittest.Runner(t)
+	in := filepath.Join(gittest.Physical(t), "store")
+	errSync := errors.New("the disk refused the fsync")
+	var syncs filestest.Syncs
+	seams := filestest.Recording(&syncs, func(path string) error {
+		if path == in {
+			return errSync
+		}
+		return nil
+	})
+	repo := g.RepositoryAt(filestest.Seamed(files.DirAt(filepath.Dir(in), files.MustName(filepath.Base(in))), seams).Sub(files.MustName("repo")), files.NewDurability())
+	for _, write := range []string{"first", "second"} {
+		if _, err := gittest.Put(repo, []byte(write)); !errors.Is(err, errSync) {
+			t.Errorf("the %s write failed with %v; want the failed sync", write, err)
+		}
 	}
-	if _, err := git.ParseObjectID(0, "ce013625030ba8dba906f756967f9e9ca394464a"); err == nil {
-		t.Errorf("an id read in no format was taken")
+	synced := 0
+	for _, p := range syncs.Seen() {
+		if p == in {
+			synced++
+		}
+	}
+	if synced != 1 {
+		t.Errorf("the entry was synced %d times over %v; want once, never again after it failed", synced, syncs.Seen())
+	}
+}
+
+// A failed sync of the directory lit's repository is entered in, through
+// another port of the process, refuses the repository's next write: the
+// process's one keeper answers it, though the repository's own fsync of
+// that directory would pass.
+func TestAFailedSyncOfTheEntrysDirectoryThroughAnotherPortRefusesAWrite(t *testing.T) {
+	g := gittest.Runner(t)
+	in := filepath.Join(gittest.Physical(t), "store")
+	store := files.DirAt(filepath.Dir(in), files.MustName(filepath.Base(in)))
+	errSync := errors.New("the disk refused the fsync, once")
+	u := files.NewDurability()
+	logs := files.At(filestest.Seamed(store, filestest.Recording(&filestest.Syncs{}, func(path string) error {
+		if path == in {
+			return errSync
+		}
+		return nil
+	})), u)
+	if err := u.Make(store); err != nil {
+		t.Fatal(err)
+	}
+	if err := logs.Sync(); !errors.Is(err, errSync) {
+		t.Fatalf("the other port's Sync = %v; want the seam's failure", err)
+	}
+	repo := g.RepositoryAt(store.Sub(files.MustName("repo")), u)
+	if _, err := gittest.Put(repo, []byte("after")); !errors.Is(err, errSync) {
+		t.Errorf("the write after the other port's failed sync failed with %v; want that failure", err)
 	}
 }

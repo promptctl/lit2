@@ -4,7 +4,8 @@ Carries out `strategy/code-structure.md`.
 
 ```
 CGO_ENABLED=0 go build ./cmd/lit2     # writes ./lit2
-go test ./...
+go test ./...                         # the fast loop: unit tests and port contracts
+go test -tags integration ./...       # and every other test of git, the disk and the binary
 go tool golangci-lint run
 ```
 
@@ -23,13 +24,15 @@ go tool golangci-lint run
 
 ## Units, downhill
 
-`cmd/lit2` is the program and imports only `root`. Every other unit is a
+`cmd/lit2` is the program and imports only `root`; its tests may also import
+a unit's test kit, the unit's subdirectory named for the unit with `test`
+after. Every other unit is a
 directory under `internal/`, every directory under `internal/` is a unit in
 this table, and a unit's subdirectories belong to it; `testdata` and names
 starting with `.` or `_`, which the go tool passes by, are no part of the
 tree. A unit imports only units below it in this order `[LAW:one-way-deps]`.
 `root` and `command` sit beside the stack, importing from it with nothing in
-it importing them; `scenarios` is test only.
+it importing them; `scenarios` is test only, and only tests import `panics`.
 
 | unit | what it is |
 |---|---|
@@ -47,8 +50,11 @@ it importing them; `scenarios` is test only.
 | `events` | record, codec, upcasters, ids, signature, envelope |
 | `store` | the append-only log; sealing into segments; one commit and one ref per writer, inbox refs; rewrites; the snapshot; the background sync process |
 | `git` | go-git, in process, reading lit's objects and refs; the user's `git` binary writing them, reading the code repository, and running push and fetch, which only the background sync process starts |
+| `files` | the files of one directory behind a port: the identity files, the founding pin, the work tree's `.lit` and the store's logs are each read and written through a port of it; the command log and lit's repository, which git writes, are not |
 | `reason` | the exit classes; each layer's failure names its own reasons |
+| `commandname` | each command's name as typed, the one spelling every layer that names a command reads |
 | `assets` | every shipped file, the default profile among them |
+| `panics` | a test's hold on the panic it names: a precondition's panic is identified by its error, and any other is panicked again |
 
 `config` sits above `fold` and `field` below `config`: config and address
 both stand on field's kinds and atoms, so neither imports the other for them.
@@ -97,8 +103,9 @@ of these packages counts as a read.
   instant down as `now`; a second reading is only the command's duration.
 - **Entropy** is an `io.Reader` in the process: `crypto/rand.Reader`, and
   seeded ChaCha8 in the twin.
-- **Agent label** is `LIT_AGENT`: empty is no label, anything else is the
-  label, opaque.
+- **Agent label** is `LIT_AGENT`: unset or empty is no label, anything else
+  is the label, opaque. A run with no label says on its command event
+  whether `LIT_AGENT` was unset or what it was set to.
 
 ### On disk
 
@@ -108,7 +115,19 @@ of these packages counts as a read.
 | per clone | `<git-common-dir>/lit/`, beside `store/` | the key material (`specifications/access.md`, "Identity") |
 | per checkout | `<git-dir>/lit/checkout/id` | the checkout id (`specifications/events-and-store.md`, "Log, segments and refs") |
 | per work tree | `.lit/workspace.toml` | the workspace file, committed with the code |
-| per machine | `$XDG_STATE_HOME/lit/commands/<UTC date>.jsonl` (`~/.local/state` when unset) | the command log: one line per invocation in one `O_APPEND` write; every write removes day files older than 30 days |
+| per machine | `$XDG_STATE_HOME/lit/commands/<UTC date>.jsonl` (`~/.local/state` when it is unset, empty or relative, each line saying which) | the command log: one line per invocation in one `O_APPEND` write; every write removes day files older than 30 days and says, never removes, any entry there that is not a day file |
+
+**Ports.** Each directory above that lit2 itself writes, and the store's
+`log/`, is read and written through its own `files` port over a base that
+git or the work tree names. Every element of the port's directory is checked
+from that base in turn and must be the real directory at its name, never a
+symlink; a file's name is one path element, and the file must be a regular
+file. So no port reaches another's files, and only the store opens `log/`.
+`repo/`, lit's repository, is git's and on no port, because git takes paths:
+every read and every write of it, by git or go-git, first checks each
+element from the common dir the same way, `repo/` among them. A `repo/` that
+is a symlink, dangling or not, is refused, never read through or created
+over.
 
 **Checkout discovery** is `git rev-parse` from the working directory, under
 the process's environment, so `GIT_DIR`, `GIT_WORK_TREE`,
@@ -159,4 +178,14 @@ How lit is tested is `strategy/code-structure.md`
 - The acceptance scenarios are `internal/scenarios`.
 - The budgets in `specifications/budgets.md` run in the harness.
 - No test reads, parses or depends on a Markdown file.
+- Tests run in two loops. The fast loop, `go test ./...`, holds the unit
+  tests and each port's contract suite, which runs over the port's twin and
+  its real adapter side by side, so the fast loop runs git and the disk in
+  those suites. Every other test of git, the disk or the built binary is
+  `//go:build integration`.
+- A file is in the fast loop when it has no `//go:build` line, or one that
+  holds with `integration` unset. A `_test.go` file in the fast loop imports
+  no `os/exec`. A helper a test kit exports to make a repository, run git or
+  plant a directory is defined in the kit's `//go:build integration` file,
+  so a fast-loop test that calls one does not compile.
 - Tests use at most five levels of hierarchy.

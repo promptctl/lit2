@@ -7,15 +7,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/promptctl/lit2/internal/cli"
-	"github.com/promptctl/lit2/internal/events"
+	"github.com/promptctl/lit2/internal/commandname"
 	"github.com/promptctl/lit2/internal/store"
 )
 
 func identityOf(t *testing.T, id Identity) map[string]any {
 	t.Helper()
-	m := decode(t, Event{Invocation: Invocation{Place: InCheckout{Checkout: checkout, Identity: id}, Agent: events.Unlabeled{}},
-		Command: cli.Summary{Name: "help"}, Started: t0, Outcome: cli.Done{}})
+	m := decode(t, Event{Invocation: inv, Command: summary(commandname.Help()), Place: InCheckout{Checkout: checkout, Identity: id},
+		Ending: Succeeded{}})
 	place, _ := m["place"].(map[string]any)
 	in, _ := place["checkout"].(map[string]any)
 	got, _ := in["identity"].(map[string]any)
@@ -27,7 +26,7 @@ func TestTheLineNamesTheWriterAndItsPrincipalNeverItsKey(t *testing.T) {
 	if got["checkout"] != (store.CheckoutID{9}).String() || got["principal"] != key.Principal().String() {
 		t.Errorf("a minted identity is %v; want the checkout id and the principal's did:key", got)
 	}
-	b, err := json.Marshal(decode(t, Event{Invocation: inv, Command: cli.Summary{Name: "help"}, Started: t0, Outcome: cli.Done{}}))
+	b, err := json.Marshal(decode(t, Event{Invocation: inv, Command: summary(commandname.Help()), Place: here, Ending: Succeeded{}}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +38,7 @@ func TestTheLineNamesTheWriterAndItsPrincipalNeverItsKey(t *testing.T) {
 func TestTheLineNamesEachMissingOrUnreadableFilesPath(t *testing.T) {
 	id, principal := PathOf(IDFile{}, checkout), PathOf(PrincipalFile{}, checkout)
 	if id != "/w/.git/lit/checkout/id" || principal != "/w/.git/lit/principal" {
-		t.Errorf("the identity files are at %s and %s; want the private dir's id and the common dir's principal (specifications/code-layout.md, 'On disk')", id, principal)
+		t.Errorf("the identity files are at %s and %s; want the private dir's id and the common dir's principal (D11)", id, principal)
 	}
 	for _, tc := range []struct {
 		missing Missing

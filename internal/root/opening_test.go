@@ -1,17 +1,19 @@
 package root
 
 import (
-	"crypto/rand"
-	"errors"
-	"github.com/promptctl/lit2/internal/git/gittest"
-	"os"
-	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
+	"github.com/promptctl/lit2/internal/assets"
+	"github.com/promptctl/lit2/internal/cli"
 	"github.com/promptctl/lit2/internal/command"
+	"github.com/promptctl/lit2/internal/commandname"
+	"github.com/promptctl/lit2/internal/files"
 	"github.com/promptctl/lit2/internal/git"
 	"github.com/promptctl/lit2/internal/store"
+	"github.com/promptctl/lit2/internal/store/storetest"
+	"github.com/promptctl/lit2/internal/verbs"
 )
 
 // appendOne appends one record through s and reads every record of its
@@ -22,9 +24,7 @@ func appendOne(t *testing.T, s *store.Store, me store.CheckoutID) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Append(b); err != nil {
-		t.Fatal(err)
-	}
+	storetest.AppendAll(t, s, b)
 	h, err := s.Heads()
 	if err != nil || len(h.Streams) != 1 || h.Streams[0].Ref != (store.WriterRef{Checkout: me}) {
 		t.Fatalf("after one append the heads are %+v, %v; want the writer's one stream", h, err)
@@ -42,83 +42,189 @@ func appendOne(t *testing.T, s *store.Store, me store.CheckoutID) []string {
 	return rs
 }
 
-func TestAMintedCheckoutOpensItsStoreUnderTheCommonDir(t *testing.T) {
-	for config, want := range map[string]git.ObjectFormat{
-		"": git.SHA1, // no config at all: git's defaults
-		"[core]\n\trepositoryformatversion = 0\n":                                        git.SHA1,
-		"[core]\n\trepositoryformatversion = 1\n[extensions]\n\tobjectFormat = sha256\n": git.SHA256,
-	} {
-		dir := checkout(t, minted)
-		if config != "" {
-			if err := os.WriteFile(filepath.Join(dir, ".git", "config"), []byte(config), 0o600); err != nil {
-				t.Fatal(err)
-			}
-		}
-		p := place(gittest.Runner(t), dir)
-		in, located := p.(command.InCheckout)
-		opened, ok := opening(p, diskStore(gittest.Runner(t), rand.Reader)).(command.Opened)
-		if !located || !ok || in.Checkout.Format != want {
-			t.Fatalf("a minted checkout is %#v and opens %#v; want its store, format %s", p, opening(p, diskStore(gittest.Runner(t), rand.Reader)), want)
-		}
-		if got := appendOne(t, opened.Store, twinID); !slices.Equal(got, []string{"an event"}) {
-			t.Errorf("the opened store reads back %v", got)
-		}
-		if _, err := os.Stat(filepath.Join(dir, ".git", "lit", "store", "log", twinID.String())); err != nil {
-			t.Errorf("the append did not land in the store under the common dir: %v", err)
-		}
-	}
+// outside is twin run where git finds no checkout.
+func outside(twin Twin) Twin {
+	twin.Process.Locate = func() command.Located { return command.NoCheckout{Dir: "/nowhere"} }
+	return twin
 }
 
-func TestAPlaceWithNoWriterOpensNoStore(t *testing.T) {
-	unminted := checkout(t, nil)
-	for name, p := range map[string]command.Place{
-		"outside a checkout": place(gittest.Runner(t), t.TempDir()),
-		"an unminted one":    place(gittest.Runner(t), unminted),
-		"a config that does not parse": place(gittest.Runner(t), func() string {
-			d := checkout(t, minted)
-			if err := os.WriteFile(filepath.Join(d, ".git", "config"), []byte("[core\n"), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			return d
-		}()),
-	} {
-		if got, ok := opening(p, diskStore(gittest.Runner(t), rand.Reader)).(command.Unopened); !ok || got.Why == nil {
-			t.Errorf("%s opens %#v; want no store, and why", name, opening(p, diskStore(gittest.Runner(t), rand.Reader)))
-		}
+// withIDFile is twin whose checkout's id file holds text, its key file
+// the twin's own; with no text, there is no id file.
+func withIDFile(t *testing.T, twin Twin, text []byte) Twin {
+	t.Helper()
+	shared, _ := twin.Process.IdentityFiles(twinCheckout)
+	private := files.NewMemory(command.DirOf(command.IDFile{}, twinCheckout))
+	if text != nil {
+		durably(private.CreateOnce(command.NameOf(command.IDFile{}), text))
 	}
+	twin.Process.IdentityFiles = func(git.Checkout) (files.Files, files.Files) { return shared, private }
+	return twin
+}
+
+// streams is the writers whose streams s holds, failing t on any stream
+// that does not read.
+func streams(t *testing.T, s *store.Store) []store.Ref {
+	t.Helper()
+	var refs []store.Ref
+	for _, st := range storetest.Heads(t, s).Streams {
+		refs = append(refs, st.Ref)
+	}
+	return refs
+}
+
+// writerOn is the writer e's place names, failing t unless it is minted.
+func writerOn(t *testing.T, e command.Event) store.CheckoutID {
+	t.Helper()
+	in, ok := e.Place.(command.InCheckout)
+	id, minted := in.Identity.(command.Minted)
+	if !ok || !minted {
+		t.Fatalf("the event's place is %#v; want a minted checkout", e.Place)
+	}
+	return id.Checkout
 }
 
 func TestTheTwinsStoreIsInMemory(t *testing.T) {
-	twin := NewFreshTwin()
-	opened, ok := twin.Process.Store.(command.Opened)
-	if !ok {
-		t.Fatalf("the twin's store is %#v; want one opened", twin.Process.Store)
-	}
-	if got := appendOne(t, opened.Store, twinID); !slices.Equal(got, []string{"an event"}) {
+	if got := appendOne(t, NewFreshTwin().Store(), twinID); !slices.Equal(got, []string{"an event"}) {
 		t.Errorf("the twin's store reads back %v", got)
 	}
 }
 
-func TestEveryInvocationRecordsItsStoresOpening(t *testing.T) {
-	_, e := run(t, NewTwin(), "--help")
-	if _, ok := e.Store.Opening.(command.Opened); !ok {
-		t.Errorf("the twin's invocation records the opening %#v; want its store opened", e.Store.Opening)
+// The writer a run's event names is the one its id file holds, and the
+// stream its write lands in is that writer's: the store is opened from
+// the place, never beside it.
+func TestARunWritesAsTheIDItsIdentityFilesHold(t *testing.T) {
+	twin := withIDFile(t, NewTwin(), besideID.FileText())
+	_, e := run(t, twin, "add", "unfiled/children", "{title: f}")
+	if _, failed := e.Outcome().(cli.Failed); failed {
+		t.Fatalf("add ended %#v; want it done", e.Outcome())
 	}
-	unopened := NewTwin()
-	why := errors.New("this checkout has no id")
-	unopened.Process.Store = command.Unopened{Why: why}
-	if _, e := run(t, unopened, "--help"); e.Store.Opening != (command.Unopened{Why: why}) {
-		t.Errorf("an invocation with no store records %#v; want it unopened, and why", e.Store.Opening)
+	if got := writerOn(t, e); got != besideID {
+		t.Errorf("the event names writer %s; want the id file's, %s", got, besideID)
+	}
+	if got := streams(t, twin.Store()); !slices.Contains(got, store.Ref(store.WriterRef{Checkout: besideID})) {
+		t.Errorf("the store holds the streams %v; want one of %s, the writer the event names", got, besideID)
+	}
+}
+
+// A twin whose id file does not parse is read as lit2 reads one on disk:
+// no store opens, a verb fails as the store's, and the place says why.
+func TestATwinWhoseIDFileDoesNotParseOpensNoStore(t *testing.T) {
+	twin := withIDFile(t, NewTwin(), []byte("not an id"))
+	_, e := run(t, twin, "get", "unfiled")
+	in, _ := e.Place.(command.InCheckout)
+	if _, unreadable := in.Identity.(command.Unreadable); !unreadable {
+		t.Errorf("the event's place is %#v; want the checkout, its id file unreadable", e.Place)
+	}
+	failed, ok := e.Outcome().(cli.Failed)
+	if !ok || failed.Failure.Reason() != "store" || len(e.Store.Folds) != 0 {
+		t.Errorf("get ended %#v with folds %v; want it failed as the store's, no fold", e.Outcome(), e.Store.Folds)
+	}
+	if want := command.PathOf(command.IDFile{}, twinCheckout); !strings.Contains(twin.Err.String(), want) {
+		t.Errorf("stderr says %q; want it to name %s, the file that does not read", twin.Err, want)
+	}
+}
+
+// admin init in a checkout with no identity mints its writer, its own
+// event ends in the place its mint left, whose store it opened and wrote,
+// and the writes after it are that writer's, in its stream.
+func TestInitInAnUnmintedTwinMintsTheWriterItWritesAs(t *testing.T) {
+	twin := NewFreshTwin()
+	twin.Code.Commit(map[string][]byte{verbs.WorkspacePath(): assets.DefaultWorkspace.Bytes()})
+	shared := files.NewMemory(command.DirOf(command.PrincipalFile{}, twinCheckout))
+	private := files.NewMemory(command.DirOf(command.IDFile{}, twinCheckout))
+	twin.Process.IdentityFiles = func(git.Checkout) (files.Files, files.Files) { return shared, private }
+	status, initd := run(t, twin, "admin", "init")
+	if status != 0 {
+		t.Fatalf("admin init exited %d: %s", status, twin.Err)
+	}
+	in, _ := initd.Place.(command.InCheckout)
+	key, _ := in.Identity.(command.Minted)
+	if want := "principal " + key.Key.Principal().String(); !strings.Contains(twin.Out.String(), want) {
+		t.Errorf("init printed %q; want %q, the principal of the writer its event names", twin.Out, want)
+	}
+	twin.Commands.Events = nil
+	_, e := run(t, twin, "add", "unfiled/children", "{title: f}")
+	if _, failed := e.Outcome().(cli.Failed); failed {
+		t.Fatalf("add ended %#v; want it done", e.Outcome())
+	}
+	minted := writerOn(t, e)
+	if minted == twinID {
+		t.Errorf("the run after init writes as %s, the twin's own id; want the id init minted", minted)
+	}
+	if got := writerOn(t, initd); got != minted || len(initd.Store.Appends) == 0 {
+		t.Errorf("init's event names writer %s and appended %d frames; want %s, the writer it minted, written to", got, len(initd.Store.Appends), minted)
+	}
+	if got := streams(t, twin.Store()); !slices.Equal(got, []store.Ref{store.WriterRef{Checkout: minted}}) {
+		t.Errorf("the store holds the streams %v; want the minted writer's alone, %s", got, minted)
+	}
+}
+
+// admin init that mints and then fails ends in the place its mint left:
+// its event names the writer whose id and key files it lists as created,
+// never the unminted checkout it found.
+func TestInitThatFailsAfterItsMintEndsMinted(t *testing.T) {
+	twin := NewFreshTwin()
+	shared := files.NewMemory(command.DirOf(command.PrincipalFile{}, twinCheckout))
+	private := files.NewMemory(command.DirOf(command.IDFile{}, twinCheckout))
+	twin.Process.IdentityFiles = func(git.Checkout) (files.Files, files.Files) { return shared, private }
+	pins := files.NewMemory(pinDir(twinCheckout))
+	durably(pins.CreateOnce(pinFile, []byte("not a pin")))
+	twin.Process.Pin = func(git.Checkout) files.Files { return pins }
+	_, e := run(t, twin, "admin", "init")
+	if _, failed := e.Outcome().(cli.Failed); !failed || len(e.Store.Creates) == 0 {
+		t.Fatalf("admin init over a pin that does not read ended %#v with creates %v; want it failed after its mint", e.Outcome(), e.Store.Creates)
+	}
+	if got := writerOn(t, e); got == twinID {
+		t.Errorf("the event names %s, the twin's own id; want the writer init minted", got)
+	}
+}
+
+// Every invocation records the place it read, which says whether its store
+// opened: a minted checkout's, and no other place's, a run that touched no
+// store included.
+func TestEveryInvocationRecordsThePlaceItsStoreOpenedAt(t *testing.T) {
+	for name, tc := range map[string]struct {
+		twin  Twin
+		opens bool
+	}{
+		"a minted checkout":  {NewTwin(), true},
+		"an unminted one":    {withIDFile(t, NewTwin(), nil), false},
+		"outside a checkout": {outside(NewTwin()), false},
+	} {
+		_, e := run(t, tc.twin, "--help")
+		if _, opens := command.OpeningAt(readPlace(t, e)).(command.Opens); opens != tc.opens {
+			t.Errorf("%s: the event's place is %#v, which opens a store: %v; want %v", name, e.Place, opens, tc.opens)
+		}
+	}
+}
+
+// A command that does not parse runs the end steps a parsed one does: its
+// event lists the temps beside the checkout's files, so a crash's temp is
+// said on that command too.
+func TestAnUnparsedCommandScansTheTempsToo(t *testing.T) {
+	_, e := run(t, NewTwin(), "no-such-verb")
+	if e.Command.Name != commandname.Unparsed() || len(e.Store.Temps) == 0 {
+		t.Errorf("an unparsed command recorded %#v with temps %v; want it unparsed, every directory scanned", e.Command, e.Store.Temps)
 	}
 }
 
 func TestTheTwinsStoreMovesNoTraceID(t *testing.T) {
 	quiet, busy := NewTwin(), NewTwin()
 	// creating the log draws its id from the store's entropy
-	appendOne(t, busy.Process.Store.(command.Opened).Store, twinID)
+	appendOne(t, busy.Store(), twinID)
 	_, q := run(t, quiet, "--help")
 	_, b := run(t, busy, "--help")
 	if q.Trace != b.Trace {
 		t.Errorf("a twin whose store created a log minted trace %s; one that did not, %s", b.Trace, q.Trace)
 	}
+}
+
+// readPlace is the place e's run read, failing the test when it read none.
+func readPlace(t *testing.T, e command.Event) command.Place {
+	t.Helper()
+	p, read := e.Place.(command.Place)
+	if !read {
+		t.Fatalf("the event's place is %#v; want one the run read", e.Place)
+	}
+	return p
 }

@@ -48,7 +48,7 @@ type arrival struct {
 // once. An unmet error refuses the command and it writes nothing; an unmet
 // warning rides on the echo, in the judgment the arriving change carries,
 // and every judgment's counts on the command event, a refused one's
-// included (specifications/columns-and-requirements.md, "Observability").
+// included (transition-requirements.md).
 func Gate(w World, c Compiled, minted []events.Event) Compiled {
 	filed := newItems(c, minted)
 	created := map[events.ItemID]int{}
@@ -117,7 +117,7 @@ func Gate(w World, c Compiled, minted []events.Event) Compiled {
 		if first {
 			err, first = errors.Join(errs...), false // the command's refusal lists every arrival refused
 		}
-		operands[i] = Refused{Text: res.(Accepted).Text, Reason: r.reason, Err: err}
+		operands[i] = Refused{Text: res.(Accepted).Text, Reason: r.reason, err: err}
 	}
 	c.Operands = operands
 	if len(refused) > 0 {

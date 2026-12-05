@@ -14,116 +14,267 @@ import (
 	"github.com/promptctl/lit2/internal/git"
 )
 
-// Sink is where command events go: the one export edge.
-type Sink interface{ Write(Event) error }
+// Sink is where command events go: the one export edge (D13).
+type Sink interface{ Write(Event) Written }
 
-// retention is how long a day file of the command log is kept
-// (specifications/code-layout.md, "On disk").
+// Written is what writing an event did: Kept, the event in the log, with
+// what pruning left; or Lost, the event not in the log, and why.
+//
+//sumtype:decl
+type Written interface{ written() }
+
+// Kept is an event in the log, and Left, what pruning left beside it,
+// none or some, each said on its own `[LAW:nothing-unseen]`.
+type Kept struct{ Left []Unpruned }
+
+// Lost is an event that is not in the log, and why.
+type Lost struct{ Why error }
+
+func (Kept) written() {}
+func (Lost) written() {}
+
+// Unpruned is something pruning left: a listing of the log's directory
+// that failed, so nothing old was found; an old day file whose removal
+// failed, so the log keeps more than its retention; an entry that is not
+// a day file, which pruning never removes. String says it.
+//
+//sumtype:decl
+type Unpruned interface {
+	unpruned()
+	String() string
+}
+
+// Unlisted is a log directory whose listing failed.
+type Unlisted struct{ Err error }
+
+// Unremoved is an old day file, Name, whose removal failed.
+type Unremoved struct {
+	Name string
+	Err  error
+}
+
+// NotADayFile is an entry, Name, that is not a day file.
+type NotADayFile struct{ Name string }
+
+func (Unlisted) unpruned()    {}
+func (Unremoved) unpruned()   {}
+func (NotADayFile) unpruned() {}
+
+func (u Unlisted) String() string {
+	return "listing it failed, so no old day file was pruned: " + u.Err.Error()
+}
+
+func (u Unremoved) String() string {
+	return fmt.Sprintf("removing %s, older than its retention, failed: %v", u.Name, u.Err)
+}
+
+func (n NotADayFile) String() string {
+	return fmt.Sprintf("kept %s: not a day file, so never pruned", n.Name)
+}
+
+// retention is how long a day file of the command log is kept (D12).
 const retention = 30 * 24 * time.Hour
 
-// NewLog is the command log in dir: one file per UTC day, <date>.jsonl,
-// one line per event (specifications/code-layout.md, "On disk").
-func NewLog(dir string) Sink { return commandLog{dir: dir} }
+// NewLog is the command log in lit/commands under the state directory
+// XDG_STATE_HOME, stateHome, names, or home's .local/state when it names
+// none: one file per UTC day, <date>.jsonl, one line per event (D12). The
+// XDG spec makes a relative value invalid, to be ignored, so an empty or a
+// relative value is ignored as an unset one is, and each line the log
+// writes says which it was. A home that does not read is a log every write
+// loses, saying why.
+func NewLog(stateHome Variable, home func() (string, error)) Sink {
+	chose := stateHomeOf(stateHome)
+	state, err := stateDir(chose, home)
+	if err != nil {
+		return Unwritable{Err: fmt.Errorf("no directory for the command log: XDG_STATE_HOME is %s, and %w", stateHomeLineOf(chose), err)}
+	}
+	return commandLog{dir: filepath.Join(state, "lit", "commands"), chose: chose}
+}
 
-type commandLog struct{ dir string }
+// stateHome is how XDG_STATE_HOME chose the log's directory: used, its
+// value an absolute path; or ignored for home's, unset, empty or relative.
+//
+//sumtype:decl
+type stateHome interface{ stateHome() }
 
-// Housekeeping is a write whose event is in the log and whose removal of
-// old day files failed: a fact of its own, not a lost record.
-type Housekeeping struct{ Err error }
+type (
+	stateHomeUsed     struct{ Dir string }
+	stateHomeUnset    struct{}
+	stateHomeEmpty    struct{}
+	stateHomeRelative struct{ Ignored string }
+)
 
-func (h Housekeeping) Error() string { return h.Err.Error() }
+func (stateHomeUsed) stateHome()     {}
+func (stateHomeUnset) stateHome()    {}
+func (stateHomeEmpty) stateHome()    {}
+func (stateHomeRelative) stateHome() {}
+
+func stateHomeOf(v Variable) stateHome {
+	switch v := v.(type) {
+	case Unset:
+		return stateHomeUnset{}
+	case Set:
+		switch {
+		case v.Value == "":
+			return stateHomeEmpty{}
+		case !filepath.IsAbs(v.Value):
+			return stateHomeRelative{Ignored: v.Value}
+		}
+		return stateHomeUsed{Dir: v.Value}
+	}
+	panic(fmt.Sprintf("command: %T is not a Variable", v))
+}
+
+// stateDir is the state directory s chose: its own, or home's.
+func stateDir(s stateHome, home func() (string, error)) (string, error) {
+	switch s := s.(type) {
+	case stateHomeUsed:
+		return s.Dir, nil
+	case stateHomeUnset, stateHomeEmpty, stateHomeRelative:
+		h, err := home()
+		return filepath.Join(h, ".local", "state"), err
+	}
+	panic(fmt.Sprintf("command: %T is not a stateHome", s))
+}
+
+// stateHomeLine is how the log's directory was chosen, as each line it
+// writes says it, a relative value ignored said with it.
+type stateHomeLine struct {
+	XDGStateHome string `json:"xdg_state_home"`
+	Ignored      string `json:"ignored,omitempty"`
+}
+
+func stateHomeLineOf(s stateHome) stateHomeLine {
+	switch s := s.(type) {
+	case stateHomeUsed:
+		return stateHomeLine{XDGStateHome: "used"}
+	case stateHomeUnset:
+		return stateHomeLine{XDGStateHome: "unset"}
+	case stateHomeEmpty:
+		return stateHomeLine{XDGStateHome: "empty"}
+	case stateHomeRelative:
+		return stateHomeLine{XDGStateHome: "relative", Ignored: s.Ignored}
+	}
+	panic(fmt.Sprintf("command: %T is not a stateHome", s))
+}
+
+func (s stateHomeLine) String() string {
+	if s.Ignored != "" {
+		return fmt.Sprintf("%s (%q)", s.XDGStateHome, s.Ignored)
+	}
+	return s.XDGStateHome
+}
+
+type commandLog struct {
+	dir   string
+	chose stateHome
+}
 
 // Write appends the event's line in one O_APPEND write, so concurrent
-// invocations never interleave, then removes the day files more than 30
+// invocations never interleave, then prunes the day files more than 30
 // days older than the event's day. The record is the job, so it comes
-// first: a failed removal is a Housekeeping, and any other failure means
-// the event is not in the log.
-func (l commandLog) Write(e Event) error {
-	line, err := encode(e)
+// first: once it is in, the write is Kept, with what pruning left.
+func (l commandLog) Write(e Event) Written {
+	day := e.Started.UTC().Truncate(24 * time.Hour)
+	if err := l.append(e, day); err != nil {
+		return Lost{Why: err}
+	}
+	return Kept{Left: l.prune(day.Add(-retention))}
+}
+
+// append is e's line, which says how the log was chosen, appended to the
+// file of its day.
+func (l commandLog) append(e Event, day time.Time) error {
+	line, err := encode(e, l.chose)
 	if err != nil {
 		return err
 	}
 	if err := os.MkdirAll(l.dir, 0o700); err != nil {
 		return err
 	}
-	day := e.Started.UTC().Truncate(24 * time.Hour)
 	f, err := os.OpenFile(filepath.Join(l.dir, day.Format(time.DateOnly)+".jsonl"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
 	_, werr := f.Write(append(line, '\n'))
-	if err := errors.Join(werr, f.Close()); err != nil {
-		return err
-	}
-	if err := l.prune(day.Add(-retention)); err != nil {
-		return Housekeeping{Err: err}
-	}
-	return nil
+	return errors.Join(werr, f.Close())
 }
 
-// prune removes every day file dated before cutoff. A day file is a
-// regular file so named. A file another invocation removed first is gone,
-// which is what pruning asks for.
-func (l commandLog) prune(cutoff time.Time) error {
+// prune removes every day file dated before cutoff, a day file being a
+// regular file so named, and is what it left: a listing that failed, or
+// every removal that failed and every entry that is not a day file. A
+// file another invocation removed first is gone, which is what pruning
+// asks for.
+func (l commandLog) prune(cutoff time.Time) []Unpruned {
 	entries, err := os.ReadDir(l.dir)
 	if err != nil {
-		return err
+		return []Unpruned{Unlisted{Err: err}}
 	}
+	var left []Unpruned
 	for _, entry := range entries {
 		day, err := time.Parse(time.DateOnly+".jsonl", entry.Name())
-		if err != nil || !entry.Type().IsRegular() || !day.Before(cutoff) {
-			continue // not a day file, or not yet 30 days old
+		if err != nil || !entry.Type().IsRegular() {
+			left = append(left, NotADayFile{Name: entry.Name()})
+			continue
+		}
+		if !day.Before(cutoff) {
+			continue // not yet 30 days old
 		}
 		if err := os.Remove(filepath.Join(l.dir, entry.Name())); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
+			left = append(left, Unremoved{Name: entry.Name(), Err: err})
 		}
 	}
-	return nil
+	return left
 }
 
 // Memory is a sink that keeps every event in order, for tests.
 type Memory struct{ Events []Event }
 
 // Write appends e.
-func (m *Memory) Write(e Event) error {
+func (m *Memory) Write(e Event) Written {
 	m.Events = append(m.Events, e)
-	return nil
+	return Kept{}
 }
 
 // Unwritable is the sink of a command log whose directory cannot be
-// resolved: every write fails with Err, so the loss is said on every
+// resolved: every write is Lost for Err, so the loss is said on every
 // invocation rather than once.
 type Unwritable struct{ Err error }
 
-// Write fails with Err.
-func (u Unwritable) Write(Event) error { return u.Err }
+// Write is Lost for Err.
+func (u Unwritable) Write(Event) Written { return Lost{Why: u.Err} }
 
 // line is the command event as one JSON object: the default field set,
 // then lit2's own fields. Counts are written when zero, so a run that did
 // nothing is a line with zeros and a run that never happened is no line
 // `[LAW:nothing-unseen]`.
 type line struct {
-	Event      string       `json:"event"`
-	TraceID    string       `json:"trace_id"`
-	Service    string       `json:"service"`
-	StartedAt  string       `json:"started_at"`
-	DurationMS float64      `json:"duration_ms"`
-	Outcome    string       `json:"outcome"`
-	Error      string       `json:"error,omitempty"`
-	Reason     string       `json:"reason,omitempty"`
-	Stack      string       `json:"stack,omitempty"`
-	ExitCode   int          `json:"exit_code"`
-	Version    string       `json:"version"`
-	Command    commandFacts `json:"command"`
-	Counts     counts       `json:"counts"`
-	Config     *configLine  `json:"config,omitempty"`
-	Store      *storeLine   `json:"store,omitempty"`
-	Fold       []foldLine   `json:"fold,omitempty"`
-	Verbs      *verbsLine   `json:"verbs,omitempty"`
-	Policy     *policyLine  `json:"policy,omitempty"`
-	Git        []spawnLine  `json:"git"`
-	Place      any          `json:"place"`
-	Agent      string       `json:"agent,omitempty"`
+	Event             string        `json:"event"`
+	TraceID           string        `json:"trace_id"`
+	Service           string        `json:"service"`
+	StartedAt         string        `json:"started_at"`
+	DurationMS        float64       `json:"duration_ms"`
+	Outcome           string        `json:"outcome"`
+	Error             string        `json:"error,omitempty"`
+	Reason            string        `json:"reason,omitempty"`
+	Stack             string        `json:"stack,omitempty"`
+	ExitCode          int           `json:"exit_code"`
+	ErrorLineDelivery string        `json:"error_line_delivery,omitempty"`
+	ErrorLineWhy      string        `json:"error_line_why,omitempty"`
+	ErrorLineStack    string        `json:"error_line_stack,omitempty"`
+	Version           string        `json:"version"`
+	Command           commandFacts  `json:"command"`
+	Counts            counts        `json:"counts"`
+	Config            *configLine   `json:"config,omitempty"`
+	Store             storeLine     `json:"store"`
+	Fold              []foldLine    `json:"fold,omitempty"`
+	Verbs             *verbsLine    `json:"verbs,omitempty"`
+	Policy            *policyLine   `json:"policy,omitempty"`
+	Git               []spawnLine   `json:"git"`
+	Place             any           `json:"place"`
+	Agent             string        `json:"agent,omitempty"`
+	AgentUnlabeled    string        `json:"agent_unlabeled,omitempty"`
+	CommandLog        stateHomeLine `json:"command_log"`
 }
 
 // spawnLine is one git process the invocation ran; the block is empty,
@@ -144,7 +295,7 @@ func gitBlock(spawns []git.Spawn) []spawnLine {
 		case git.Exited:
 			l[i].Exit = &e.Code
 		case git.Unstarted:
-			l[i].Unstarted = e.Why
+			l[i].Unstarted = e.Why.Error()
 		default:
 			panic(fmt.Sprintf("command: %T is not how a spawn ended", e))
 		}
@@ -195,38 +346,42 @@ func configBlock(c *ConfigFacts) *configLine {
 	}
 }
 
-func encode(e Event) ([]byte, error) {
+// encode is e's line as the log chose chose writes it.
+func encode(e Event, chose stateHome) ([]byte, error) {
 	l := line{
-		Event:      "lit2 " + string(e.Command.Name),
+		CommandLog: stateHomeLineOf(chose),
+		Event:      "lit2 " + e.Command.Name.String(),
 		TraceID:    e.Trace.String(),
 		Service:    "lit2",
 		StartedAt:  e.Started.UTC().Format(time.RFC3339Nano),
 		DurationMS: float64(e.Duration) / float64(time.Millisecond),
-		ExitCode:   cli.ExitCode(e.Outcome),
+		ExitCode:   cli.ExitCode(e.Outcome()),
 		Version:    e.Version,
 		Command:    commandFacts{Paths: append([]cli.PathText{}, e.Command.Paths...)},
 		Counts:     counts{Paths: len(e.Command.Paths), Values: e.Command.Values},
 		Config:     configBlock(e.Config),
-		Store:      storeBlock(e.Store),
+		Store:      storeBlock(openingOf(e.Place), e.Store),
 		Fold:       foldBlock(e.Store.Folds),
-		Verbs:      verbsBlock(e.Verbs, len(e.Store.Appends) > 0),
+		Verbs:      verbsBlock(e.Verbs, e.Store.Landed()),
 		Policy:     policyBlock(e.Policy),
 		Git:        gitBlock(e.Git),
 		Place:      placeLine(e.Place),
 	}
-	switch o := e.Outcome.(type) {
-	case cli.Done:
+	switch end := e.Ending.(type) {
+	case Succeeded:
 		l.Outcome = "ok"
-	case cli.Failed:
-		l.Outcome, l.Reason, l.Error = o.Failure.Class().String(), o.Failure.Reason(), o.Failure.Error()
-		if in, ok := o.Failure.(Internal); ok {
-			l.Stack = string(in.Stack)
-		}
+	case Failed:
+		l.Outcome, l.Reason, l.Error = end.Failure.Class().String(), end.Failure.Reason(), end.Failure.Error()
+		l.Stack = string(stackOf(e.Outcome()))
+		l.ErrorLineDelivery, l.ErrorLineWhy, l.ErrorLineStack = delivery(end.Line)
+	default:
+		panic(fmt.Sprintf("command: %T is not an Ending", e.Ending))
 	}
-	switch a := e.Agent.(type) {
+	switch a := AgentOf(e.LitAgent).(type) {
 	case events.Labeled:
 		l.Agent = a.String()
 	case events.Unlabeled:
+		l.AgentUnlabeled = unlabeled(e.LitAgent)
 	}
 	b, err := json.Marshal(l)
 	if err != nil {
@@ -235,17 +390,44 @@ func encode(e Event) ([]byte, error) {
 	return b, nil
 }
 
-func placeLine(p Place) any {
-	switch p := p.(type) {
+// placeLine is how far a run got in reading its place, as the line spells
+// it: unread; a checkout found, its identity unread; or the place it read.
+func placeLine(w Where) any {
+	switch w := w.(type) {
+	case PlaceUnread:
+		return unreadLine{}
+	case AtCheckout:
+		return inCheckoutLine{checkoutLineOf(w.Checkout, unreadLine{})}
 	case InCheckout:
-		c := p.Checkout
-		return inCheckoutLine{checkoutLine{WorkTree: c.WorkTree, GitDir: c.GitDir, CommonDir: c.CommonDir, ObjectFormat: c.Format.String(), Identity: identityLine(p.Identity, c)}}
+		return inCheckoutLine{checkoutLineOf(w.Checkout, identityLine(w.Identity, w.Checkout))}
 	case NoCheckout:
-		return noCheckoutLine{dirLine(p)}
+		return noCheckoutLine{dirLine(w)}
 	case Unlocatable:
-		return unlocatableLine{dirErrorLine{p.Dir, p.Err.Error()}}
+		return unlocatableLine{dirErrorLine{w.Dir, w.Err.Error()}}
 	}
-	panic(fmt.Sprintf("command: %T is not a Place", p))
+	panic(fmt.Sprintf("command: %T is not a Where", w))
+}
+
+func checkoutLineOf(c git.Checkout, identity any) checkoutLine {
+	return checkoutLine{WorkTree: c.WorkTree, GitDir: c.GitDir, CommonDir: c.CommonDir, ObjectFormat: c.Format.String(), Identity: identity}
+}
+
+// openingOf is what a run that got as far as w opened: what a place it
+// read opens, and no store where it ended before reading one.
+func openingOf(w Where) Opening {
+	switch w := w.(type) {
+	case PlaceUnread:
+		return NoStore{Why: errors.New("the run ended before git said where it is")}
+	case AtCheckout:
+		return NoStore{Why: errors.New("the run ended before its checkout's identity was read")}
+	case InCheckout:
+		return OpeningAt(w)
+	case NoCheckout:
+		return OpeningAt(w)
+	case Unlocatable:
+		return OpeningAt(w)
+	}
+	panic(fmt.Sprintf("command: %T is not a Where", w))
 }
 
 // identityLine is the writer and its principal as did:key, or the paths
@@ -272,6 +454,9 @@ type (
 	}
 	noCheckoutLine struct {
 		Outside dirLine `json:"outside"`
+	}
+	unreadLine struct {
+		Unread struct{} `json:"unread"`
 	}
 	unlocatableLine struct {
 		Unlocatable dirErrorLine `json:"unlocatable"`
@@ -306,3 +491,30 @@ type (
 		Error string `json:"error"`
 	}
 )
+
+// delivery is what became of a failure's error line, as the line spells
+// it: delivered; refused, and why; or a say that panicked, with the panic
+// and its stack.
+func delivery(d Delivery) (said, why, stack string) {
+	switch d := d.(type) {
+	case Delivered:
+		return "delivered", "", ""
+	case Refused:
+		return "refused", d.Why.Error(), ""
+	case SayPanicked:
+		return "say_panicked", d.Broke.Error(), string(d.Broke.Stack())
+	}
+	panic(fmt.Sprintf("command: %T is not a Delivery", d))
+}
+
+// unlabeled is why a run LIT_AGENT, v, left unlabeled has no agent: v
+// unset, or set to a value that labels nothing.
+func unlabeled(v Variable) string {
+	switch v := v.(type) {
+	case Unset:
+		return "unset"
+	case Set:
+		return fmt.Sprintf("set to %q", v.Value)
+	}
+	panic(fmt.Sprintf("command: %T is not a Variable", v))
+}

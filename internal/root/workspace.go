@@ -8,19 +8,19 @@ import (
 	"github.com/promptctl/lit2/internal/assets"
 	"github.com/promptctl/lit2/internal/cli"
 	"github.com/promptctl/lit2/internal/command"
+	"github.com/promptctl/lit2/internal/commandname"
 	"github.com/promptctl/lit2/internal/config"
 	"github.com/promptctl/lit2/internal/evaluate"
 	"github.com/promptctl/lit2/internal/events"
+	"github.com/promptctl/lit2/internal/files"
 	"github.com/promptctl/lit2/internal/fold"
 	"github.com/promptctl/lit2/internal/git"
 	"github.com/promptctl/lit2/internal/reason"
-	"github.com/promptctl/lit2/internal/store"
 	"github.com/promptctl/lit2/internal/verbs"
 )
 
 // inForce is an opened run under the version in force, loaded, beside the
-// workspace file as this run read it: what every verb reads
-// (specifications/workspace-file.md, "Applying a version").
+// workspace file as this run read it: what every verb reads (§3.15).
 type inForce struct {
 	opened
 	schema config.Schema
@@ -37,13 +37,13 @@ type inForce struct {
 func (o opened) load() (inForce, error) {
 	in, ok := o.folded.State.Workspace().(fold.InForce)
 	if !ok {
-		return inForce{}, workspaceFailure{err: fmt.Errorf("no version is in force: lit2 config commit applies the committed %s", verbs.WorkspaceFile)}
+		return inForce{}, workspaceFailure{err: fmt.Errorf("%w: lit2 %s applies the committed %s", errNoVersionInForce, commandname.Commit(), verbs.WorkspacePath())}
 	}
 	schema, err := config.Load(in.Active.Bytes, o.p.Reader)
 	if err != nil {
 		return inForce{}, verbs.Unreadable{Blob: in.Active.Blob, Err: err}
 	}
-	o.rec.Configured(command.ConfigFacts{Facts: schema.Facts(), Ref: in.Active.Blob.String()})
+	o.run.Configured(command.ConfigFacts{Facts: schema.Facts(), Ref: in.Active.Blob.String()})
 	_, file := o.workspaceFile()
 	return inForce{opened: o, schema: schema, ref: in.Active.Blob, file: file}, nil
 }
@@ -78,8 +78,8 @@ func (r body) fields() cli.Fields {
 // workspaceFile is .lit/workspace.toml as this run read it: its bytes, and
 // the file as the board says it. It is never parsed here.
 func (o opened) workspaceFile() ([]byte, verbs.File) {
-	b, err := read(o.p.WorkTree(o.checkout), verbs.WorkspaceFile, func(b []byte) ([]byte, error) { return b, nil })
-	var none store.NotFound
+	b, err := read(o.p.WorkTree(o.checkout), verbs.WorkspaceFile(), func(b []byte) ([]byte, error) { return b, nil })
+	var none files.NotFound
 	switch {
 	case errors.As(err, &none):
 		return nil, verbs.NoFile{}
@@ -101,22 +101,22 @@ func (o opened) commit() cli.Outcome {
 	case verbs.OnDisk:
 		disk = f
 	case verbs.NoFile:
-		return cli.Failed{Failure: commitRefused{why: fmt.Sprintf("there is no %s to apply: write it, commit it, then lit2 config commit", verbs.WorkspaceFile)}}
+		return cli.Failed{Failure: refuseCommit(fmt.Errorf("%w: there is no %s; write it, commit it, then lit2 %s", errNothingToApply, verbs.WorkspacePath(), commandname.Commit()))}
 	case verbs.UnreadableFile:
-		return cli.Failed{Failure: workspaceFailure{err: fmt.Errorf("reading %s: %w", verbs.WorkspaceFile, f.Err)}}
+		return cli.Failed{Failure: workspaceFailure{err: fmt.Errorf("reading %s: %w", verbs.WorkspacePath(), f.Err)}}
 	}
-	at, err := o.p.Code(o.checkout).AtHead(verbs.WorkspaceFile)
+	at, err := o.p.Code(o.checkout).AtHead(verbs.WorkspacePath())
 	if err != nil {
 		return cli.Failed{Failure: workspaceFailure{err: fmt.Errorf("reading the code repository: %w", err)}}
 	}
 	switch at := at.(type) {
 	case git.Untracked:
-		return cli.Failed{Failure: commitRefused{why: fmt.Sprintf("%[1]s is not in HEAD: git add %[1]s and git commit, then lit2 config commit", verbs.WorkspaceFile)}}
+		return cli.Failed{Failure: refuseCommit(fmt.Errorf("%[2]w: %[1]s is not in HEAD; git add %[1]s and git commit, then lit2 %[3]s", verbs.WorkspacePath(), errNotInHead, commandname.Commit()))}
 	case git.NotAFile:
-		return cli.Failed{Failure: commitRefused{why: fmt.Sprintf("HEAD holds %[1]s as mode %[2]s, not a file: commit %[1]s as a regular file, then lit2 config commit", verbs.WorkspaceFile, at.Mode)}}
+		return cli.Failed{Failure: refuseCommit(fmt.Errorf("%[3]w: HEAD holds %[1]s as mode %[2]s, not a regular file; commit %[1]s as a regular file, then lit2 %[4]s", verbs.WorkspacePath(), at.Mode, errNotAFileInHead, commandname.Commit()))}
 	case git.Tracked:
 		if at.Blob != disk.Blob {
-			return cli.Failed{Failure: commitRefused{why: fmt.Sprintf("%[1]s differs from HEAD's %[2]s: git commit %[1]s, then lit2 config commit", verbs.WorkspaceFile, at.Blob)}}
+			return cli.Failed{Failure: refuseCommit(fmt.Errorf("%[3]w: %[1]s differs from HEAD's %[2]s; git commit %[1]s, then lit2 %[4]s", verbs.WorkspacePath(), at.Blob, errDiffersFromHead, commandname.Commit()))}
 		}
 	}
 	// version one is written under itself; any later under the version in
@@ -167,7 +167,7 @@ func (o opened) judged(drafts []events.Draft, ref git.ObjectID, said string) cli
 // appends the frame and names the enrollment in FoundingFile, then says
 // said. The pin comes first: a frame that loses the race to pin is never
 // written, since every replica would carry it `[LAW:single-enforcer]`.
-func (o opened) found(shared, tree store.Files, drafts []events.Draft, ref git.ObjectID, said string) cli.Outcome {
+func (o opened) found(once onceFiles, drafts []events.Draft, ref git.ObjectID, said string) cli.Outcome {
 	m, err := o.mint(drafts, ref)
 	if err != nil {
 		return failed(err)
@@ -177,7 +177,7 @@ func (o opened) found(shared, tree store.Files, drafts []events.Draft, ref git.O
 	if refused {
 		return out
 	}
-	won, err := pin(shared, founding.Enrollment)
+	won, err := pin(o.writes(), once.pin, founding.Enrollment)
 	if err != nil {
 		return failed(err)
 	}
@@ -187,11 +187,11 @@ func (o opened) found(shared, tree store.Files, drafts []events.Draft, ref git.O
 	if err := o.append(m); err != nil {
 		return failed(unwritten{err: err, pin: pinPath(o.checkout)})
 	}
-	o.rec.Policy.Founding, o.rec.Policy.Under = won, judged.State.Policy()
-	if err := writeFoundingFile(tree, founding, pinPath(o.checkout)); err != nil {
+	o.run.Policy().Founding, o.run.Policy().Under = won, judged.State.Policy()
+	if err := writeFoundingFile(o.writes(), once.founding, founding, pinPath(o.checkout)); err != nil {
 		return failed(err)
 	}
-	return written(fmt.Fprintf(o.p.Out, "%sfounding %s named in %s: commit it, and every clone adopts this store\n", said, founding.Enrollment, FoundingFile))
+	return written(fmt.Fprintf(o.p.Out, "%sfounding %s named in %s: commit it, and every clone adopts this store\n", said, founding.Enrollment, foundingPath()))
 }
 
 // judge is the frame m extended onto s, and its failure when the fold
@@ -199,9 +199,9 @@ func (o opened) found(shared, tree store.Files, drafts []events.Draft, ref git.O
 // written `[LAW:single-enforcer]`. Its drafts write the root, which names
 // no item or home, so a refusal reads no schema.
 func (o opened) judge(onto fold.State, m events.Minted) (fold.Extended, cli.Outcome, bool) {
-	seen := verbs.World{View: evaluate.Of(o.folded.State, config.Schema{}, o.now)}
+	seen := verbs.World{View: evaluate.Of(o.folded.State, config.Schema{}, o.now())}
 	ext := fold.Extend(o.p.Fold, onto, m.Events)
-	o.rec.Policy.Verdicts = command.Verdicts(m.Events, ext.Outcomes)
+	o.run.Policy().Verdicts = command.Verdicts(m.Events, ext.Outcomes)
 	if no, carried := verbs.Carried(seen, ext.Outcomes); carried {
 		return ext, cli.Failed{Failure: refusal{no}}, true
 	}
@@ -222,13 +222,13 @@ func (o opened) status() cli.Outcome {
 	if !ok {
 		return cli.Done{}
 	}
-	ever, err := o.p.Code(o.checkout).EverAt(verbs.WorkspaceFile, in.Active.Blob)
+	ever, err := o.p.Code(o.checkout).EverAt(verbs.WorkspacePath(), in.Active.Blob)
 	if err != nil {
 		return cli.Failed{Failure: workspaceFailure{err: fmt.Errorf("reading the code repository: %w", err)}}
 	}
 	history := "in HEAD's history: yes"
 	if !ever {
-		history = fmt.Sprintf("in HEAD's history: no, %s was never %s on this branch", in.Active.Blob, verbs.WorkspaceFile)
+		history = fmt.Sprintf("in HEAD's history: no, %s was never %s on this branch", in.Active.Blob, verbs.WorkspacePath())
 	}
 	return written(io.WriteString(o.p.Out, history+"\n"))
 }
@@ -239,66 +239,81 @@ func (o opened) status() cli.Outcome {
 // none adopts the one FoundingFile names, or with no file founds the
 // store; then, in a store no version is in force in, the workspace's
 // version one: the file in the work tree, or the default profile written
-// there when there is none.
+// there when there is none. The mint moves the place: the run ends in its
+// checkout with the identity the mint read back, so the store init opens,
+// the principal it prints and the place its event says, the cell the mint
+// moves, are that one read's, whatever the mint did, and a panic after the
+// mint is recorded in the minted place.
 func (r body) init() cli.Outcome {
-	in, ok := r.p.Place.(command.InCheckout)
-	if !ok {
-		return cli.Failed{Failure: storeFailure{err: fmt.Errorf("admin init makes a git checkout a writer, and this is none")}}
-	}
-	shared, private := r.p.IdentityFiles(in.Checkout)
-	minted, fresh, err := MintIdentity(shared, private, r.p.Entropy)
+	in, err := command.CheckoutAt(r.run.Place())
 	if err != nil {
-		return cli.Failed{Failure: storeFailure{err: err}}
+		return cli.Failed{Failure: storeFailure{err: fmt.Errorf("%s makes a git checkout a writer: %w", commandname.Init(), err)}}
 	}
-	r.rec.Stored.Inits = append(r.rec.Stored.Inits, fresh)
-	said := fmt.Sprintf("principal %s\n", minted.Key.Principal())
-	if fresh.Key == store.Created {
-		said += fmt.Sprintf("recovery phrase: %s\nwrite it down: it is the one way to restore this key\n", minted.Key.Phrase())
+	once := r.p.onceFiles(in.Checkout)
+	minting := MintIdentity(once.id, once.key, r.p.Entropy)
+	// every file init creates is on its event, by path, durable or not
+	for _, c := range minting.creations() {
+		r.writes().created(c)
 	}
-	// the phrase is said before anything else can fail: it is shown once
-	if out, isFailed := written(io.WriteString(r.p.Out, said)).(cli.Failed); isFailed {
-		return out
+	r.run.Move(command.InCheckout{Checkout: in.Checkout, Identity: minting.identity()})
+	return r.enroll(in.Checkout, once, minting)
+}
+
+// enroll is admin init in c after its mint.
+func (r body) enroll(c git.Checkout, once onceFiles, minting Minting) cli.Outcome {
+	switch m := minting.(type) {
+	case NotMinted:
+		return cli.Failed{Failure: storeFailure{err: m.Why}}
+	case Found:
+		if out, isFailed := written(fmt.Fprintf(r.p.Out, "principal %s\n", m.Minted.Key.Principal())).(cli.Failed); isFailed {
+			return out
+		}
+	case Made:
+		if err := showPhrase(r.p.Out, m.Minted.Key, once.key); err != nil {
+			return cli.Failed{Failure: err}
+		}
+	case MadeUnread:
+		// the phrase is said whatever the readback did: it is shown once
+		unread := storeFailure{err: m.Why}
+		if err := showPhrase(r.p.Out, m.Key, once.key); err != nil {
+			return cli.Failed{Failure: both{Failure: err, also: unread}}
+		}
+		return cli.Failed{Failure: unread}
 	}
-	opening := r.p.Open(in.Checkout, minted)
-	r.rec.Stored.Opening = opening
-	so, ok := opening.(command.Opened)
-	if !ok {
-		return cli.Failed{Failure: storeFailure{err: opening.(command.Unopened).Why}}
-	}
-	tree := r.p.WorkTree(in.Checkout)
-	if err := adopt(shared, tree); err != nil {
+	tree := r.p.WorkTree(c)
+	if err := adopt(r.writes(), once.pin, tree); err != nil {
 		return failed(err)
 	}
-	o, err := r.openAs(so, in.Checkout, minted)
+	o, err := r.openFounded()
 	if err != nil {
 		return failed(err)
 	}
 	// the file names the clone's founding, for the next clone to adopt
 	if f, founded := o.founding.(fold.FoundedBy); founded {
-		if err := writeFoundingFile(tree, f, pinPath(in.Checkout)); err != nil {
+		if err := writeFoundingFile(r.writes(), once.founding, f, pinPath(c)); err != nil {
 			return failed(err)
 		}
 	}
-	me := minted.Key.Principal()
+	me := o.id.Key.Principal()
 	var drafts []events.Draft
 	// an owner applies version one: set /workspace is the owner role's
 	said, owns, founds := "", false, false
 	switch s := verbs.Bootstrap(o.folded.State, me).(type) {
 	case verbs.Found:
-		r.rec.Policy.Bootstrap = "enroll"
+		r.run.Policy().Bootstrap = "enroll"
 		drafts, said, owns, founds = append(drafts, events.Act{About: events.Root{}, Payload: s.Enroll}), fmt.Sprintf("enrolled: policy v1, owner %s\n", me), true, true
 	case verbs.Listed:
-		r.rec.Policy.Bootstrap = "already_member"
+		r.run.Policy().Bootstrap = "already_member"
 		owns = s.Role == verbs.Owner
 	case verbs.Ask:
-		r.rec.Policy.Bootstrap = "request"
+		r.run.Policy().Bootstrap = "request"
 		drafts = append(drafts, events.Act{About: events.Root{}, Payload: events.Request{}})
-		said = fmt.Sprintf("membership requested: an owner admits you with lit2 add /members '{principal: %q, role: contributor}'\n", me.String())
+		said = fmt.Sprintf("membership requested: an owner admits you with lit2 %s /members '{principal: %q, role: contributor}'\n", commandname.Add(), me.String())
 	case verbs.Unjudged:
-		r.rec.Policy.Bootstrap = "unjudged"
-		return failed(unjudged(s.Policy, in.Checkout))
+		r.run.Policy().Bootstrap = "unjudged"
+		return failed(unjudged(s.Policy, c))
 	case verbs.Asked:
-		r.rec.Policy.Bootstrap = "already_requested"
+		r.run.Policy().Bootstrap = "already_requested"
 		return written(fmt.Fprintf(r.p.Out, "membership requested: no owner has admitted %s yet\n", me))
 	}
 	// the version the frame is written under: the one in force; with none,
@@ -317,37 +332,37 @@ func (r body) init() cli.Outcome {
 		}
 		ref = v.ref
 	case owns:
-		b, err := versionOne(tree)
+		b, err := versionOne(r.writes(), once.workspace)
 		if err != nil {
 			return cli.Failed{Failure: workspaceFailure{err: err}}
 		}
-		ref = git.HashBlob(in.Checkout.Format, b)
-		act, err := verbs.Admit(o.folded.State, b, in.Checkout.Format, r.p.Reader)
+		ref = git.HashBlob(c.Format, b)
+		act, err := verbs.Admit(o.folded.State, b, c.Format, r.p.Reader)
 		if err != nil {
 			return failed(err)
 		}
 		drafts, said = append(drafts, act), said+fmt.Sprintf("workspace %s applied as version one\n", ref)
 	case len(drafts) == 0:
-		return written(io.WriteString(r.p.Out, "no workspace version is in force: an owner applies one with lit2 config commit\n"))
+		return written(fmt.Fprintf(r.p.Out, "no workspace version is in force: an owner applies one with lit2 %s\n", commandname.Commit()))
 	default:
-		ref = git.HashBlob(in.Checkout.Format, assets.DefaultWorkspace.Bytes())
+		ref = git.HashBlob(c.Format, assets.DefaultWorkspace.Bytes())
 	}
 	if founds {
-		return o.found(shared, tree, drafts, ref, said)
+		return o.found(once, drafts, ref, said)
 	}
 	return o.judged(drafts, ref, said)
 }
 
-// versionOne is the file in the work tree, the default profile created
-// there first when there is none; read back, so a race to create it
-// applies the winner's.
-func versionOne(tree store.Files) ([]byte, error) {
-	if _, err := tree.CreateOnce(verbs.WorkspaceFile, assets.DefaultWorkspace.Bytes()); err != nil {
-		return nil, fmt.Errorf("writing %s: %w", verbs.WorkspaceFile, err)
+// versionOne is the file in the work tree, at file, the default profile
+// created there first when there is none; read back, so a race to create
+// it applies the winner's.
+func versionOne(w writes, file onceFile) ([]byte, error) {
+	if err := w.create(file, assets.DefaultWorkspace.Bytes()); err != nil {
+		return nil, fmt.Errorf("writing %s: %w", verbs.WorkspacePath(), err)
 	}
-	b, err := read(tree, verbs.WorkspaceFile, func(b []byte) ([]byte, error) { return b, nil })
+	b, err := read(file.files, file.name, func(b []byte) ([]byte, error) { return b, nil })
 	if err != nil {
-		return nil, fmt.Errorf("reading %s: %w", verbs.WorkspaceFile, err)
+		return nil, fmt.Errorf("reading %s: %w", verbs.WorkspacePath(), err)
 	}
 	return b, nil
 }
@@ -357,13 +372,57 @@ func versionOne(tree store.Files) ([]byte, error) {
 type workspaceFailure struct{ err error }
 
 func (f workspaceFailure) Error() string     { return f.err.Error() }
+func (f workspaceFailure) Unwrap() error     { return f.err }
 func (workspaceFailure) Class() reason.Class { return reason.ClassEnvironment }
 func (workspaceFailure) Reason() string      { return "workspace" }
 
-// commitRefused is a file config commit will not apply until a step is
-// taken, the step named.
-type commitRefused struct{ why string }
+// errNoVersionInForce is a verb run with no workspace version applied.
+var errNoVersionInForce = errors.New("no version in force")
 
-func (c commitRefused) Error() string     { return c.why }
+// commitRefused is a file config commit will not apply until a step is
+// taken, the step named; its cause wraps which file it is of the four.
+// It is built from its cause by refuseCommit.
+type commitRefused struct{ cause error }
+
+// refuseCommit is the refusal caused by cause.
+func refuseCommit(cause error) commitRefused { return commitRefused{cause: cause} }
+
+// The four files config commit refuses: none in the work tree, one HEAD
+// does not hold, one HEAD holds as no regular file, and one HEAD holds
+// other bytes of. Each refusal's message names the step that would apply it.
+var (
+	errNothingToApply  = errors.New("nothing to apply")
+	errNotInHead       = errors.New("an uncommitted file")
+	errNotAFileInHead  = errors.New("a committed file that is no regular file")
+	errDiffersFromHead = errors.New("a file with uncommitted changes")
+)
+
+func (c commitRefused) Error() string     { return c.cause.Error() }
+func (c commitRefused) Unwrap() error     { return c.cause }
 func (commitRefused) Class() reason.Class { return reason.ClassRefused }
 func (commitRefused) Reason() string      { return "workspace" }
+
+// showPhrase prints the principal of key, created at file, and its
+// recovery phrase, shown this once. A phrase that could not be written
+// fails the run, EPIPE among the causes: a reader gone before the phrase
+// reached it is a phrase no one saw `[LAW:no-silent-failure]`.
+func showPhrase(out io.Writer, key events.Key, file onceFile) reason.Failure {
+	if _, err := fmt.Fprintf(out, "principal %s\nrecovery phrase: %s\nwrite it down: it is the one way to restore this key\n", key.Principal(), key.Phrase()); err != nil {
+		return phraseUnshown{err: err, key: file.path()}
+	}
+	return nil
+}
+
+// phraseUnshown is the recovery phrase of a key this run created that
+// could not be written to stdout.
+type phraseUnshown struct {
+	err error
+	key string
+}
+
+func (p phraseUnshown) Error() string {
+	return fmt.Sprintf("the recovery phrase of the key created at %s was not shown: writing it to stdout: %v; the key works, and lit2 shows its phrase only when it creates it", p.key, p.err)
+}
+func (p phraseUnshown) Unwrap() error     { return p.err }
+func (phraseUnshown) Class() reason.Class { return reason.ClassEnvironment }
+func (phraseUnshown) Reason() string      { return "output" }

@@ -15,12 +15,11 @@ import (
 )
 
 // SuiteID names a crypto suite. Every signature and principal carries one,
-// so a second suite verifies beside the first (specifications/access.md,
-// "Crypto suite").
+// so a second suite verifies beside the first (architecture.md §8).
 type SuiteID uint8
 
 // SuiteEd25519 is Ed25519 (RFC 8032) as Go's crypto/ed25519 implements it,
-// the one suite at this slice (specifications/access.md, "Crypto suite").
+// the one suite at this slice (decision E).
 const SuiteEd25519 SuiteID = 1
 
 // Suite judges a signature of one suite.
@@ -58,12 +57,15 @@ func smallOrder(enc []byte) bool {
 	return cleared.MultByCofactor(&p).Equal(edwards25519.NewIdentityPoint()) == 1
 }
 
+// errNotAByte is a stored byte wider than one.
+var errNotAByte = errors.New("a number past a byte")
+
 // byteOf reads a varint that stores one byte. A wider value is refused: a
 // suite or format of 257 would otherwise read as the one a byte of 1 names.
 func byteOf(r *wire.Reader) (uint8, error) {
 	v := r.Uvarint()
 	if v > math.MaxUint8 {
-		return 0, fmt.Errorf("%d does not fit a byte", v)
+		return 0, fmt.Errorf("%d does not fit a byte: %w", v, errNotAByte)
 	}
 	return uint8(v), nil
 }
@@ -72,12 +74,16 @@ func byteOf(r *wire.Reader) (uint8, error) {
 // composition root and never changed.
 type Suites struct{ by map[SuiteID]Suite }
 
+// errRegisteredTwice is a table built at the root given one key twice: a
+// suite's id or a kind.
+var errRegisteredTwice = errors.New("a key the table is given twice")
+
 // NewSuites is the suites ss; two of one id is a build fault.
 func NewSuites(ss ...Suite) Suites {
 	by := map[SuiteID]Suite{}
 	for _, s := range ss {
 		if _, ok := by[s.ID()]; ok {
-			panic(fmt.Sprintf("events: two suites of id %d", s.ID()))
+			panic(fmt.Errorf("events: suite id %d: %w", s.ID(), errRegisteredTwice))
 		}
 		by[s.ID()] = s
 	}
@@ -126,7 +132,7 @@ type Signature struct {
 }
 
 // PrincipalID is a principal's public key and its suite: the only identity
-// form that enters the store (specifications/access.md, "Identity"). It is comparable, so it keys a map.
+// form that enters the store (§3.17). It is comparable, so it keys a map.
 type PrincipalID struct {
 	suite SuiteID
 	key   string
@@ -149,11 +155,19 @@ func (p PrincipalID) String() string {
 	return didKey + base58(append(append([]byte{}, ed25519Codec...), p.key...))
 }
 
+// The refusals of a principal's text: no did:key, a did:key not in
+// base58btc, and one whose bytes are no Ed25519 public key.
+var (
+	errNotDIDKey     = errors.New("a principal that is no did:key")
+	errNotBase58     = errors.New("a text that is not base58btc")
+	errNotEd25519Key = errors.New("a did:key that is no Ed25519 public key")
+)
+
 // ParsePrincipalID reads an Ed25519 did:key.
 func ParsePrincipalID(s string) (PrincipalID, error) {
 	enc, ok := strings.CutPrefix(s, didKey)
 	if !ok {
-		return PrincipalID{}, errors.New("a principal is a did:key, did:key:z then base58btc")
+		return PrincipalID{}, fmt.Errorf("a principal is a did:key, did:key:z then base58btc: %w", errNotDIDKey)
 	}
 	b, err := unbase58(enc)
 	if err != nil {
@@ -161,13 +175,12 @@ func ParsePrincipalID(s string) (PrincipalID, error) {
 	}
 	key, ok := strings.CutPrefix(string(b), string(ed25519Codec))
 	if !ok || len(key) != ed25519.PublicKeySize {
-		return PrincipalID{}, errors.New("a principal's did:key is not an Ed25519 public key: 0xed01 then 32 bytes")
+		return PrincipalID{}, fmt.Errorf("a principal's did:key is 0xed01 then 32 bytes: %w", errNotEd25519Key)
 	}
 	return PrincipalID{suite: SuiteEd25519, key: key}, nil
 }
 
-// Signer signs as one principal; perform is its one caller (the Perform
-// step of specifications/code-layout.md, "One command, start to finish").
+// Signer signs as one principal; perform is its one caller (§5 step 6).
 type Signer interface {
 	Principal() PrincipalID
 	Sign(message []byte) Signature
@@ -215,7 +228,7 @@ func unbase58(s string) ([]byte, error) {
 	for i := range len(s) {
 		d := strings.IndexByte(base58Alphabet, s[i])
 		if d < 0 {
-			return nil, fmt.Errorf("character %d is not base58btc", i+1)
+			return nil, fmt.Errorf("character %d is no base58btc digit: %w", i+1, errNotBase58)
 		}
 		n.Mul(n, radix).Add(n, big.NewInt(int64(d)))
 	}

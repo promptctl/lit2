@@ -2,12 +2,15 @@ package verbs
 
 import (
 	"fmt"
+	"path"
 	"strings"
 
 	"github.com/promptctl/lit2/internal/address"
+	"github.com/promptctl/lit2/internal/commandname"
 	"github.com/promptctl/lit2/internal/config"
 	"github.com/promptctl/lit2/internal/evaluate"
 	"github.com/promptctl/lit2/internal/events"
+	"github.com/promptctl/lit2/internal/files"
 	"github.com/promptctl/lit2/internal/fold"
 	"github.com/promptctl/lit2/internal/git"
 	"github.com/promptctl/lit2/internal/reason"
@@ -16,8 +19,7 @@ import (
 // Admit judges applying version, in the code repository's object format f,
 // to st: it parses under running, then passes CheckApply against every
 // live version, and is the apply's draft, naming every live apply in Over,
-// so it resolves any conflict standing (specifications/workspace-file.md,
-// "Applying a version"). It is the one judge of an
+// so it resolves any conflict standing (§3.15). It is the one judge of an
 // apply, whether init applies version one, `config commit` the committed
 // file, or a later promote a sandbox's last draft. Every fault comes in one
 // refusal, none overridable.
@@ -74,8 +76,7 @@ func (Unreadable) Reason() string      { return "workspace" }
 
 // File is `.lit/workspace.toml` as the root read it this run: git's id for
 // its bytes, none, or why it could not be read. It is never parsed, so a
-// draft that does not parse stops nothing (specifications/workspace-file.md,
-// "Applying a version").
+// draft that does not parse stops nothing (§3.15).
 //
 //sumtype:decl
 type File interface{ file() }
@@ -93,8 +94,27 @@ func (OnDisk) file()         {}
 func (NoFile) file()         {}
 func (UnreadableFile) file() {}
 
-// WorkspaceFile is the file's path in the work tree.
-const WorkspaceFile = ".lit/workspace.toml"
+// The work tree's .lit directory and the workspace file in it. lit2's own
+// code derives a path of either, in the work tree or in the code
+// repository's tree, from these, and never writes one out
+// `[LAW:one-source-of-truth]`.
+var (
+	litDir        = files.MustName(".lit")
+	workspaceFile = files.MustName("workspace.toml")
+)
+
+// LitDir is the work tree's .lit directory's name.
+func LitDir() files.Name { return litDir }
+
+// WorkspaceFile is the workspace file's name in .lit.
+func WorkspaceFile() files.Name { return workspaceFile }
+
+// LitPath is the path of the file n in .lit from the work tree's root,
+// slash-separated, as git's tree and every message name it.
+func LitPath(n files.Name) string { return path.Join(litDir.String(), n.String()) }
+
+// WorkspacePath is the workspace file's LitPath.
+func WorkspacePath() string { return LitPath(workspaceFile) }
 
 // workspace is the root's workspace row: its one line.
 func workspace(w World, _ address.Node) ([]string, error) {
@@ -108,11 +128,11 @@ func workspace(w World, _ address.Node) ([]string, error) {
 func Workspace(st fold.State, f File) string {
 	in, ok := st.Workspace().(fold.InForce)
 	if !ok {
-		return "no version in force: lit2 config commit applies one"
+		return fmt.Sprintf("no version in force: lit2 %s applies one", commandname.Commit())
 	}
-	parts := []string{short(in.Active.Blob) + " in force", WorkspaceFile + " " + fileState(in.Active.Blob, f)}
+	parts := []string{short(in.Active.Blob) + " in force", WorkspacePath() + " " + fileState(in.Active.Blob, f)}
 	for _, c := range in.Contending {
-		parts = append(parts, fmt.Sprintf("contended by %s, by %s: lit2 config commit resolves", short(c.Blob), writer(c.Stamp.By)))
+		parts = append(parts, fmt.Sprintf("contended by %s, by %s: lit2 %s resolves", short(c.Blob), writer(c.Stamp.By), commandname.Commit()))
 	}
 	return strings.Join(parts, " · ")
 }
@@ -124,7 +144,7 @@ func fileState(active git.ObjectID, f File) string {
 		if f.Blob == active {
 			return "matches"
 		}
-		return fmt.Sprintf("differs (%s): commit it, then lit2 config commit", short(f.Blob))
+		return fmt.Sprintf("differs (%s): commit it, then lit2 %s", short(f.Blob), commandname.Commit())
 	case NoFile:
 		return "is absent"
 	case UnreadableFile:

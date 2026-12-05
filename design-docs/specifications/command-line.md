@@ -109,8 +109,9 @@ Flags:
 
 ### Argv
 
-Argv is parsed with the standard library and a scan over the tables, the
-verbs and each group's (`admin`, `config`): a flag is `--name` anywhere,
+Argv is parsed with the standard library and a scan over one command table:
+its rows, each named by `commandname` as a verb or a group's command
+(`admin init`), and what a bare `lit2` runs. A flag is `--name` anywhere,
 `--` ends the flags, `-` is a value.
 
 ## Values

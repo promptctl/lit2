@@ -5,30 +5,41 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"path/filepath"
 	"slices"
 
+	"github.com/promptctl/lit2/internal/files"
 	"github.com/promptctl/lit2/internal/git"
 )
 
-// Ports is everything the store touches: its files, lit's repository, and
-// entropy for a new log's id. The disk and the twins are two sets of the
-// same ports, and the Store over them is one type.
+// Ports is everything the store touches: its logs' files, lit's
+// repository, and entropy for a new log's id. The disk and the twins are
+// two sets of the same ports, and the Store over them is one type. No
+// field can be set or read from outside the store, so a store's files
+// handle comes from DiskPorts or RepositoryInMemory and is never handed out
+// `[LAW:types-are-the-program]`. The zero Ports is no store.
 type Ports struct {
-	Files   Files
-	Objects git.Objects
-	Refs    git.Refs
-	Entropy io.Reader
+	files   files.Files
+	objects git.Objects
+	refs    git.Refs
+	entropy io.Reader
 }
 
 // DiskPorts is the store of at's clone on disk, rooted at
-// <git-common-dir>/lit/store/ (specifications/code-layout.md, "On disk"),
-// lit's repository at repo/ beneath it, kept by g. It reads nothing; every worktree of a clone builds the same
-// ports.
-func DiskPorts(g *git.Git, at git.Checkout, entropy io.Reader) Ports {
-	root := filepath.Join(at.SharedDir(), "store")
-	repo := g.RepositoryAt(filepath.Join(root, repoDir))
-	return Ports{Files: FilesAt(root), Objects: repo, Refs: repo, Entropy: entropy}
+// <git-common-dir>/lit/store/ (D11), lit's repository at repo/ beneath it,
+// kept by g, the logs' syncs and the repository's entry's kept by u, the
+// process's one keeper. It reads nothing; every worktree of a clone builds
+// the same ports.
+func DiskPorts(g *git.Git, at git.Checkout, entropy io.Reader, u *files.Durability) Ports {
+	l := locate(at)
+	repo := g.RepositoryAt(l.repo, u)
+	return Ports{files: files.At(l.logs, u), objects: repo, refs: repo, entropy: entropy}
+}
+
+// RepositoryInMemory is a store whose lit's repository is a fresh twin in
+// process, its logs in logs, which whoever builds the store keeps.
+func RepositoryInMemory(logs files.Files, entropy io.Reader) Ports {
+	repo := git.NewMemory()
+	return Ports{files: logs, objects: repo, refs: repo, entropy: entropy}
 }
 
 // Store is one clone's store as one checkout sees it: every writer's
@@ -40,66 +51,207 @@ type Store struct {
 	bound SegmentBound
 }
 
+// ErrNoPorts is a Ports neither DiskPorts nor RepositoryInMemory made,
+// which holds no store.
+var ErrNoPorts = errors.New("no store's ports: Ports are made by DiskPorts or RepositoryInMemory")
+
 // Open is the store over p for the checkout me, sealing segments within
-// bound. It performs no I/O.
+// bound. It performs no I/O. Ports no constructor made are a bug, so they
+// panic `[LAW:parse-dont-validate]`.
 func Open(me CheckoutID, p Ports, bound SegmentBound) *Store {
+	if p.files == nil {
+		panic(fmt.Errorf("store: opening a store: %w", ErrNoPorts))
+	}
 	return &Store{me: me, ports: p, bound: bound}
 }
 
-// Appended is what an append wrote: its records and bytes, the position of
-// the log's end after it, and whether this append created the log.
-type Appended struct {
+// Appending is what an append did: wrote no frame, or landed its frame,
+// durable or not. A frame that landed is there to the next Heads, so it is
+// never said as one that was not written, which a caller would write
+// again `[LAW:no-silent-failure]` `[LAW:types-are-the-program]`.
+//
+//sumtype:decl
+type Appending interface{ appending() }
+
+// NotAppended is an append that landed no frame, so writing the batch
+// again is safe, and what it did to find or make its log, with the failed
+// sync of the log's name when it saw one.
+type NotAppended struct {
+	Log LogAttempt
+	Why error
+}
+
+// Written is the frame an append wrote: its records and bytes, and the
+// position of the log's end after it.
+type Written struct {
 	Records, Bytes int
 	Until          Position
-	Log            Made
 }
+
+// Appended is a frame that landed, durable, and how its append came by
+// its log, every sync on the way passed.
+type Appended struct {
+	Written
+	Log LogPlaced
+}
+
+// AppendedNotDurable is a frame that landed whole, which every read sees,
+// and a sync on its way, of the frame or of the log's name, that failed,
+// so a power loss may take it. Why holds every failed sync; Log is
+// LogNotDurable when the name's was one.
+type AppendedNotDurable struct {
+	Written
+	Log LogPlacement
+	Why error
+}
+
+func (NotAppended) appending()        {}
+func (Appended) appending()           {}
+func (AppendedNotDurable) appending() {}
+
+// LogAttempt is what an append did to find or make its log: found none
+// and placed none, or came by one `[LAW:types-are-the-program]`.
+//
+//sumtype:decl
+type LogAttempt interface{ logAttempt() }
+
+// LogPlacement is how an append came by its log: placed, every sync of
+// its name passing, or placed with one that failed. An append that landed
+// a frame has one, so its Log is never NoLog.
+//
+//sumtype:decl
+type LogPlacement interface {
+	LogAttempt
+	logPlacement()
+}
+
+// LogPlaced is a log an append looked up or created, its name's sync
+// passing.
+//
+//sumtype:decl
+type LogPlaced interface {
+	LogPlacement
+	logPlaced()
+}
+
+// NoLog is an append that found no log it could read and placed none.
+// Left is its create's own temporary file, when it could not remove it.
+type NoLog struct{ Left []files.Leftover }
+
+// LogLookedUp is a log that was there to read, made by an earlier
+// append's create.
+type LogLookedUp struct{}
+
+// LogCreated is a log whose create this append ran: Made is Created when
+// its header is the log's, and Existing when a racing create's is, with
+// that create's reap of the log's temporary files.
+type LogCreated struct{ files.Placed }
+
+// LogNotDurable is a log looked up or created whose name's sync failed,
+// so a power loss may take the log, and every frame after it, whatever
+// the append did next `[LAW:no-silent-failure]`.
+type LogNotDurable struct {
+	Log LogPlaced
+	Why error
+}
+
+func (NoLog) logAttempt()           {}
+func (LogLookedUp) logAttempt()     {}
+func (LogCreated) logAttempt()      {}
+func (LogNotDurable) logAttempt()   {}
+func (LogLookedUp) logPlacement()   {}
+func (LogCreated) logPlacement()    {}
+func (LogNotDurable) logPlacement() {}
+func (LogLookedUp) logPlaced()      {}
+func (LogCreated) logPlaced()       {}
 
 // Append writes one command's batch to this checkout's log as one frame:
 // the only local store write a command makes, since every other file is
 // derived. The first append creates the log, so exactly one header
-// survives two first appends racing.
-func (s *Store) Append(b Batch) (Appended, error) {
-	p := LogPath(s.me)
-	log, opened, err := s.ownLog(p)
-	if err != nil {
-		return Appended{}, err
+// survives two first appends racing. The log is read before it is
+// appended to, so bytes are never added to a file that is not a log. The
+// frame is durable only when every sync on its way passed: the frame's,
+// and the log's name's, which its create syncs, and which a lookup syncs
+// again, since it cannot know the creator's sync passed. A failed sync of
+// the name is in every answer after it, a frame landed or not.
+func (s *Store) Append(b Batch) Appending {
+	n := LogName(s.me)
+	var log LogID
+	var placed LogPlacement
+	id, err := s.logID(n)
+	switch {
+	case err == nil:
+		log, placed = id, synced(LogLookedUp{}, s.ports.files.Sync())
+	case errors.As(err, new(files.NotFound)):
+		var fresh LogID
+		if _, err := io.ReadFull(s.ports.entropy, fresh[:]); err != nil {
+			return NotAppended{Log: NoLog{}, Why: fmt.Errorf("minting a log id: %w", err)}
+		}
+		switch p := s.ports.files.CreateOnce(n, logHeader(fresh)).(type) {
+		case files.NotPlaced:
+			return NotAppended{Log: NoLog{Left: p.Left}, Why: p.Why}
+		case files.Placed:
+			placed = LogCreated{p}
+		case files.PlacedNotDurable:
+			placed = LogNotDurable{Log: LogCreated{p.Placed}, Why: p.Why}
+		}
+		// a create that lost reads the winner's id
+		if log, err = s.logID(n); err != nil {
+			return NotAppended{Log: placed, Why: err}
+		}
+	default:
+		return NotAppended{Log: NoLog{}, Why: err}
 	}
 	frame := Encode(b)
-	end, err := s.ports.Files.Append(p, frame)
-	if err != nil {
-		return Appended{}, err
+	f := Written{Records: len(b.Records()), Bytes: len(frame)}
+	var unsynced error
+	switch w := s.ports.files.Append(n, frame).(type) {
+	case files.NotAppended:
+		return NotAppended{Log: placed, Why: w.Why}
+	case files.Appended:
+		f.Until = Position{Log: log, At: Offset(w.End - headerSize)}
+	case files.AppendedNotDurable:
+		f.Until, unsynced = Position{Log: log, At: Offset(w.End - headerSize)}, w.Why
 	}
-	return Appended{Records: len(b.Records()), Bytes: len(frame), Until: Position{Log: log, At: Offset(end - headerSize)}, Log: opened}, nil
+	return landed(f, placed, unsynced)
 }
 
-// ownLog is the id of the log at p, created with a new id when there is
-// none. The log is read before it is appended to, so bytes are never
-// added to a file that is not a log.
-func (s *Store) ownLog(p Path) (LogID, Made, error) {
-	id, err := s.logID(p)
-	if !errors.As(err, new(NotFound)) {
-		return id, Existing, err
+// synced is a placed log as its name's sync left it.
+func synced(p LogPlaced, sync error) LogPlacement {
+	if sync != nil {
+		return LogNotDurable{Log: p, Why: sync}
 	}
-	var fresh LogID
-	if _, err := io.ReadFull(s.ports.Entropy, fresh[:]); err != nil {
-		return LogID{}, 0, fmt.Errorf("minting a log id: %w", err)
-	}
-	opened, err := s.ports.Files.CreateOnce(p, logHeader(fresh))
-	if err != nil {
-		return LogID{}, 0, err
-	}
-	id, err = s.logID(p)
-	return id, opened, err
+	return p
 }
 
-func (s *Store) logID(p Path) (LogID, error) {
-	h, err := s.ports.Files.ReadAt(p, 0, headerSize)
+// landed is a frame that landed, durable only when its log's name's sync
+// and its own both passed.
+func landed(f Written, p LogPlacement, unsynced error) (a Appending) {
+	durable := func(l LogPlaced) Appending {
+		if unsynced != nil {
+			return AppendedNotDurable{Written: f, Log: l, Why: unsynced}
+		}
+		return Appended{Written: f, Log: l}
+	}
+	switch l := p.(type) {
+	case LogNotDurable:
+		a = AppendedNotDurable{Written: f, Log: l, Why: errors.Join(l.Why, unsynced)}
+	case LogLookedUp:
+		a = durable(l)
+	case LogCreated:
+		a = durable(l)
+	}
+	return a
+}
+
+func (s *Store) logID(n files.Name) (LogID, error) {
+	h, err := s.ports.files.ReadAt(n, 0, headerSize)
 	if err != nil {
 		return LogID{}, err
 	}
 	id, err := parseLogHeader(h)
 	if err != nil {
-		return LogID{}, fmt.Errorf("%s: %w", p, err)
+		return LogID{}, fmt.Errorf("the log %s: %w", n, err)
 	}
 	return id, nil
 }
@@ -118,7 +270,7 @@ type Stream struct {
 type source interface{ source() }
 
 // logFile is a stream read from a log under this common dir.
-type logFile struct{ path Path }
+type logFile struct{ name files.Name }
 
 // published is a stream read from a publication's segments, in stream
 // order, each with the span publication read it to hold, which tile the
@@ -132,8 +284,9 @@ func (logFile) source()   {}
 func (published) source() {}
 
 // Unreadable is a ref or a log that is not a stream: a ref name ParseRef
-// refuses, a ref naming objects that are missing or not lit's, or a log whose header does not read. Name is the ref name or the log's
-// path.
+// refuses, a ref naming objects that are missing or not lit's, a log
+// whose header does not read, or an entry of the logs' directory that is
+// no file of it. Name is the ref name, or the log's or entry's name.
 type Unreadable struct {
 	Name string
 	Why  error
@@ -148,6 +301,22 @@ type Heads struct {
 	RefsRead, LogsRead int
 }
 
+// Logs is the directory the clone's logs are in, as p's port names it.
+func (p Ports) Logs() files.Dir { return p.files.Dir() }
+
+// Temps is the temporary files of log creates in the clone's logs'
+// directory, listed now: a create's that never ran again, or one in
+// flight, for the command to say once its work is done, so a temp its own
+// create reaped is not said as left `[LAW:no-silent-failure]`. The logs
+// are every writer's, so no writer is needed to list them.
+func (p Ports) Temps() ([]string, error) {
+	logs, err := p.files.List()
+	if err != nil {
+		return nil, err
+	}
+	return logs.Temps, nil
+}
+
 // Heads lists refs/lit/ and every log under this common dir. A writer with
 // a log here is read from its log, of which its own publication is a
 // prefix; every other ref is read from its commit's segments. Reading
@@ -155,21 +324,26 @@ type Heads struct {
 // writes visible whether or not its sync has run
 // `[LAW:no-ambient-temporal-coupling]`.
 func (s *Store) Heads() (Heads, error) {
-	refs, err := s.ports.Refs.List(litRefs)
+	refs, err := s.ports.refs.List(Namespace)
 	if err != nil {
 		return Heads{}, err
 	}
-	logs, err := s.ports.Files.List(logDir)
+	logs, err := s.ports.files.List()
 	if err != nil {
 		return Heads{}, err
 	}
-	h := Heads{Streams: []Stream{}, Unreadable: []Unreadable{}, RefsRead: len(refs.Heads) + len(refs.Broken), LogsRead: len(logs)}
+	h := Heads{Streams: []Stream{}, Unreadable: []Unreadable{}, RefsRead: len(refs.Heads) + len(refs.Broken), LogsRead: len(logs.Names) + len(logs.Refused)}
 	unreadable := func(name string, why error) { h.Unreadable = append(h.Unreadable, Unreadable{Name: name, Why: why}) }
+	// an entry of the logs' directory that is no file is a log that will
+	// not read, said as one whose header will not
+	for _, r := range logs.Refused {
+		unreadable(r.Name, r)
+	}
 	local := map[Ref]bool{}
-	for _, p := range logs {
-		st, err := s.logStream(p)
+	for _, n := range logs.Names {
+		st, err := s.logStream(n)
 		if err != nil {
-			unreadable(string(p), err)
+			unreadable(n.String(), err)
 			continue
 		}
 		local[st.Ref] = true
@@ -232,21 +406,21 @@ func (s *Store) ReadAll() (Heads, []Scanned, error) {
 	return h, scans, nil
 }
 
-// logStream is the stream of the log at p, up to its size now.
-func (s *Store) logStream(p Path) (Stream, error) {
-	owner, err := logOwner(p)
+// logStream is the stream of the log n, up to its size now.
+func (s *Store) logStream(n files.Name) (Stream, error) {
+	owner, err := logOwner(n)
 	if err != nil {
 		return Stream{}, err
 	}
-	log, err := s.logID(p)
+	log, err := s.logID(n)
 	if err != nil {
 		return Stream{}, err
 	}
-	size, err := s.ports.Files.Size(p)
+	size, err := s.ports.files.Size(n)
 	if err != nil {
 		return Stream{}, err
 	}
-	return Stream{Ref: WriterRef{Checkout: owner}, Until: Position{Log: log, At: Offset(size - headerSize)}, src: logFile{path: p}}, nil
+	return Stream{Ref: WriterRef{Checkout: owner}, Until: Position{Log: log, At: Offset(size - headerSize)}, src: logFile{name: n}}, nil
 }
 
 // publication reads the publication a commit holds: its log, from the
@@ -266,7 +440,7 @@ func (s *Store) publication(commit git.ObjectID) (published, LogID, error) {
 	refused := func(why error) (published, LogID, error) {
 		return published{}, LogID{}, NoPublication{Commit: commit, Why: why}
 	}
-	c, err := s.ports.Objects.Commit(commit)
+	c, err := s.ports.objects.Commit(commit)
 	if err != nil {
 		return none(err)
 	}
@@ -274,29 +448,27 @@ func (s *Store) publication(commit git.ObjectID) (published, LogID, error) {
 	if err != nil {
 		return refused(err)
 	}
-	es, err := s.ports.Objects.Tree(c.Tree)
+	es, err := s.ports.objects.Tree(c.Tree)
 	if err != nil {
 		return none(err)
 	}
-	pub := published{segs: make([]Kept, len(es))}
+	pub, spans := published{segs: make([]Kept, len(es))}, make([]Span, len(es))
 	for i, e := range es {
 		at, err := parseSegmentName(e.Name)
 		if err != nil {
 			return refused(fmt.Errorf("tree %s: %w", c.Tree, err))
 		}
-		if at != pub.end {
-			return refused(fmt.Errorf("tree %s: segment %s starts at %d, not at %d where the stream before it ends", c.Tree, e.Name, at, pub.end))
-		}
 		// the header alone, so reading heads inflates no segment
-		size, err := s.ports.Objects.BlobSize(e.Blob)
+		size, err := s.ports.objects.BlobSize(e.Blob)
 		if err != nil {
 			return none(err)
 		}
-		if size == 0 {
-			return refused(fmt.Errorf("tree %s: segment %s holds no bytes", c.Tree, e.Name))
-		}
 		pub.segs[i] = Kept{Span: Span{From: at, To: at + Offset(size)}, Blob: e.Blob}
-		pub.end = pub.segs[i].Span.To
+		spans[i] = pub.segs[i].Span
+		pub.end += Offset(size) // the stream's end once tile has found no gap and no overlap
+	}
+	if err := tile(spans); err != nil {
+		return refused(fmt.Errorf("tree %s: %w", c.Tree, err))
 	}
 	return pub, log, nil
 }
@@ -322,11 +494,14 @@ type Range struct {
 	From   Offset
 }
 
+// errPastHead is a range that starts after its stream's head.
+var errPastHead = errors.New("a read past the stream's head")
+
 // Read reads a range of a stream, from From to the stream's head as Heads
 // saw it, so what a fold consumes matches the heads it read.
 func (s *Store) Read(r Range) (Scan, error) {
 	if r.From > r.Stream.Until.At {
-		return Scan{}, fmt.Errorf("%s: reading from %d, past its head at %d", r.Stream.Ref.Name(), r.From, r.Stream.Until.At)
+		return Scan{}, fmt.Errorf("%s: reading from %d, after its head at %d: %w", r.Stream.Ref.Name(), r.From, r.Stream.Until.At, errPastHead)
 	}
 	b, err := s.bytes(r.Stream.src, Span{From: r.From, To: r.Stream.Until.At})
 	if err != nil {
@@ -338,7 +513,7 @@ func (s *Store) Read(r Range) (Scan, error) {
 func (s *Store) bytes(src source, want Span) ([]byte, error) {
 	switch src := src.(type) {
 	case logFile:
-		return s.ports.Files.ReadAt(src.path, headerSize+uint64(want.From), want.Len())
+		return s.ports.files.ReadAt(src.name, headerSize+uint64(want.From), want.Len())
 	case published:
 		b := make([]byte, 0, want.Len())
 		for _, seg := range src.segs {
@@ -346,7 +521,7 @@ func (s *Store) bytes(src source, want Span) ([]byte, error) {
 			if sp.To <= want.From || sp.From >= want.To {
 				continue // outside the range read
 			}
-			blob, err := s.ports.Objects.Blob(seg.Blob)
+			blob, err := s.ports.objects.Blob(seg.Blob)
 			if err != nil {
 				return nil, err
 			}
@@ -391,7 +566,7 @@ func (NothingToPublish) publishing() {}
 // shorter than its own publication is ShorterThanPublished.
 func (s *Store) SealOwn() (Sealing, error) {
 	ref := WriterRef{Checkout: s.me}
-	st, err := s.logStream(LogPath(s.me))
+	st, err := s.logStream(LogName(s.me))
 	if err != nil {
 		return nil, err
 	}
@@ -399,7 +574,7 @@ func (s *Store) SealOwn() (Sealing, error) {
 	if err != nil {
 		return nil, err
 	}
-	tail, err := s.ports.Files.ReadAt(LogPath(s.me), headerSize+uint64(from), uint64(st.Until.At-from))
+	tail, err := s.ports.files.ReadAt(LogName(s.me), headerSize+uint64(from), uint64(st.Until.At-from))
 	if err != nil {
 		return nil, err
 	}
@@ -427,6 +602,9 @@ func (e ShorterThanPublished) Error() string {
 	return fmt.Sprintf("the log of %s ends at %d, before its publication's end at %d", e.Ref.Name(), e.Log, e.Published)
 }
 
+// errOtherLog is a ref's publication of a log other than the one sealed.
+var errOtherLog = errors.New("another log")
+
 // prior is what keepWithin keeps of ref's publication of the log now at
 // until, where sealing resumes, what was kept, and what the ref was when
 // read, which the publish replaces from. A ref holding no publication of
@@ -448,7 +626,7 @@ func (s *Store) prior(ref Ref, until Position) ([]Kept, Offset, Prior, git.Was, 
 		case err != nil:
 			return nil, 0, nil, nil, err
 		case log != until.Log:
-			return nil, 0, Resealed{Why: fmt.Errorf("its publication %s is of log %s, not %s", h.Target, log, until.Log)}, h, nil
+			return nil, 0, Resealed{Why: fmt.Errorf("its publication %s is of log %s, not %s: %w", h.Target, log, until.Log, errOtherLog)}, h, nil
 		case pub.end > until.At:
 			return nil, 0, nil, nil, ShorterThanPublished{Ref: ref, Log: until.At, Published: pub.end}
 		}
@@ -460,7 +638,7 @@ func (s *Store) prior(ref Ref, until Position) ([]Kept, Offset, Prior, git.Was, 
 
 // head is what ref names now.
 func (s *Store) head(ref Ref) (git.Was, error) {
-	l, err := s.ports.Refs.List(ref.Name())
+	l, err := s.ports.refs.List(ref.Name())
 	if err != nil {
 		return nil, err
 	}
@@ -524,7 +702,7 @@ func (s *Store) Publish(p Publication) (Published, error) {
 			fresh = append(fresh, f.Bytes)
 		}
 	}
-	puts, err := s.ports.Objects.PutBlobs(fresh)
+	puts, err := s.ports.objects.PutBlobs(fresh)
 	if err != nil {
 		return Published{}, err
 	}
@@ -543,38 +721,41 @@ func (s *Store) Publish(p Publication) (Published, error) {
 		}
 		entries = append(entries, git.Entry{Name: segmentName(span(seg).From), Blob: blob})
 	}
-	tree, stored, err := s.ports.Objects.PutTree(entries)
+	tree, stored, err := s.ports.objects.PutTree(entries)
 	if err != nil {
 		return Published{}, err
 	}
 	out.added(tree, stored, 0)
-	commit, stored, err := s.ports.Objects.PutCommit(git.Commit{Tree: tree, Message: commitMessage(p.log)})
+	commit, stored, err := s.ports.objects.PutCommit(git.Commit{Tree: tree, Message: commitMessage(p.log)})
 	if err != nil {
 		return Published{}, err
 	}
 	out.added(commit, stored, 0)
 	out.Commit, out.Move = commit, moved(p.from, commit)
-	_, unchanged := out.Move.(RefUnchanged)
-	if !unchanged {
-		err = s.ports.Refs.Replace(p.ref.Name(), p.from, commit)
-	}
-	if err == nil && !unchanged {
-		return out, nil
-	}
 	// a ref already naming the commit is what this publish wanted, whoever
 	// moved it there, so racing publishes of one log converge; one naming
-	// anything else has moved since the seal, and this publish is stale
-	now, herr := s.head(p.ref)
-	if herr != nil {
-		return Published{}, errors.Join(err, herr)
-	}
-	if now != (git.Named{Target: commit}) {
-		if err == nil {
-			err = fmt.Errorf("%s is %v, not the %s it named when this publication was sealed", p.ref.Name(), now, commit)
+	// anything else is a ref no longer what the seal read, Moved, and this
+	// publish is stale. An idle publish reads its ref and says Moved
+	// itself; a replace's refusal is returned as the backend said it
+	if _, idle := out.Move.(RefUnchanged); idle {
+		now, err := s.head(p.ref)
+		if err != nil {
+			return Published{}, err
 		}
+		if now != (git.Named{Target: commit}) {
+			return Published{}, git.Moved{Name: p.ref.Name(), From: p.from, Now: now}
+		}
+		return out, nil
+	}
+	err = s.ports.refs.Replace(p.ref.Name(), p.from, commit)
+	var refusal git.Moved
+	if errors.As(err, &refusal) && refusal.Now == (git.Named{Target: commit}) {
+		out.Move = RefUnchanged{}
+		return out, nil
+	}
+	if err != nil {
 		return Published{}, err
 	}
-	out.Move = RefUnchanged{}
 	return out, nil
 }
 

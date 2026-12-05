@@ -2,6 +2,7 @@ package root
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"strings"
@@ -10,8 +11,10 @@ import (
 	"github.com/promptctl/lit2/internal/assets"
 	"github.com/promptctl/lit2/internal/cli"
 	"github.com/promptctl/lit2/internal/command"
+	"github.com/promptctl/lit2/internal/commandname"
 	"github.com/promptctl/lit2/internal/config"
 	"github.com/promptctl/lit2/internal/events"
+	"github.com/promptctl/lit2/internal/files"
 	"github.com/promptctl/lit2/internal/fold"
 	"github.com/promptctl/lit2/internal/git"
 	"github.com/promptctl/lit2/internal/store"
@@ -26,9 +29,8 @@ type Twin struct {
 	Process  Process
 	Out, Err *bytes.Buffer
 	Commands *command.Memory
-	Tree     *store.MemoryFiles
+	Tree     *files.Memory
 	Code     *git.CodeMemory
-	ports    store.Ports
 }
 
 // The twin's checkout and the id it is minted with.
@@ -73,9 +75,9 @@ func twinReader() config.ReaderVersion {
 // the init.
 func NewTwin() Twin {
 	t := NewFreshTwin()
-	t.Code.Commit(map[string][]byte{verbs.WorkspaceFile: assets.DefaultWorkspace.Bytes()})
-	if status := Run(t.Process, []string{"admin", "init"}); status != 0 {
-		panic(fmt.Sprintf("root: the twin's admin init exited %d: %s", status, t.Err))
+	t.Code.Commit(map[string][]byte{verbs.WorkspacePath(): assets.DefaultWorkspace.Bytes()})
+	if status := Run(t.Process, commandname.Init().Words()); status != 0 {
+		panic(fmt.Sprintf("root: the twin's %s exited %d: %s", commandname.Init(), status, t.Err))
 	}
 	t.Out.Reset()
 	t.Err.Reset()
@@ -87,12 +89,14 @@ func NewTwin() Twin {
 // NewFreshTwin is a twin whose checkout is minted and whose store, work
 // tree and code repository hold nothing: a checkout before admin init
 // applies version one.
-func NewFreshTwin() Twin {
+func NewFreshTwin() Twin { return freshTwinOver(files.NewMemory(store.LogsDir(twinCheckout))) }
+
+// freshTwinOver is NewFreshTwin whose store's logs are logs.
+func freshTwinOver(logs files.Files) Twin {
 	// the store draws from its own source, so a log it creates moves no
 	// trace id the twin mints
 	stored := rand.NewChaCha8([32]byte{'l', 'i', 't', '2', ' ', 's', 't', 'o', 'r', 'e'})
-	repo := git.NewMemory()
-	ports := store.Ports{Files: store.NewMemoryFiles(), Objects: repo, Refs: repo, Entropy: stored}
+	ports := store.RepositoryInMemory(logs, stored)
 	return twinOver(ports, twinCheckout, twinID, twinKey(), [32]byte{'l', 'i', 't', '2', ' ', 't', 'w', 'i', 'n'})
 }
 
@@ -101,15 +105,13 @@ func NewFreshTwin() Twin {
 // either writes read by both, its work tree holding the FoundingFile t's
 // holds, as a clone of the repository t committed it to does.
 func NewTwinBeside(t Twin) Twin {
-	beside := twinOver(t.ports, besideCheckout, besideID, besideKey(), [32]byte{'b', 'e', 's', 'i', 'd', 'e', ' ', 't', 'w', 'i', 'n'})
+	beside := twinOver(t.Process.Stores(twinCheckout), besideCheckout, besideID, besideKey(), [32]byte{'b', 'e', 's', 'i', 'd', 'e', ' ', 't', 'w', 'i', 'n'})
 	named, err := foundingFileIn(t.Tree)
 	if err != nil {
 		panic(err)
 	}
 	if f, founded := named.(fold.FoundedBy); founded {
-		if err := writeFoundingFile(beside.Tree, f, pinPath(besideCheckout)); err != nil {
-			panic(err)
-		}
+		durably(beside.Tree.CreateOnce(foundingFile, f.Enrollment.FileText()))
 	}
 	return beside
 }
@@ -119,32 +121,27 @@ func NewTwinBeside(t Twin) Twin {
 func twinOver(ports store.Ports, c git.Checkout, id store.CheckoutID, key events.Key, seed [32]byte) Twin {
 	out, errOut, commands := &bytes.Buffer{}, &bytes.Buffer{}, &command.Memory{}
 	entropy := rand.NewChaCha8(seed)
-	opened := command.Opened{Store: store.Open(id, ports, store.DefaultSegmentBound)}
-	tree, code := store.NewMemoryFiles(), &git.CodeMemory{}
+	tree, code := files.NewMemory(litDir(c)), &git.CodeMemory{}
 	// the twin is minted: its identity files hold its id and key, so init
 	// finds them there
-	shared, private := store.NewMemoryFiles(), store.NewMemoryFiles()
-	if _, err := private.CreateOnce(command.NameOf(command.IDFile{}), id.FileText()); err != nil {
-		panic(err)
-	}
-	if _, err := shared.CreateOnce(command.NameOf(command.PrincipalFile{}), key.FileText()); err != nil {
-		panic(err)
-	}
+	shared, private, pins := files.NewMemory(command.DirOf(command.PrincipalFile{}, c)), files.NewMemory(command.DirOf(command.IDFile{}, c)), files.NewMemory(pinDir(c))
+	durably(private.CreateOnce(command.NameOf(command.IDFile{}), id.FileText()))
+	durably(shared.CreateOnce(command.NameOf(command.PrincipalFile{}), key.FileText()))
 	return Twin{
 		Process: Process{
 			Clock:         &command.FixedClock{At: time.Date(2026, time.November, 11, 12, 0, 0, 0, time.UTC)},
 			Entropy:       entropy,
-			Agent:         events.Unlabeled{},
-			Place:         command.InCheckout{Checkout: c, Identity: command.Minted{Checkout: id, Key: key}},
-			Store:         opened,
-			Open:          func(git.Checkout, command.Minted) command.Opening { return opened },
-			WorkTree:      func(git.Checkout) store.Files { return tree },
+			LitAgent:      command.Unset{},
+			Locate:        func() command.Located { return command.AtCheckout{Checkout: c} },
+			Stores:        storesOf(c, ports),
+			WorkTree:      func(git.Checkout) files.Files { return tree },
 			Code:          func(git.Checkout) git.Code { return code },
 			Git:           func() []git.Spawn { return []git.Spawn{} },
 			Fold:          foldEnv(2),
 			Reader:        twinReader(),
 			Commands:      commands,
-			IdentityFiles: func(git.Checkout) (store.Files, store.Files) { return shared, private },
+			IdentityFiles: func(git.Checkout) (files.Files, files.Files) { return shared, private },
+			Pin:           func(git.Checkout) files.Files { return pins },
 			In:            strings.NewReader(""),
 			Out:           out,
 			Err:           errOut,
@@ -154,32 +151,87 @@ func twinOver(ports store.Ports, c git.Checkout, id store.CheckoutID, key events
 		Commands: commands,
 		Tree:     tree,
 		Code:     code,
-		ports:    ports,
+	}
+}
+
+// storesOf is the store ports of c's clone, as Main's are of each
+// checkout's, so a run that asks for another checkout's store fails as a
+// wrong path through Main's would read the wrong clone.
+func storesOf(c git.Checkout, ports store.Ports) func(git.Checkout) store.Ports {
+	return func(at git.Checkout) store.Ports {
+		if at != c {
+			panic(fmt.Sprintf("root: the twin holds the store of %s, not %s", c.CommonDir, at.CommonDir))
+		}
+		return ports
 	}
 }
 
 // Forge is a modified client's write: verb on ops compiled and minted as
 // lit2 mints them and appended with no verdict asked of the fold, the
 // event a test hands every replica for the fold to refuse
-// `[LAW:single-enforcer]`.
+// `[LAW:single-enforcer]`. It is invoked as every run is, through the one
+// composition, and its event is kept by no log.
 func (t Twin) Forge(verb verbs.Verb, ops ...verbs.Operand) error {
-	rec := command.Recorder{Asked: func(cli.Summary) {}, Stored: &command.StoreFacts{}, Configured: func(command.ConfigFacts) {}, Told: func(command.VerbsFacts) {}, Policy: &command.PolicyFacts{}}
 	var forged error
-	out := body{p: t.Process, now: t.Process.Clock.Now(), rec: rec}.verb(func(v inForce) cli.Outcome {
-		c := verbs.Compile(v.world(v.folded.State), verb, ops, func() (string, error) { return "", nil })
-		if no, refused := c.Refusal(); refused {
-			forged = no.Err
+	forge := func(r body) cli.Outcome {
+		return r.verb(func(v inForce) cli.Outcome {
+			c := verbs.Compile(v.world(v.folded.State), verb, ops, func() (string, error) { return "", nil })
+			if no, refused := c.Refusal(); refused {
+				forged = no.Err()
+				return cli.Done{}
+			}
+			m, err := v.mint(c.Drafts, v.ref)
+			if err == nil {
+				err = v.append(m)
+			}
+			forged = err
 			return cli.Done{}
-		}
-		m, err := v.mint(c.Drafts, v.ref)
-		if err == nil {
-			err = v.append(m)
-		}
-		forged = err
-		return cli.Done{}
-	})
-	if f, isFailed := out.(cli.Failed); isFailed {
-		return f.Failure
+		})
 	}
-	return forged
+	ended := invoke(t.Process, func() (cli.Summary, func(body) cli.Outcome) {
+		// [LAW:one-source-of-truth] exception: a summary no row parsed, since
+		// a forged write is no command line; its name is the reserved one no
+		// row may take, so it is never read as a person's command.
+		return cli.Summary{Name: commandname.Forged()}, forge
+	})
+	// what the forge did stands whatever came after it: a write that landed,
+	// or a refusal, is said beside a run that then failed or went unrecorded
+	switch e := ended.(type) {
+	case command.Recorded:
+		if f, isFailed := e.Event.Outcome().(cli.Failed); isFailed {
+			return errors.Join(f.Failure, forged)
+		}
+		return forged
+	case command.Unrecorded:
+		return errors.Join(e.Broke, forged)
+	}
+	panic("root: an Ended that is neither Recorded nor Unrecorded")
+}
+
+// Store is the twin's store as a run opens it, from the writer its
+// identity files hold, for a test to append to or read directly.
+func (t Twin) Store() *store.Store { return t.writer().store }
+
+// Principal is the principal the twin's identity files hold.
+func (t Twin) Principal() events.PrincipalID { return t.writer().id.Key.Principal() }
+
+// writer is the twin's writer and store as a run opens them, read from
+// its place now, so a test that changed the place gets the store a run
+// would open there.
+func (t Twin) writer() writer {
+	switch o := command.OpeningAt(placeOf(t.Process)).(type) {
+	case command.Opens:
+		return t.Process.writerOf(o)
+	case command.NoStore:
+		panic(fmt.Sprintf("root: the twin's place opens no store: %v", o.Why))
+	}
+	panic("root: an Opening that is neither Opens nor NoStore")
+}
+
+// durably panics unless p placed its file durably: the twin's setup is
+// over twins whose writes are.
+func durably(p files.Placing) {
+	if _, ok := p.(files.Placed); !ok {
+		panic(fmt.Sprintf("root: the twin's setup create is %#v; want Placed", p))
+	}
 }
