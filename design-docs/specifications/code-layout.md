@@ -11,14 +11,12 @@ go tool golangci-lint run
 
 ## Module and tooling
 
-- Module path `github.com/promptctl/lit2`; `go 1.26`.
 - Go. The user's `git` binary writes lit's repository and reads the code
   repository's HEAD and history, never writing it, in either object format.
   go-git (Apache-2.0) reads lit's repository in process, through its storage
   and object packages, so none of its transport packages is linked.
 - Tests are the standard `testing` package.
-- Lint is golangci-lint v2 as a `tool` directive: `default: standard` plus
-  `exhaustive` and `gochecksumtype`, and gofmt. Sealed interfaces marked
+- Lint is golangci-lint, run as a `tool` directive. Sealed interfaces marked
   `//sumtype:decl` and typed-integer enums make a missing case in a switch
   over them a lint failure.
 
@@ -26,63 +24,48 @@ go tool golangci-lint run
 
 `cmd/lit2` is the program and imports only `root`; its tests may also import
 a unit's test kit, the unit's subdirectory named for the unit with `test`
-after. Every other unit is a
-directory under `internal/`, every directory under `internal/` is a unit in
-this table, and a unit's subdirectories belong to it; `testdata` and names
-starting with `.` or `_`, which the go tool passes by, are no part of the
-tree. A unit imports only units below it in this order `[LAW:one-way-deps]`.
-`root` and `command` sit beside the stack, importing from it with nothing in
-it importing them; `scenarios` is test only, and only tests import `panics`.
+after. Every other unit is a directory under `internal/`, and a unit's
+subdirectories belong to it; `testdata` and names starting with `.` or `_`,
+which the go tool passes by, are no part of the tree. A unit's package
+comment says what it is.
 
-| unit | what it is |
-|---|---|
-| `scenarios` | test only: acceptance scenarios, each walked over root's twin |
-| `root` | the composition root and the dispatcher every invocation passes through |
-| `command` | the command event and the command log |
-| `cli` | argv → typed command; rendering; exit statuses; `--json` |
-| `guidance` | hook events → resolved handlers |
-| `verbs` | `get`/`set`/`add`/`rm` on typed addresses; the requirement gate; verb → intents; the echo |
-| `address` | path grammar; selectors; globs |
-| `evaluate` | derivations under the clock or the configuration: `held`, claim expiry, staleness, stage, rollup |
-| `config` | the active workspace version → one typed schema value; the field table |
-| `field` | field kinds and their value parsers; the built-in fields; the atom; the literal grammar |
-| `fold` | events → state; the capability rule; rank; holders; conflicts |
-| `events` | record, codec, upcasters, ids, signature, envelope |
-| `store` | the append-only log; sealing into segments; one commit and one ref per writer, inbox refs; rewrites; the snapshot; the background sync process |
-| `git` | go-git, in process, reading lit's objects and refs; the user's `git` binary writing them, reading the code repository, and running push and fetch, which only the background sync process starts |
-| `files` | the files of one directory behind a port: the identity files, the founding pin, the work tree's `.lit` and the store's logs are each read and written through a port of it; the command log and lit's repository, which git writes, are not |
-| `reason` | the exit classes; each layer's failure names its own reasons |
-| `commandname` | each command's name as typed, the one spelling every layer that names a command reads |
-| `assets` | every shipped file, the default profile among them |
-| `panics` | a test's hold on the panic it names: a precondition's panic is identified by its error, and any other is panicked again |
-
-`config` sits above `fold` and `field` below `config`: config and address
-both stand on field's kinds and atoms, so neither imports the other for them.
+The units stand in one order, and a unit imports only units below it
+`[LAW:one-way-deps]`. The order is declared once, in Go, each unit with the
+reason it stands where it does, and every directory under `internal/` has a
+place in it.
 
 Every file under `cmd/` and `internal/`, tests included, also keeps these:
 
-- **`os.Exit` only in `cmd/lit2`.**
+- **Only `cmd/lit2` ends the process.** Everything below it returns, so
+  nothing ends a run before its command event is written.
 - **Embedded files only in `internal/assets`.** A `//go:embed` anywhere else
   would ship a file the assets unit does not name `[LAW:one-source-of-truth]`.
-- **No network.** No file imports `net`, a `net/` package or `crypto/tls`;
-  the user's `git` does all transport (`specifications/events-and-store.md`,
+- **No network.** lit2 opens no connection and links no transport; the
+  user's `git` does all transport (`specifications/events-and-store.md`,
   "Sync").
-- **Only `events`, `root`, `verbs` and `cli` open an envelope.** Only they
-  name `events.Open`, `events.Keyring` or `events.NewKeyring`, or dot-import
-  `events` (`INV:opaque-envelope`): events defines them, root reads the keys,
-  verbs seal and open prose, and cli renders it.
+- **An envelope is opened only where prose is handled in the clear**
+  (`INV:opaque-envelope`): where the envelope is defined, where the keys are
+  read, where a verb seals and opens prose, and where prose is rendered.
+
+Each rule in this document that code can break has one check
+`[LAW:single-enforcer]`:
+
+- **A rule about imports is one Go test's:** the order, a module's one unit,
+  the network, embedding, what the program imports, and `os/exec` in the
+  fast loop.
+- **A rule about what a file may name is the lint's:** ending the process,
+  reading the process's world, and opening an envelope.
+
+Both judge what a name resolves to, never how it is spelled, so a renamed or
+a dot import changes nothing. What a check needs to know (the order, each
+module's unit, the names a rule forbids, the units it lets through) is
+declared in the code beside the check.
 
 ## Dependencies
 
-Each module outside the standard library is imported by one unit.
-
-| module | unit |
-|---|---|
-| `github.com/go-git/go-git/v5` | `git` |
-| `github.com/go-git/go-billy/v5` | `git` |
-| `filippo.io/edwards25519` | `events` |
-| `github.com/BurntSushi/toml` | `config` |
-| `golang.org/x/mod` | `config` |
+Each module outside the standard library is imported by one unit, declared
+for it beside the units' order, so a module nobody declared fails the same
+test as an import uphill.
 
 ## The composition root
 
@@ -90,14 +73,11 @@ Each module outside the standard library is imported by one unit.
 identity, the clone's signing key, the encryption key with the wrapped tier
 keys, and the agent label are read; every other layer is handed them.
 Outside `root`, no file but a test reads the process's world: the clock and
-its timers (`time.Now`, `Since`, `Until`, `After`, `Tick`, `Sleep`,
-`NewTimer`, `NewTicker`, `AfterFunc`, `Local`); the environment, host,
-process and user ids, user and temporary directories and the executable
-(`os`); the standard streams; `os.Args`, which `cmd/lit2` alone may also
-read; entropy (`crypto/rand`); the standard logger (`log`, and `fmt`'s
-`Print`, `Printf` and `Println`); `os/user`; and the shared source behind
-`math/rand`'s and `math/rand/v2`'s top-level functions. A dot import of one
-of these packages counts as a read.
+its timers; the environment, the host, the process and user ids, the user's
+account, the user and temporary directories and the executable; the standard
+streams, and the logger and print functions that write to them; the
+arguments, which `cmd/lit2` alone may also read; entropy; and the shared
+random source.
 
 - **`now`.** The root reads the clock once at the start and hands that
   instant down as `now`; a second reading is only the command's duration.

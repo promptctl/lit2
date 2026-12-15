@@ -75,6 +75,38 @@ thing. A reason lives with the thing it justifies. When a reason is
 repeated elsewhere to make that document self-contained, the repetition
 becomes the copy nobody updates.
 
+## Documents and code
+
+The code is a home too. It already says which packages there are, what each
+one is, what imports what and what is called where, and a document that
+repeats any of that is a copy, wrong after the next commit.
+
+Documents hold what the code cannot say for itself: what lit is for, why a
+choice was made, what a person or a script outside the code relies on, and
+the rules the code's structure has to keep.
+
+A list or a table in a document is tested by asking which side is wrong when
+it and the code disagree.
+
+- **The document is wrong.** The list is a copy of the code, and it goes.
+- **The code is wrong, and something outside the code relies on the list.**
+  The list is a decision and stays in the document. The statuses a command
+  exits with are one.
+- **The code is wrong, and only the code relies on the list.** The list is a
+  decision that a check enforces, so its home is in the code beside that
+  check, with its reasons. The document states the rule and what puts
+  something on the list, and leaves the members out. The order units import
+  in is one.
+
+The same line holds from the other side. Code gives its reasons in its own
+words. A comment may name a law (`[LAW:one-way-deps]`) or an invariant
+(`INV:opaque-envelope`), because a name keeps pointing at the same thing,
+and a file that carries out one named section of a specification may say so
+once, at its top. Nothing else in the code points into a document: most of
+the code is in no document, and a pointer is wrong as soon as either end
+moves. What ties a document to the code built from it is the ticket that
+carried the work.
+
 ## Documents say what is true now
 
 Documents are always the source of truth.  They must be updated to reflect decisions, and remain small enough to be read quickly and thoroughly.  History can be found in git.  
