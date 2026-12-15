@@ -28,6 +28,15 @@ one above it, including by an edge that closes no cycle.
 Serves: Complexity.
 Spec: `specifications/code-layout.md`.
 
+**The code checks its own rules.** A rule here that code can break quietly
+has one check, a test or the lint, and what the check needs to know (the
+order, each module's unit, the units a rule lets through) is declared in the
+code beside it. No check reads a document: when one does, a failing check is
+cured by rewording the document or by rewriting the check, and neither is a
+decision about the design.
+Serves: Data, Complexity.
+Spec: `specifications/code-layout.md`, "Units, downhill".
+
 **One composition root.** The store is opened, and the clock, the writer
 identity, the keys and the agent label are read, in one place, and handed down
 as values; the clock is read once per command and handed down as `now`.

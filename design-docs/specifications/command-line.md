@@ -205,6 +205,31 @@ Output is a contract `[LAW:nothing-unseen]`.
 - `--json` on one scalar prints the scalar; on many paths, one object keyed
   by path.
 
+## Exit status
+
+The exit status is part of the contract "Output" states: it tells whoever
+ran lit2 what to do next. A failure names its reason, each reason belongs to
+one of four classes, and the class is the status.
+
+| status | class | what happened |
+|---|---|---|
+| 0 | | the command did what was asked |
+| 1 | refused | the workspace said no, and nothing was written |
+| 2 | | lit2 ended a run it could not record |
+| 64 | usage | the arguments are not a lit2 command line (`EX_USAGE`) |
+| 70 | internal | lit2 failed, and recorded why (`EX_SOFTWARE`) |
+| 78 | environment | what lit2 stands on is missing or unreadable: no checkout, no initialized store, a workspace file that does not parse, a stdout that will not take the answer (`EX_CONFIG`) |
+
+lit2 exits 2 when it has no command event to write, because its build has no
+version to record or its start or end panicked, or when it lost the event
+and stderr would not take the loss. Any other status means lit2 died
+unrecorded.
+
+stdout carries only the answer asked for. stderr carries the error line, the
+line saying a run went unrecorded, and what the command log could not do or
+would not touch: an event it lost, a listing or a removal that failed, and
+each entry it kept because it is not a day file.
+
 ## The table is the schema
 
 `lit2 --help` lists the verbs and every field from the field table: its
