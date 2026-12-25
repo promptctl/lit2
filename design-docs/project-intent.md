@@ -54,7 +54,7 @@ mostly by agents.
 The operations of an issue tracker: file and groom, pick and claim, move
 work through a configurable process with requirements and guidance, review
 and send back, close with a reason, order and sequence, link and block,
-comment and label, search and edit in bulk, undo, delete and purge,
+comment and label, search and edit in bulk, delete and purge,
 configure the process, export the whole store and import one.
 
 Role-based access control is real: a contributor can file tickets but

@@ -47,11 +47,13 @@ the diff first and changes nothing in the synced log.
 Serves: Operations.
 Spec: `specifications/command-line.md`.
 
-**Every write echoes what it did.** Each write prints the diff it made, path by
-path, and every derivation it set off, so a replacing typo is visible and
-reversible from its own echo. A refusal names the path, the reason and
-everything unmet at once, and says nothing was written, so an agent fixes it
-in one pass.
+**Every write echoes what it did.** A command and every workspace rule effect
+it triggers are one transaction. Each write prints the diff it made, path by
+path, and every rule move and derivation it set off (naming who or which rule
+made each change), so an unintended move or cascade is visible immediately and
+reversible with an ordinary `set` back from its own echo. A refusal names the
+path, the reason and everything unmet at once, and says nothing was written,
+so an agent fixes it in one pass.
 Serves: Operations; project-intent.md, "Feedback over control".
 Spec: `specifications/command-line.md`.
 

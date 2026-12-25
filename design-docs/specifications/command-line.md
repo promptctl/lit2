@@ -13,28 +13,30 @@ its own segment; how ids are minted, rendered and parsed is
 `specifications/events-and-store.md`.
 
 ```
-dee                     the ticket
+dee                     the item
 dee/title               scalar
-dee/body                scalar
-dee/status              scalar, validated against the column graph
+dee/description         scalar
+dee/schedule_state      scalar, validated against the level's column graph
 dee/labels              list
 dee/comments            list; elements have system-minted ids
-dee/comments/43s        one comment
+dee/comments/43s        one comment (carries body)
 dee/comments/(by=claude_64e3)   one session's comments: a selector filters any step
-dee/blocks              list of ticket ids
-dee/parent              scalar ticket id
+dee/blocks              list of item ids
+dee/parent              scalar item id
 dee/claim               scalar, the lane's holder, not settable
 dee/stage               scalar, derived from the column
-792a.dee/body           a child's field: `.` for the child, `/` for the field
-/columns                the root's column graph
+dee/children_stage      scalar, derived summary of direct children
+792a.dee/description    a child's field: `.` for the child, `/` for the field
+/levels/1/columns       level 1's column graph
+/rules                  the workspace state rules
 /lanes/datetime         a lane at the root
-/lanes/dee              the one-member lane a ticket in no lane is
+/lanes/dee              the one-member lane a level-1 item in no lane is
 /integrity              a computed field on the root
 ```
 
 ### The root
 
-Bare `lit2` is `get /`. The root prints its children, `lanes`, `columns`,
+Bare `lit2` is `get /`. The root prints its children, `lanes`, `levels`,
 `integrity`, `next` and the `workspace` line, then the handlers bound
 `read /`. Derived nodes on the root are read like any other path:
 
@@ -45,7 +47,8 @@ get rin/next                            the same walk, over the lanes whose head
 get /integrity                          what the fold could not settle silently
 get /me                                 this checkout, principal, agent label and tiers held
 get /members                            the policy's members
-get /columns                            the resolved column graph
+get /levels/1/columns                   level 1's resolved column graph
+get /rules                              the resolved workspace rules
 get /workflows                          the resolved workflows
 ```
 
@@ -54,8 +57,8 @@ get /workflows                          the resolved workflows
 Every tracker operation is a verb on a path:
 
 ```
-set dee/status plan                     a transition; out of the initial column it starts the ticket
-set dee/status '{column:dup of:4ou}'    a move carrying the fields its column's entry needs
+set dee/schedule_state plan             a transition; out of initial at level 1 it claims the lane
+set dee/duplicates '[4ou]' dee/schedule_state dup   a move with the link its column's entry needs
 set dee/deleted false                   restore
 add /lanes/datetime/claim               take the lane
 set dee/parent rin                      reparent
@@ -94,8 +97,10 @@ What each write mints is the verb-to-intent table in
   `set dee/comments/43s/deleted true`; `get dee/comments` still lists the
   comment, marked. A deleted item matches a selector only when the selector
   names `deleted`. `rm dee --purge` rewrites the item out of history.
-- Undo is `set` back from the echo, or from a prose field's numbered
-  versions: `get x/body/versions/N | set x/body -`.
+- There is no `undo` verb: a command and every workspace rule effect it
+  triggers echo their full `old → new` diff together, and reversing a change
+  is `set` back from the echo, or from a prose field's numbered versions:
+  `get x/description/versions/N | set x/description -`.
 
 Flags:
 
@@ -132,7 +137,7 @@ The literal grammar, one for every value a verb takes:
 
 A selector or glob is never a value. Selectors, globs, lists and objects are
 made of shell metacharacters, so on a command line they are single-quoted:
-`get '(status=backlog)/title'`, `set 'rin.*/priority' urgent`. Unquoted in
+`get '(schedule_state=backlog)/title'`, `set 'rin.*/priority' urgent`. Unquoted in
 zsh, they fail before lit2 runs.
 
 ### `@` references in prose
@@ -147,7 +152,7 @@ one escape idiom: `""` in a quoted string, `@@` in prose.
 ## Selectors and globs
 
 A **selector** is a query in parens that expands to ids, and the path
-continues after it: `(status=backlog labels=bug)/priority`. It is a list of
+continues after it: `(schedule_state=backlog labels=bug)/priority`. It is a list of
 atoms, space-separated, all of which must hold; the atoms and their verdicts
 are `specifications/columns-and-requirements.md`, "The atoms". Below an item,
 a selector filters its comments and history like any list:
@@ -164,7 +169,7 @@ A write with many paths is one write. It takes three escalating forms:
 1. **Many paths.** `set dee/priority urgent b64/priority urgent`.
 2. **Globs.** `add 'rin.*/labels' decompose`; `get '*/title'`;
    `set 'unfiled.*/parent' @id`.
-3. **Selectors.** `set '(status=backlog labels=bug)/priority' urgent`.
+3. **Selectors.** `set '(schedule_state=backlog labels=bug)/priority' urgent`.
 
 A refusal of a bulk write lists the paths that would have landed. Bulk
 filing is a list value on one `add`, each item's fields as keys.
@@ -193,13 +198,16 @@ Output is a contract `[LAW:nothing-unseen]`.
   backslash anywhere for the shell to eat. The read–edit–write round trip
   works without JSON.
 - Every write echoes the diff it made, one line per path:
-  `dee/status backlog → plan`.
-- Every derivation a write sets off is echoed with it:
+  `dee/schedule_state backlog → plan`.
+- Every workspace rule move and derivation a write sets off is echoed with it,
+  naming the rule for rule moves:
+  `⇒ rin/schedule_state backlog → active   by rule epic-starts`,
   `⇒ dee/claim = this checkout`.
-- `--dry-run` prints the expanded selector or glob first, then the same
-  lines the write would echo, then `(dry run: nothing written)`. On
-  `rm x --purge` it prints the subtree, each item's comment and edge counts,
-  and any lane that will have no members.
+- `--dry-run` prints the expanded selector or glob first, then the full
+  transaction (direct diffs, triggered rule moves, derivations and handlers)
+  the write would echo, then `(dry run: nothing written)`. On `rm x --purge`
+  it prints the subtree, each item's comment and edge counts, and any lane
+  that will have no members.
 - A refusal is `error (reason=<reason>): <path> …; nothing written`, then
   one line per cause.
 - `--json` on one scalar prints the scalar; on many paths, one object keyed

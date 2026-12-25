@@ -125,25 +125,27 @@ functions of (events, clock, entropy, argv, writer); the rest is the edge
    by `(fold-version, ref heads, log lengths)`. A miss or a torn snapshot is
    one refold; no lock.
 2. **Fold** the events newer than the snapshot, from the sealed segments and
-   the open log, verifying each.
+   the open log, verifying each and running enabled workspace rules under the
+   applied workspace version in force at each event's position.
 3. **Parse** the active workspace version the fold names into the schema
    value. A store with no applied version refuses every verb, naming
    `lit2 config commit`; nothing stands in for it.
 4. **Address.** Parse each path into a typed address; expand selectors and
    globs once.
 5. **Evaluate.** `get` computes its answer with evaluate, handed `now`. A
-   write computes a description: the intents it mints, signed, then the
-   requirement and capability verdicts judged against the state those
-   intents fold onto, so a path the same command writes counts, the
-   derivations, the echo. Refusal of any path refuses the whole.
+   write computes a transaction description: the intents it mints, signed and
+   folded with any workspace rule moves they trigger, then the requirement and
+   capability verdicts judged against that state (so a path the same command
+   writes counts), the derivations, and the echo. Refusal of any path or a
+   rule cycle refuses the whole.
 6. **Perform.** Append the intents to this checkout's log, or decline
    because `--dry-run` was given. Update the snapshot.
 7. **Speak.** Print the echo and run the handlers for the hook events raised;
    under `--json`, one object keyed by path.
-8. **Record** the command event: paths, expansion, verdicts, events,
-   handlers fired and suppressed, cache hit or refold, timings, `dry_run`,
-   `written`. One record per invocation, in the command log, local, never
-   synced `[LAW:nothing-unseen]`.
+8. **Record** the command event: paths, expansion, verdicts, events, rules
+   fired, handlers fired and suppressed, cache hit or refold, timings,
+   `dry_run`, `written`. One record per invocation, in the command log, local,
+   never synced `[LAW:nothing-unseen]`.
 9. **Sync.** A write schedules a detached `lit2 admin sync` to seal this
    checkout's log and publish its commit, and to fetch and verify the
    others'; a read starts the same when the last fetch is older than the

@@ -18,10 +18,11 @@ stored value can keep current.
 ## Guiding policy
 
 Store only facts, as intents, and derive everything else with pure functions
-sorted into two homes: the **fold**, a function of events alone, and
-**evaluate**, a function of folded state, the configuration in force and the
-reader's `now`. Every read is evaluate over the fold, and every write is
-judged against the same view.
+sorted into two homes: the **fold**, a deterministic function of events alone
+(including workspace rules evaluated under the applied workspace version in
+force at each event's position), and **evaluate**, a function of folded state,
+the active configuration and the reader's `now`. Every read is evaluate over
+the fold, and every write is judged against the same view.
 
 ## Actions
 
@@ -51,10 +52,13 @@ surfaced as an advisory rather than trusted or hidden.
 Serves: Data.
 Spec: `specifications/fold.md`.
 
-**Time enters at the edges.** Expiry, staleness, `held`, stage, rollup and
-computed labels are evaluate's, computed on every read against `now`, so they
-settle as facts change and the fold's output stays cacheable. A read writes no
-event.
+**Time enters at the edges.** Expiry, staleness, `held`, `rollup`, `verdict`
+checks and computed labels are evaluate's, computed on every read against the
+active configuration and `now`, so they settle as facts change and the fold's
+output stays cacheable. Clock-free structural derivations (`stage` and
+`children_stage`) are pure functions of folded items and a workspace version,
+readable both by workspace rules during replay and by evaluate on read. A read
+writes no event.
 Serves: Data, Performance.
 Spec: `specifications/fold.md`.
 

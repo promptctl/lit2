@@ -15,6 +15,9 @@ config-ref, policy-version, causal-position, recorded-at, signature-slot)`.
   pointing at the rewrite event and its own signature. The salt travels with
   the payload and is erased with it, so a low-entropy value cannot be
   recovered by guessing its hash. The signature slot names its crypto suite.
+- **Subject.** Every event names its `subject` one way, by `NodeID` ("Ids"):
+  the workspace root has a fixed `NodeID`, and every work item, comment,
+  checklist entry, lane and policy member is named by its own `NodeID`.
 - **Attribution** is `(checkout, principal, agent)`
   (`specifications/access.md`, "Identity").
 - **`config-ref`** is the git blob id, in the code repository's object
@@ -56,32 +59,35 @@ write into intent events:
 
 | on the command line | events minted |
 |---|---|
-| `set x/title "…"` | `field.set {item, field, value, over}`, `over` the candidates the writer saw and replaces |
-| `set x/status review` | `transition {item, from, to, over}`, `over` the status writes the writer saw |
-| `add x/labels ready` / `rm x/labels/ready` | `member.add {item, field, member}` / `member.rm {item, field, member, observed}`, `observed` the adds the writer saw |
+| `set x/title "…"` or `set x/description "…"` | `field.set {subject: x, field, value, over}`, `over` the `(event-id, step)` candidates the writer saw and replaces; mints nothing and echoes `(unchanged)` when `x/field` already uncontestedly holds `value` |
+| `set x/schedule_state review` | `transition {subject: x, from, to, over}`, `over` the `schedule_state` writes the writer saw; no-op when already uncontestedly in `review` |
+| `add x/labels ready` / `rm x/labels/ready` | `member.add {subject: x, field, member}` / `member.rm {subject: x, field, member, observed}`, `observed` the adds the writer saw |
 | `set x/labels '[a, b]'` | one `member.rm` per element removed, one `member.add` per element added |
-| `add x/comments "…"` | `comment.add {item, id, body}` |
-| `rm x/comments/<id>`, which is `set x/comments/<id>/deleted true` | `field.set {element, deleted, true}` about the comment, a node with fields as an item is |
-| `add <node>/lanes/datetime '[dee, b64]'` | `lane.create`, then `lane.place {lane, item, after}` per member |
+| `add <parent>/children '{…}'` | `node.create {subject: id, parent, list: children, level}`, plus initial field and `transition` events on `id` |
+| `add x/comments "…"` | `node.create {subject: id, parent: x, list: comments}` with `body` on `id` |
+| `rm x/comments/<id>`, which is `set x/comments/<id>/deleted true` | `field.set {subject: id, field: deleted, value: true}` on the comment node |
+| `add <node>/lanes/datetime '[dee, b64]'` | `node.create {subject: id, parent: node, list: lanes, name: datetime}`, then `lane.place {subject: id, item, after}` per member |
 | `set <node>/lanes/datetime '[b64, dee, fw9]'` | one `lane.place` per member whose predecessor changed |
-| `add x/checklist '["…", "…"]'` / `set x/checklist/<id>/state done` | `checklist.add {item, id, text}` / `checklist.set {item, id, state, reason}` |
-| `set <lane>/rank '{above: y}'`, `'{below: y}'`, `top`, `bottom` | `rank.place {lane, above \| below \| top \| bottom}` |
-| `set /columns/impl/entry '[…]'` | no event: an edit to `.lit/workspace.toml` in the working tree, echoed as such |
-| `lit2 config commit` | an apply carrying the version's bytes (`specifications/workspace-file.md`, "Applying a version") |
-| `rm x`, which is `set x/deleted true` | `field.set {item, deleted, true}` |
-| `add <lane>/claim` / `rm <lane>/claim` | `claim.take {lane}` / `claim.release {lane}` |
+| `add x/checklist '["…", "…"]'` / `set x/checklist/<id>/state done` | `node.create {subject: id, parent: x, list: checklist}` with `text` / `checklist.set {subject: id, state, reason}` |
+| `set <lane>/rank '{above: y}'`, `'{below: y}'`, `top`, `bottom` | `rank.place {subject: lane, above \| below \| top \| bottom}` |
+| `set /levels/1/columns/impl/entry '[…]'` | no event: an edit to `.lit/workspace.toml` in the working tree, echoed as such |
+| `lit2 config commit` | an apply on the root `NodeID` carrying the version's bytes (`specifications/workspace-file.md`, "Applying a version") |
+| `rm x`, which is `set x/deleted true` | `field.set {subject: x, field: deleted, value: true}` |
+| `add <lane>/claim` / `rm <lane>/claim` | `claim.take {subject: lane}` / `claim.release {subject: lane}` |
 | any write with `--reason "…"` | the reason on every event the write mints, an enveloped prose field |
-| `rm x --purge` | a rewrite naming the item ("Purge") |
+| `rm x --purge` | a rewrite naming `x` ("Purge") |
 
 ## Ids
 
-Ids are minted with no coordination, so they are collision-proof by
-construction: an id, an item's or an element's such as a comment's, is 128
-random bits minted at its create and carried in the create event. The fold
-reads it from there, so where the event lands in a log is no part of
-identity, two offline checkouts cannot mint one id, and a create replayed
-into another log keeps its id. A purged id is never reused: a create with
-that id never arrives again, because the purge drops it.
+The workspace root has a fixed well-known 128-bit `NodeID`. Every other
+`NodeID` — an item's or a list element's such as a comment's, checklist
+entry's, lane's or policy member's — is minted with no coordination, so ids
+are collision-proof by construction: 128 random bits minted at `node.create`
+and carried as the create event's `subject`. The fold reads it from there, so
+where the event lands in a log is no part of identity, two offline checkouts
+cannot mint one id, and a create replayed into another log keeps its id. A
+purged id is never reused: a create with that id never arrives again, because
+the purge drops it.
 
 **Segment.** An id is rendered by its segment, a short form fixed at mint:
 the shortest prefix of the id that no id this writer has folded shares, as
