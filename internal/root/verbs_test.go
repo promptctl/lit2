@@ -403,10 +403,9 @@ func TestABareLit2IsTheBoardOfAnEmptyWorkspace(t *testing.T) {
 	}
 }
 
-// TestTheBoardIsTheTreeTheLanesAndNext: get / shows every node with its
-// stage, each at the children row of the node holding it, each leaf its own lane in the order it was filed, and next the
-// first lane's head; once that head is done, next serves the second
-// (scenarios.md 2 and 14, at slice 1's depth).
+// TestTheBoardIsTheTreeTheLanesAndNext: get / shows every node in the tree,
+// each leaf as its own lane in filing order, and next serving the first lane's
+// head; once that head is done, next serves the second.
 func TestTheBoardIsTheTreeTheLanesAndNext(t *testing.T) {
 	s := newSession(t)
 	feature := filed(t, s.ok("add", "unfiled/children", "{title: board}"))
@@ -415,7 +414,7 @@ func TestTheBoardIsTheTreeTheLanesAndNext(t *testing.T) {
 	want := "$ = /\n" +
 		"$/children\tunassigned · default_parent\n" +
 		"$/children\tunfiled · default_parent\n" +
-		"unfiled/children\t" + feature + " · initial · backlog 2 · board\n" +
+		"unfiled/children\t" + feature + " · board\n" +
 		feature + "/children\t" + first + " · backlog · tree\n" +
 		feature + "/children\t" + second + " · backlog · lanes\n" +
 		integrityRow +
@@ -445,7 +444,7 @@ func TestARemovedFeaturesLeavesReadAsRemoved(t *testing.T) {
 	want := "$ = /\n" +
 		"$/children\tunassigned · default_parent\n" +
 		"$/children\tunfiled · default_parent\n" +
-		"unfiled/children\t" + feature + " · (deleted) · initial · backlog 1 · board\n" +
+		"unfiled/children\t" + feature + " · (deleted) · board\n" +
 		feature + "/children\t" + leaf + " · (deleted) · backlog · tree\n" +
 		integrityRow +
 		"$/lanes\t" + leaf + " · (deleted) · backlog · tree\n" +

@@ -43,7 +43,6 @@ func TestAContributorClosesAnotherMembersTicketByMovingIt(t *testing.T) {
 		dup + "/status":               "dup\n",
 		dup + "/status/of":            obsolete + "\n",
 		superseded + "/status/of":     wontfix + "\n",
-		superseded + "/stage":         "terminal\n",
 		obsolete + "/status/of":       "",
 		superseded + "/status/reason": "",
 	} {

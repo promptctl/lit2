@@ -1,7 +1,6 @@
 package evaluate
 
 import (
-	"github.com/promptctl/lit2/internal/config"
 	"github.com/promptctl/lit2/internal/events"
 	"github.com/promptctl/lit2/internal/replay"
 )
@@ -46,11 +45,9 @@ type Undeclared struct{ Column string }
 
 func (Undeclared) why() {}
 
-// Next walks the lanes in rank order and serves the first head it can
-// (architecture.md §3.7): a lane's head is its first member rm has not
-// removed, itself or above it, and whose stage is not terminal, and a lane with none is
-// finished. Claims and unmet requirements refine the walk in slice 4 without changing
-// its path. A graph the configuration refuses is its refusal.
+// Next walks the lanes in rank order and serves the first available head:
+// a lane's head is its first non-deleted member whose resolved column is not
+// terminal, and a lane with none is finished.
 func (v View) Next() (Next, error) {
 	n := Next{Head: NoHead{}}
 	for _, lane := range v.state.Lanes() {
@@ -63,7 +60,7 @@ func (v View) Next() (Next, error) {
 			if err != nil {
 				return Next{}, err
 			}
-			if c.Stage == config.Terminal {
+			if c.Terminal {
 				continue
 			}
 			if !c.Declared {
@@ -78,7 +75,7 @@ func (v View) Next() (Next, error) {
 }
 
 // IsDeleted reports whether rm deleted id or an ancestor above it: a deleted
-// subtree has no active work in Stage or Rollup, and views mark it deleted.
+// subtree has no active work, and views mark it deleted.
 func (v View) IsDeleted(id events.ItemID) bool { return isDeleted(v.state, id) }
 
 func isDeleted(st replay.State, id events.ItemID) bool {

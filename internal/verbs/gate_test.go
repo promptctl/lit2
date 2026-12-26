@@ -54,9 +54,6 @@ func TestAMoveUnderTheDefaultProfile(t *testing.T) {
 	if echo := b.do(verbs.Set, op(s+"/status", `{column: wontfix, reason: "not needed"}`)); !strings.Contains(echo, s+"/status impl → wontfix\n  requirements: 1 evaluated · 1 met · 0 unmet (warning) · 0 unmet (error)\n"+s+"/status/reason (unset) → \"not needed\"\n") {
 		t.Errorf("closing with a reason in the move echoes %q", echo)
 	}
-	if got := b.get(s + "/stage"); got != "terminal\n" {
-		t.Errorf("a closed story's stage reads %q", got)
-	}
 }
 
 // TestAnUnmetWarningPrintsAndTheMoveLands: a warning on the destination's
@@ -126,9 +123,9 @@ func TestSettlingAConflictedStatusIsNoMove(t *testing.T) {
 	}
 }
 
-// TestAnUndeclaredColumnStandsAndIsReported:a status a later version no
-// longer declares reads marked, its stage is active, and it leaves by a
-// universal edge and by no other (scenarios.md S-6).
+// TestAnUndeclaredColumnStandsAndIsReported: a status a later version no
+// longer declares reads marked `(undeclared)`, and leaves by a universal edge
+// and by no other.
 func TestAnUndeclaredColumnStandsAndIsReported(t *testing.T) {
 	b := newBook(t, profile(""))
 	_, s := story(t, b)
@@ -137,42 +134,11 @@ func TestAnUndeclaredColumnStandsAndIsReported(t *testing.T) {
 	if got := b.get(s + "/status"); got != "audit (undeclared)\n" {
 		t.Errorf("an undeclared status reads %q", got)
 	}
-	if got := b.get(s + "/stage"); got != "active\n" {
-		t.Errorf("an undeclared column's stage reads %q", got)
-	}
 	if got := b.refused(verbs.Set, op(s+"/status", "done")); got != "edge" {
 		t.Errorf("a move from an undeclared column along no edge is refused as %s", got)
 	}
 	if echo := b.do(verbs.Set, op(s+"/status", "backlog")); echo != s+"/status audit (undeclared) → backlog\n" {
 		t.Errorf("the way out echoes %q", echo)
-	}
-}
-
-// TestANodesStageAndRollupAreItsLeaves: a node's stage and rollup are
-// computed on read from the leaves under it, a removed one counting for
-// nothing.
-func TestANodesStageAndRollupAreItsLeaves(t *testing.T) {
-	b := newBook(t, profile(""))
-	feature := filed(t, b.do(verbs.Add, op("unfiled/children", "{title: f}")))
-	if got := b.get(feature + "/stage"); got != "initial\n" {
-		t.Errorf("an empty node's stage reads %q", got)
-	}
-	a := filed(t, b.do(verbs.Add, op(feature+"/children", "{title: a}")))
-	c := filed(t, b.do(verbs.Add, op(feature+"/children", "{title: c}")))
-	b.do(verbs.Set, op(a+"/status", "plan"))
-	if got := b.get(feature + "/stage"); got != "active\n" {
-		t.Errorf("a node with a leaf started reads %q", got)
-	}
-	if got := b.get(feature + "/rollup"); got != "backlog 1 · plan 1\n" {
-		t.Errorf("the rollup reads %q", got)
-	}
-	b.do(verbs.Set, op(a+"/status", "done"))
-	b.do(verbs.Rm, op(c, ""))
-	if got := b.get(feature + "/stage"); got != "terminal\n" {
-		t.Errorf("a node whose live leaves are done reads %q", got)
-	}
-	if got := b.get(feature + "/rollup"); got != "done 1\n" {
-		t.Errorf("the rollup with a removed leaf reads %q", got)
 	}
 }
 

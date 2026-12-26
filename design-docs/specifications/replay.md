@@ -14,14 +14,13 @@ Every derived value is computed in one of two stages:
   cycle recorded on the affected node.
 - **`evaluate(state, config, now) → view`**, a pure function of replayed state,
   the active workspace version, and `now`: `unmet_requirements`, claim expiry,
-  staleness, `stage`, `children_stage`, `rollup`, derived `check` fields, and
-  labels computed from a `where` selector.
+  staleness, `children/open`, derived `check` fields, and labels computed from
+  a `where` selector.
 
-`stage` and `children_stage` are pure, clock-free, tier-free functions of
-replayed items and a workspace version: event replay computes them against the
-workspace version active at an event's causal position when running workspace
-rules, and `evaluate` computes them against the active workspace version on
-read.
+`children/open` is a pure, clock-free, tier-free function of replayed items and
+a workspace version: event replay computes it against the workspace version
+active at an event's causal position when running workspace rules, and
+`evaluate` computes it against the active workspace version on read.
 
 ## Order
 

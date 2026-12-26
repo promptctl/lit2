@@ -55,12 +55,12 @@ Serves: Data.
 Spec: `specifications/replay.md`.
 
 **Time-dependent values are computed on read.** Claim expiry, staleness,
-`unmet_requirements`, `rollup`, `check` fields, and computed labels are
-calculated by `evaluate` on read using the active configuration and `now`, so
-they stay accurate as time passes while replayed state remains cacheable.
-Clock-free structural derivations (`stage` and `children_stage`) are pure
-functions of replayed items and a workspace version, shared by workspace rules
-during replay and `evaluate` on read. Reads never write events.
+`unmet_requirements`, `check` fields, and computed labels are calculated by
+`evaluate` on read using the active configuration and `now`, so they stay
+accurate as time passes while replayed state remains cacheable. Clock-free
+structural derivations (such as `children/open`) are pure functions of replayed
+items and a workspace version, shared by workspace rules during replay and
+`evaluate` on read. Reads never write events.
 Serves: Data, Performance.
 Spec: `specifications/replay.md`.
 

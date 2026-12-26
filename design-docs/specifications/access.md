@@ -278,8 +278,9 @@ unit of encryption is the text field.
   stay plaintext: every member sees that an item exists, where it ranks and
   how it relates.
 
-Claims, rank, lane sequencing and stage read structural fields and whole
-member and child sets, so they work the same for every reader. The backlog
+Claims, rank, and lane sequencing read structural fields (`schedule_state`,
+links, labels) and whole member and child sets, so they work the same for every
+reader. The backlog
 currently lists every item and redacts what the reader cannot open; one
 renderer produces every view and applies that redaction. A reader without
 the key sees the skeleton: id, column, lane, labels, links, and an envelope

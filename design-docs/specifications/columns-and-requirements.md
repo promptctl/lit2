@@ -1,4 +1,4 @@
-# Columns, stage and requirements
+# Columns and requirements
 
 Carries out `strategy/process.md`.
 
@@ -41,54 +41,35 @@ on the next read, with no merge rule and arrival order irrelevant.
 `get x/unmet_requirements` lists each unmet requirement, and `get x/history`
 shows why an item is in its column.
 
-## The graph, stage and children_stage
+## The column graph
 
 A column node carries the flags `initial` and `terminal`, a `next` list, and
 the requirement lists `entry` and `exit`.
 
 **Edges.** A column some `next` names is entered only along those edges. A
 column no `next` names is entered from every other column. A **forward edge**
-is one a `next` list names. The flags are not consulted for edges; they give
-stage.
+is one a `next` list names.
 
-**Stage.** `x/stage` has one definition for every item at every level, derived
-from the flags on `x`'s column in its resolved graph: `initial`, `active`
-(neither flag), or `terminal`. Start is any transition out of `initial`; on a
-level-1 item it also writes a claim event for the item's lane
-(`specifications/lanes-and-claims.md`), while on an item above level 1 it
-writes no lane claim. Done is any transition into a `terminal` column.
-Creation places the item into its level's `initial` column (unless the create
-specifies another column and satisfies its entry requirements).
+**Initial and terminal columns.** Each column graph declares one `initial`
+column (`initial = true`) and at least one `terminal` column
+(`terminal = true`). Creation places a new item into its level's `initial`
+column (unless the create specifies another column and satisfies its entry
+requirements). Starting work on a level-1 item — any transition out of its
+`initial` column into a non-terminal column — also writes a claim event for the
+item's lane (`specifications/lanes-and-claims.md`), while moving an item above
+level 1 writes no lane claim. Entering a `terminal` column marks the item
+finished for dependency unblocking and lane advancement.
 
-**`children_stage` and `rollup`.** Every item also exposes two derived
-summaries of its descendants:
-
-- **`x/children_stage`** summarizes `x`'s non-deleted direct children:
-  - `empty`: `x` has no children (always `empty` at level 1, and `empty` on a
-    newly created container with no children yet).
-  - `initial`: `x` has at least one child and every child's `stage` is
-    `initial`.
-  - `terminal`: `x` has at least one child and every child's `stage` is
-    `terminal`.
-  - `active`: otherwise (some child is `active`, or children are split between
-    `initial` and `terminal`).
-- **`x/rollup`** is the count of non-deleted level-1 leaves in `x`'s subtree
-  per column.
-
-```
-$ lit2 get 792a/schedule_state 792a/stage 792a/children_stage 792a/rollup
-792a/schedule_state  active
-792a/stage           active
-792a/children_stage  active
-792a/rollup          backlog 1 · impl 2 · review 1 · done 4
-```
-
-Because `empty` is distinct from `terminal`, a workspace rule watching
-`parent/children_stage=terminal` never closes a newly created container before
-children are filed into it. And a workspace that wants to forbid closing a
-container by hand while children remain open declares
-`{test = "children_stage=terminal,empty", severity = "error"}` on that
-container column's `entry` list.
+**`children/open`.** On container items, `x/children/open` exposes the count of
+non-deleted direct children whose `schedule_state` column is not `terminal`
+(paralleling `x/checklist/pending` on checklists), alongside the standard list
+length `x/children/count`. Because `children/count>0` distinguishes an empty
+container from a finished one, a workspace rule watching
+`(parent/children/count>0 parent/children/open=0)` never closes a newly created
+container before children are filed into it. And a workspace that wants to
+forbid closing a container by hand while children remain open declares
+`{test = "children/open=0", severity = "error"}` on that container column's
+`entry` list.
 
 **Closing with context.** `schedule_state` is always a bare column name, never
 a compound record. Where entering a terminal column needs structured context —
@@ -129,12 +110,10 @@ set rin/levels/1/columns/plan/next '[audit]'
 
 `rin`'s children resolve to the default level-1 graph with `audit` between
 `plan` and `impl`, and the validity checks run on that resolved graph when the
-configuration is applied. `(schedule_state=audit)` matches items holding it
-under any node that defines it; `(stage=active)` matches them with every other
-in-flight item, because stage comes from the resolved column's flags. Moving
-an item under a parent whose resolved graph for the item's level lacks the
-item's current column is refused at write time, using the same check that
-refuses removing an in-use column.
+configuration is applied. `(schedule_state=audit)` matches items holding it under any node that defines
+it. Moving an item under a parent whose resolved graph for the item's level
+lacks the item's current column is refused at write time, using the same check
+that refuses removing an in-use column.
 
 ## Validity of a column graph
 
@@ -153,7 +132,7 @@ which has no forward edge and so could never be evaluated.
 
 **An undeclared column.** Evaluate reports an item in a column the applied
 version no longer declares for its level as `schedule_state: audit
-(undeclared)` with stage `active`.
+(undeclared)` (treated as neither `initial` nor `terminal`).
 
 ## Requirements
 
@@ -197,11 +176,11 @@ parsed by one grammar. The atoms are:
 | `p<v`, `p>v` | on a number or date path |
 
 - `p` is a path relative to the item. A path may read through a scalar field
-  that names a node, such as `parent`: `(stage=terminal
-  parent/children_stage=terminal)` reads the parent's `children_stage`. When
-  the referenced node does not exist or lacks that field — as when `parent` is
-  the workspace root or a `default_parent` container — the path reads as absent. List
-  fields are not read through.
+  that names a node, such as `parent`: `(parent/children/open=0
+  parent/schedule_state!=done)` reads the parent's `children/open` and
+  `schedule_state`. When the referenced node does not exist or lacks that field
+  — as when `parent` is the workspace root or a `default_parent` container — the
+  path reads as absent. List fields are not read through.
 - `v` is a value of the command line's literal grammar
   (`specifications/command-line.md`, "Values"). It may be several values,
   `schedule_state=backlog,impl`: `=` holds when any matches and `!=` when
@@ -228,9 +207,10 @@ rules during replay may test `text` field presence, never `text` content.
 - **`blocked_by`**: the item's lane predecessor (at level 1) and every item
   whose dependency link (`blocks`) names this one. Derived from position and
   links, never stored.
-- **`blockers`**: the members of `blocked_by` whose `stage` is not `terminal`.
-- **`children_stage`**: `empty`, `initial`, `active`, or `terminal` ("The
-  graph, stage and children_stage").
+- **`blockers`**: the members of `blocked_by` whose `schedule_state` column is
+  not `terminal`.
+- **`children/open`**: count of non-deleted direct children whose
+  `schedule_state` column is not `terminal` ("The column graph").
 - **Declared `check` fields**: see `specifications/work-items.md`, "Fields".
 
 ### The declaration

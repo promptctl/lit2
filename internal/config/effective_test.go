@@ -59,8 +59,8 @@ func TestEffectiveSectionAddsAColumn(t *testing.T) {
 	if !ok {
 		t.Fatal("the section's review column is not in the effective graph")
 	}
-	if review.Stage() != Active {
-		t.Errorf("review = %s, want active", review.Stage())
+	if review.IsInitial() || review.IsTerminal() {
+		t.Errorf("review = %#v, want neither initial nor terminal", review)
 	}
 	if origin, ok := e.ColumnOrigin["review"].(SectionOrigin); !ok || origin.Key != a[0] {
 		t.Errorf("review's origin = %#v, want the item's section", e.ColumnOrigin["review"])

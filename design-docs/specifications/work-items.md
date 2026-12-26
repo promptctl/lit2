@@ -43,10 +43,9 @@ Three questions about any path are separate:
 A **work item** is a node of the tree at a **level**. The workspace file
 declares the levels, numbered from 1 at the bottom to `n` at the top, each
 with a distinct non-empty display name. A level is addressed by its number so
-renaming it needs no migration. Every level declares its own column graph, and
-every work item carries `schedule_state`, `stage`, `children_stage` and
-`rollup` (`specifications/columns-and-requirements.md`, "The graph, stage and
-children_stage").
+renaming it needs no migration. Every level declares its own column graph, and every work item carries
+`schedule_state` (`specifications/columns-and-requirements.md`, "Column and
+ScheduleState").
 
 The workspace file's schema is read and written with the four verbs as root
 and per-node paths:

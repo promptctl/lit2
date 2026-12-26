@@ -25,8 +25,8 @@ nobody closed.
 The process is data a generic engine interprets. One concept, the
 **column**, stands for status, phase and workflow state; every item at every
 level carries a `schedule_state` naming the column it is in, and each level
-declares its own columns. The engine reads only a column's stage flags, its
-forward edges and its requirement lists. Invariants are **requirements**,
+declares its own columns. The engine reads only a column's `initial` and
+`terminal` flags, its forward edges and its requirement lists. Invariants are **requirements**,
 checked loudly at a person's transition write; automatic cross-item moves are
 **rules**, computed deterministically from events during replay; heuristics
 are **handlers**, which print advisory guidance when they match. Strength
@@ -35,8 +35,8 @@ matches certainty.
 ## Actions
 
 **The engine ships no content.** No column, level or label name is in code.
-What the engine reads from a column is its stage (initial, active, terminal)
-and its edges, so start, done and the queue work under any names.
+What the engine reads from a column is its `initial` and `terminal` flags and
+its edges, so start, done and the queue work under any names.
 Serves: Operations; project-intent.md, "Flexibility is structural, not
 anticipatory".
 Spec: `specifications/columns-and-requirements.md`.

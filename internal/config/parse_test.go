@@ -89,7 +89,7 @@ func TestDefaultProfileParsesToTheDocumentedModel(t *testing.T) {
 	}
 	g := sc.Root().Columns
 	backlog, ok := g.Resolve("backlog")
-	if !ok || backlog.Stage() != Initial {
+	if !ok || !backlog.IsInitial() {
 		t.Fatalf("backlog = %v, want the initial column", backlog)
 	}
 	if got := g.Initial().Name(); got != "backlog" {
@@ -107,7 +107,7 @@ func TestDefaultProfileParsesToTheDocumentedModel(t *testing.T) {
 	}
 	for _, name := range []string{"done", "dup", "superseded", "obsolete", "wontfix"} {
 		c, ok := g.Resolve(name)
-		if !ok || c.Stage() != Terminal {
+		if !ok || !c.IsTerminal() {
 			t.Errorf("%s is not terminal", name)
 		}
 	}
