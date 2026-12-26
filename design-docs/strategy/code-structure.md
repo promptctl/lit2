@@ -88,8 +88,9 @@ are pure and are tested over the in-memory stack: given these events and this
 command, this is refused for this reason, or these intents are minted and
 this state results. Printed output is asserted where an agent relies on it.
 Determinism is tested as agreement between independent folds, through the
-state's own equality. Acceptance tests walk the situations an agent meets over
-the root's twin, each ending in what the agent sees and can do next. One
+state's own equality. Acceptance tests exercise real agent workflows against
+`root`'s in-process test harness, verifying the output and available next
+steps. One
 end-to-end smoke per release runs a real repository, a real remote, two
 clones and the background sync.
 Serves: Complexity, Data.

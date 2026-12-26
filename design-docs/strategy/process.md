@@ -15,8 +15,8 @@ Some rules are invariants that must never break, others are automatic state
 transitions across related items, and others are heuristics an agent may
 overrule with reason; one mechanism at one volume serves none of them well.
 And if a container's position were purely derived from its children, containers
-could have no process of their own and could never be closed or held open by
-hand; if automatic moves were written only by the command that saw them, two
+could have no process of their own and could never be closed or reopened
+manually; if automatic moves were written only by the command that saw them, two
 offline checkouts finishing the last two children would sync to a container
 nobody closed.
 
@@ -29,8 +29,8 @@ declares its own columns. The engine reads only a column's stage flags, its
 forward edges and its requirement lists. Invariants are **requirements**,
 checked loudly at a person's transition write; automatic cross-item moves are
 **rules**, computed deterministically from events during replay; heuristics
-are **handlers**, which speak quietly when they apply. Strength matches
-certainty.
+are **handlers**, which print advisory guidance when they match. Strength
+matches certainty.
 
 ## Actions
 
@@ -42,19 +42,20 @@ anticipatory".
 Spec: `specifications/columns-and-requirements.md`.
 
 **A requirement reads a fact; someone writes the fact.** Anything a workspace
-wants to require is a field, a label, a link, a review or another written
-fact, or a derived field the engine or workspace declares (including checks of
-kind `verdict`), and a requirement reads it through the selector grammar. A
+wants to require is a field, a label, a link or another written fact, or a
+derived field the engine or workspace declares (including derived fields of
+kind `check`), and a requirement reads it through the selector grammar. A
 new need is a new fact or a derived field, not a new kind of rule.
 Serves: Operations, Complexity.
 Spec: `specifications/columns-and-requirements.md`, `specifications/work-items.md`.
 
 **Requirements gate only a person's transition write.** The requirement gate
 is one pure function, and an explicit transition write is the only caller that
-acts on it. An item whose requirements stop holding afterwards stays where it
-is, and the facts are in its history and its derived fields. `held` and
-`/next` report what the gate would say and enforce nothing. Rule-driven moves
-are guarded by the rule's own condition rather than the requirement gate.
+enforces it. An item whose requirements stop matching afterwards stays where it
+is, and the facts are in its history and its derived fields.
+`unmet_requirements` and `/next` report what the gate would refuse and enforce
+nothing. Rule-driven moves are guarded by the rule's own condition rather than
+the requirement gate.
 Serves: Data, Operations.
 Spec: `specifications/columns-and-requirements.md`.
 
@@ -71,16 +72,10 @@ epic and a follow-up filed into it later passes at birth.
 Serves: Operations.
 Spec: `specifications/columns-and-requirements.md`.
 
-**Review is a record, not a move.** A plan and a pull request are reviewables:
-revisions, and reviews that each name the revision they judged. A failed
-review leaves the ticket where it is and the review is the rework record, so
-rework needs no column and no record of its own.
-Serves: Operations.
-Spec: `specifications/columns-and-requirements.md`.
-
 **Every level has columns; workspace rules connect items.** Items at every
 level carry `schedule_state`, moved by a person or by a workspace rule and
-never a standing formula over other items' present state. A story's columns
+never computed as a live formula over other items' current state. A story's
+columns
 and an epic's can differ entirely. Moving a container when a child starts or
 when its last child finishes is a workspace rule: a workspace can change or
 decline it, and a person can always move the container by hand afterwards with

@@ -40,7 +40,7 @@ Spec: `specifications/lanes-and-claims.md`, `specifications/work-items.md`.
 
 **Rank is on lanes, as relative intents.** Lanes are ranked against each other
 in one order by intents such as "above that lane", so two checkouts reranking
-offline each still mean what they said when their logs meet.
+offline each preserve their relative intent when their logs merge.
 Serves: Data, Operations.
 Spec: `specifications/events-and-store.md`, "Rank".
 
@@ -55,43 +55,43 @@ Spec: `specifications/lanes-and-claims.md`.
 **Claims are explicit events.** Starting a ticket writes a claim on its lane,
 and so does an explicit take; grooming, comments, ranking and labels never
 do, so a drive-by edit from another checkout cannot capture a lane. The fold
-computes the holder from those events, and evaluate decides whether the claim
-still holds.
+computes the active claimant from those events, and evaluate determines whether
+the claim remains active.
 Serves: Operations, Data.
 Spec: `specifications/lanes-and-claims.md`.
 
 **A claim ends without anyone announcing it.** A claim is bounded by a
-freshness window measured from the holder's newest event on the lane, so
+freshness window measured from the claimant's newest event on the lane, so
 ordinary work keeps it alive and abandonment needs no release. Evidence that
-the holder is gone, such as a deleted worktree or a session provider
+the claimant is gone, such as a deleted worktree or a session provider
 reporting no live session, ends it early; nothing extends it. An expired claim
-is no claim: the lane is admitted like one nobody ever started, because
+is no claim: the lane enters routing like one nobody ever started, because
 letting an expired claim veto work means trusting the claim over the proof
 that it is dead.
 Serves: Operations.
 Spec: `specifications/lanes-and-claims.md`.
 
-**A claim is not a lock.** Starting in a lane another checkout holds is
-refused locally, naming the holder, with the explicit take offered; the
+**A claim is not a lock.** Starting in a lane claimed by another checkout is
+refused locally, naming the claimant, with the explicit takeover offered; the
 refusal reads only this replica and never consults another machine. Under
 partition two checkouts can both start, and the race becomes a visible
 contest when their events meet: routing stays deterministic, both sides are
-told, and the worst case is visible duplicate effort, never blocked work.
+notified, and the worst case is visible duplicate effort, never blocked work.
 Serves: Operations, Data.
 Spec: `specifications/lanes-and-claims.md`.
 
-**`/next` works an epic to completion.** It serves the checkout's own held
-lanes first, and every lane of the epic the checkout is already in before any
-lane of another epic, so no more epics are in progress than there are
-worktrees. Lanes another checkout holds are routed around and named, not
+**`/next` works an epic to completion.** It serves the checkout's own claimed
+lanes first, and every lane of an epic the checkout has already claimed before
+any lane of another epic, so no more epics are in progress than there are
+worktrees. Lanes claimed by another checkout are skipped with the reason, not
 hidden.
 Serves: Operations.
 Spec: `specifications/lanes-and-claims.md`.
 
-**A pick says what its start would do.** `/next` is a read and takes nothing;
-when the start it suggests would establish a claim it says so in the
-conditional, naming the write, so an agent never believes it holds a claim it
-does not.
+**Pick output states when starting claims a lane.** `/next` is a read and
+mutates nothing; when the start it suggests would establish a claim it states
+that conditionally, naming the write, so an agent never assumes it owns a claim
+it has not yet taken.
 Serves: Operations.
 Spec: `specifications/lanes-and-claims.md`.
 
@@ -100,10 +100,11 @@ with no claim-specific merge logic.
 Serves: Complexity.
 Spec: `specifications/lanes-and-claims.md`.
 
-**The dossier travels; the address is local.** Any machine can say who holds
-a lane, how long ago they acted and how far the lane has got, from the store
-alone. For a holder that is a live worktree on this machine, the path and
-branch are resolved too, so a person or an agent can walk over and look.
+**The claim summary travels; the filesystem path is local.** Any machine can
+report which checkout claims a lane, how long ago it acted and how far the lane
+has progressed, from the store alone. When the claimant is a live worktree on
+this machine, its path and branch are resolved too, so a person or an agent can
+inspect it directly.
 Serves: Operations.
 Spec: `specifications/lanes-and-claims.md`.
 

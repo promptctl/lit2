@@ -38,11 +38,11 @@ the lane has a rank in one order over all lanes. Rank is written as a
 relation, `set /lanes/datetime/rank '{above: /lanes/help}'`, `'{below: …}'`,
 `top` or `bottom`; how the fold applies rank intents is
 `specifications/events-and-store.md`, "Rank". A new lane ranks last. Reranking
-never changes who holds a lane.
+never changes which checkout claims a lane.
 
-**Reading.** `get /lanes` read in rank order is the backlog, with each lane's
-holder and the `held` of each head. `get /lanes/datetime` prints the members
-in order with each member's `schedule_state`, and the lane's claim:
+**Reading.** `get /lanes` in rank order prints the backlog, showing each lane's
+claimant and each head's `unmet_requirements`. `get /lanes/datetime` prints the
+members in order with each member's `schedule_state`, and the lane's claim:
 
 ```
 /lanes/datetime  rank 4   claim this checkout
@@ -59,9 +59,9 @@ agents and humans come and go inside it. Each checkout has a checkout id, and
 every event is attributed to `(checkout, principal, agent)`
 (`specifications/access.md`, "Identity"). Claims key on the checkout id.
 
-A **claim** is a checkout's hold on a lane, recorded by claim events in the
-shared store. The fold computes the holder from them; evaluate applies
-`claim_ttl` and liveness. A ticket's `claim` reads its lane's and is not
+A **claim** assigns a lane to a checkout, recorded by claim events in the
+shared store. The fold computes the active claimant from them; evaluate applies
+`claim_ttl` and liveness. A ticket's `claim` reads its lane's claim and is not
 settable.
 
 **Claim events.**
@@ -71,11 +71,11 @@ settable.
   `⇒ dee/claim = this checkout`. Moving an item above level 1 (by hand or by
   rule) writes no claim event.
 - The explicit take, `add <lane>/claim`, writes one.
-- The release, `rm <lane>/claim`, ends the hold until the next claim event.
+- The release, `rm <lane>/claim`, clears the claim until the next claim event.
 
 Finishing a ticket does not establish a claim, and neither do grooming edits,
 comments, ranking or label changes, so a drive-by comment from another
-checkout cannot capture a lane. The lane stays held when its head finishes.
+checkout cannot capture a lane. The lane remains claimed when its head finishes.
 
 ### The claim predicate
 
@@ -84,29 +84,29 @@ A claim by checkout S on lane L needs all of these:
 1. **L is unfinished.**
 2. **S wrote the latest claim event on L.** "Latest" is the fold's total
    order, `(causal-position, writer, event id)`, so a takeover made on a
-   clock that runs behind still outranks the start it took over. The fold
-   computes the holder set in that order: `claim` is the last, `contested`
+   clock that runs behind still outranks the start it superseded. The fold
+   computes the claimant set in that order: `claim` is the latest, `contested`
    the rest.
 3. **The claim is fresh.** Any event by S on L's members refreshes it, so
    working commentary keeps a claim alive through a long stretch on one
-   ticket. A claim whose holder's newest event on the lane is older than
-   `claim_ttl` no longer holds. Expiry is computed on every read against
-   `now` and never stored.
+   ticket. A claim whose claimant's newest event on the lane is older than
+   `claim_ttl` expires. Expiry is computed on every read against `now` and
+   never stored.
 4. **S is live, as far as this machine can tell** ("Liveness").
 
 **Contested** is an annotation, not a state: a second checkout also has live
-evidence on L, from an offline race or a takeover the previous holder has not
-seen. Routing stays deterministic, both sides are told the next time they
-look, and the sync report surfaces the lane for judgment. A takeover before
-expiry, `add <lane>/claim`, is a visible write; the previous holder is
-`contested` until its claim expires, and the head changes hands whatever
-column it sits in.
+claim evidence on L, from an offline race or a takeover the previous claimant
+has not seen. Routing stays deterministic, both sides are notified on their
+next command, and the sync report surfaces the lane for review. A takeover
+before expiry, `add <lane>/claim`, is a visible write; the previous claimant is
+`contested` until its claim expires, and the head changes hands regardless of
+which column it sits in.
 
 **An expired claim is no claim.** A lane whose claim has aged past
-`claim_ttl` derives unclaimed, exactly as a lane nobody started, and no
-surface reports the claim that used to be there. It is admitted to routing on
-the same terms; a checkout's own expired claim is no different. During the
-window, `get <ticket>/claim` shows the holder and the expiry.
+`claim_ttl` derives unclaimed, identical to a lane nobody started, and no
+surface reports the expired claim. It enters routing on the same terms; a
+checkout's own expired claim is treated identically. While active,
+`get <ticket>/claim` shows the claimant and the expiry time.
 
 **`claim_ttl`** is declared in the workspace file at the root or on any node,
 nearest ancestor winning; the default profile's value is in
@@ -118,7 +118,7 @@ nearest ancestor winning; the default profile's value is in
 2. **Release**: `rm <lane>/claim`.
 3. **Parking**: a member moved back into the initial column.
 4. **Age-out**: `claim_ttl` is a hard upper bound, measured from the
-   holder's newest event on the lane.
+   claimant's newest event on the lane.
 5. **Liveness**: the local liveness prune or a `live` session provider ends
    the claim early. Liveness never extends a claim.
 
@@ -144,69 +144,72 @@ style, so lit2 works with any agent tool and with none:
   there, its claim ends at once; otherwise `claim_ttl` decides.
 - A lane's sessions are the agent labels on its members' events.
 
-### Starting in a held lane
+### Starting in a claimed lane
 
-Starting a ticket in a lane another checkout holds is refused locally,
-naming the holder, and the explicit take is offered:
+Starting a ticket in a lane claimed by another checkout is refused locally,
+naming the claimant and offering the explicit takeover write:
 
 ```
-s4l is the head of m2q/lanes/history, held by <A> · 2s
+s4l is the head of m2q/lanes/history, claimed by <A> · 2s
 ```
 
 ## Routing
 
-`/next` is the walk of the lane order under the claims. `<node>/next` is the
-same walk over the lanes whose head is under the node.
+`/next` walks the lane rank order under active claims. `<node>/next` runs the
+same walk restricted to lanes whose head is under `<node>`.
 
-1. **The checkout's own held lanes**, in rank order: each lane's head. A head
-   whose `held` is non-empty is printed with its reasons and passed.
-2. **Then every other lane of the epic the checkout is already in**, in rank
-   order, before any lane of another epic: the first such head that is not
-   held elsewhere and whose `held` is empty.
-3. **Then the first lane head in rank order that is not held elsewhere and
-   whose `held` is empty**, labeled as outside the commitment. A checkout
-   holding no live claims reaches this directly.
-4. **Every lane passed over is named with its reason**: held by another
-   checkout, its head held, an ancestor in a `terminal` column, its column
-   undeclared, or a member carrying events from a newer lit2 (unreadable). A
-   checkout whose every held lane is blocked is told so and served the next
-   lane in rank order beside the reason.
-5. **An urgent head is served ahead of the held lanes, among lanes this
-   checkout may take**: `priority: urgent` on a ticket serves its lane's head
-   first, labeled as an interrupt. Claims define which lanes are eligible and
-   urgency reorders within them, so urgency never crosses another checkout's
-   hold.
+1. **The checkout's own claimed lanes**, in rank order: each lane's head. A
+   head whose `unmet_requirements` is non-empty is printed with its unmet
+   requirements and skipped.
+2. **Then every other lane of an epic the checkout has already claimed**, in
+   rank order, before any lane of another epic: the first such head that is not
+   claimed by another checkout and whose `unmet_requirements` is empty.
+3. **Then the first lane head in rank order that is not claimed by another
+   checkout and whose `unmet_requirements` is empty**, labeled as outside
+   current claims. A checkout with no active claims reaches this step directly.
+4. **Every skipped lane is reported with its reason**: claimed by another
+   checkout, non-empty `unmet_requirements` on its head, an ancestor in a
+   `terminal` column, an undeclared column, or a member containing unreadable
+   events from a newer `lit2` version. A checkout whose claimed lanes are all
+   blocked is informed and served the next eligible lane in rank order beside
+   the reason.
+5. **An urgent head is served ahead of claimed lanes, among lanes eligible for
+   this checkout**: `priority: urgent` on a ticket serves its lane's head
+   first, labeled as an interrupt. Claims define eligibility and urgency
+   reorders within eligible lanes, so urgency never overrides another
+   checkout's claim.
 
-**What a pick says.** `/next` reports a pick; the transition takes it. A pick
-whose start would establish a claim says so in the conditional, naming the
-write: "`set B.1/schedule_state plan` claims lane one of epic B". A lane of
-one is not named. Serving a ticket prints its column's guidance, the handlers
-bound `in <column>`.
+**Pick output.** `/next` reports a candidate item without mutating state; the
+transition write claims it. A pick whose start will establish a new claim
+states that conditionally, naming the write: "`set B.1/schedule_state plan`
+claims lane one of epic B". Single-member implicit lanes omit the lane name.
+Serving a ticket prints its column's guidance (the handlers bound
+`in <column>`).
 
 ```
 $ lit2 get /next
 fw9   /lanes/parser   rank 2   backlog
-held above it:
+skipped above it:
   /lanes/datetime  b64   plan ← backlog/exit  description empty; labels=ready absent on b64 and its ancestors (rin)
 ```
 
-**Routed around, not hidden.** Lanes another checkout holds are passed with
-the reason; `get /lanes` shows everything with its holder. When nothing is
-served, `/next` prints `(none)` and the count of lanes considered, so an
-empty backlog and a backlog of held lanes do not look alike. The finishing
-transition's echo names the lane's next head for this checkout:
-`⇒ m2q/lanes/history head is now 7ka, held by this checkout`.
+**Routed around, not hidden.** Lanes claimed by another checkout are skipped
+with the reason; `get /lanes` shows every lane and its claimant. When nothing
+is eligible, `/next` prints `(none)` and the count of lanes considered, so an
+empty backlog and a backlog where all lanes are claimed or blocked are
+distinguishable. The finishing transition's echo reports the lane's next head:
+`⇒ m2q/lanes/history head is now 7ka, claimed by this checkout`.
 
 ## Finding a claimant
 
-- **The dossier travels with the data.** Any machine renders the evidence:
-  `claimed: checkout 7f3a (elsewhere) · 2h ago · pgct.11 in progress, 5/9
-  done`.
-- **The address is resolved where it exists.** For a claimant that is a live
-  worktree of this store on this machine, the liveness enumeration yields a
-  path and branch at render time: `claimed here: ../links-wt-pgct
-  (links-sync-pgct.11)`. A remote claimant renders by principal name, from
-  the policy's member entries, plus the dossier.
+- **The claim summary travels with the store.** Any machine renders the claim
+  metadata: `claimed: checkout 7f3a (elsewhere) · 2h ago · pgct.11 in progress,
+  5/9 done`.
+- **Filesystem paths resolve locally.** When the claimant is a live worktree of
+  this store on this machine, liveness enumeration resolves its path and branch
+  at render time: `claimed here: ../links-wt-pgct (links-sync-pgct.11)`. A
+  remote claimant renders by principal display name from the policy's member
+  entries, plus the claim summary.
 
 ## Considered and rejected
 
@@ -224,5 +227,5 @@ transition's echo names the lane's next head for this checkout:
 ## Observability
 
 The command event for `/next` records every lane considered, each head's
-`held` lines, which lane was served or that none was, and the count of held
-lanes, zero included `[LAW:nothing-unseen]`.
+`unmet_requirements`, which lane was served (or that none was), and the count
+of claimed or blocked lanes skipped, zero included `[LAW:nothing-unseen]`.

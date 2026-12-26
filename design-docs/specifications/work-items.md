@@ -24,7 +24,8 @@ Three questions about any path are separate:
 1. **Who may write it**: checked against the principal's `(verb, glob,
    binding)` capabilities (`specifications/access.md`, "Capabilities and
    roles").
-2. **How it is held**: stored from events, or derived by `fold` or `evaluate`.
+2. **Storage vs derivation**: stored from events, or derived by `fold` or
+   `evaluate`.
 3. **When a write takes effect (settlement)**:
    - **Immediate**: work items, comments, checklists, lanes and claims mint
      intent events and append them to this checkout's log immediately.
@@ -51,7 +52,7 @@ The workspace file's schema is read and written with the four verbs as root
 and per-node paths:
 
 ```
-/levels/<n>                  name, home, fields, columns, template
+/levels/<n>                  name, default_parent, fields, columns, template
 /levels/<n>/fields/<f>       kind, parameters
 /levels/<n>/columns/<c>      the level's column graph: flags, next, entry, exit
 /levels/<n>/template         defaults applied to a new item
@@ -65,7 +66,7 @@ and per-node paths:
 get /levels                                      the hierarchy as configured
 set /levels/2/name feature                       rename level 2
 set /levels/1/fields/points '{kind:enum values:[1,2,3,5,8]}'
-set /levels/1/fields/ready '{kind:verdict where:"(description points)"}'
+set /levels/1/fields/ready '{kind:check where:"(description points)"}'
 set /links/blocks/between '[[1,1],[2,2]]'
 set /levels/1/template '{priority:normal}'
 rm /links/tests
@@ -73,8 +74,9 @@ get /levels /links --json                        the schema as one object keyed 
 ```
 
 **Containment is exact.** A parent is exactly one level up. Every level
-above 1 names a synthetic **home**, and an item created without a parent
-lands in its level's home: `add /children '{level: 2, title:"…"}'` echoes
+above 1 declares a synthetic **`default_parent`** container, and an item
+created without an explicit parent is placed under its level's
+`default_parent`: `add /children '{level: 2, title:"…"}'` echoes
 `⇒ <id>/parent = unfiled`. A one-level workspace is a flat list of level-1
 items under the root.
 
@@ -104,8 +106,8 @@ add rin/children '{title:"Zone names match in any letter case"}'
 ```
 
 The default profile ships every level's template empty. A required field
-that is empty is visibly missing and holds the item at the initial column's
-exit; a skeleton reads as filled and defeats that signal.
+left empty blocks the item at the initial column's exit requirement;
+pre-filling placeholder text would satisfy presence checks prematurely.
 
 ## Fields
 
@@ -135,7 +137,7 @@ values = ["1", "2", "3", "5", "8"]
 kind = "text"
 
 [levels.1.fields.ready]
-kind = "verdict"
+kind = "check"
 where = "(description labels=ready)"
 ```
 
@@ -148,13 +150,14 @@ The stored kinds are:
 
 The derived kind is:
 
-- `verdict`: a check computed by `evaluate` from its `where` selector,
-  reading `pass`, `fail`, or `unknown (tier <name>)` when a prose-content atom
-  in `where` cannot be decrypted (`specifications/columns-and-requirements.md`,
-  "The atoms"). It has no syntax of its own: `get x/ready` reads it, a
-  selector or column requirement tests `ready=pass`, and a gate refusal
-  unpacks the unmet atoms of its `where`. `Parse` checks that `verdict`
-  fields' `where` references form a directed acyclic graph and refuses cycles.
+- `check`: a derived predicate computed by `evaluate` from its `where`
+  selector, evaluating to `pass`, `fail`, or `unknown (tier <name>)` when a
+  prose-content atom in `where` cannot be decrypted
+  (`specifications/columns-and-requirements.md`, "The atoms"). It uses standard
+  field syntax: `get x/ready` reads it, a selector or column requirement tests
+  `ready=pass`, and a gate refusal unpacks the unmet atoms of its `where`.
+  `Parse` checks that `check` fields' `where` references form a directed
+  acyclic graph and refuses cycles.
 
 A field declared on level 2 exists on level-2 items and not on level-1 items.
 A name is unique within a level, and the same name on two levels is two
@@ -172,7 +175,7 @@ enum member and a pattern match as given; a `text` value is sealed in an
 envelope. `get x/history` shows a field change under the field's declared
 name, `points: - → 5`.
 
-`set x/points 5` writes a declared stored field; writing a `verdict` field
+`set x/points 5` writes a declared stored field; writing a `check` field
 fails at parse as any derived field does; a name not declared on the item's
 level is refused, listing the names that are. `get x` prints every declared
 field that has a value, one path per line; `get x/points` returns the value

@@ -16,8 +16,8 @@ The file declares:
 |---|---|---|
 | `prefix` | the project prefix ids render under | `specifications/events-and-store.md`, "Ids" |
 | `min-reader-version` | the oldest binary that may read or write the store | `specifications/events-and-store.md`, "Unknown events" |
-| `levels.<n>` | the hierarchy levels: `name`, and `home` above level 1 | `specifications/work-items.md` |
-| `levels.<n>.fields.<f>` | a declared field: stored (`text`, `number`, `date`, `enum`, `pattern`) or derived check (`verdict` with `where`) | `specifications/work-items.md` |
+| `levels.<n>` | the hierarchy levels: `name`, and `default_parent` above level 1 | `specifications/work-items.md` |
+| `levels.<n>.fields.<f>` | a declared field: stored (`text`, `number`, `date`, `enum`, `pattern`) or derived predicate (`check` with `where`) | `specifications/work-items.md` |
 | `levels.<n>.columns.<name>` | the level's column graph: flags, `next`, `entry`, `exit` | `specifications/columns-and-requirements.md` |
 | `levels.<n>.template` | defaults applied to a new item at that level | `specifications/work-items.md` |
 | `links.<name>` | a link type: `kind` and `between` | `specifications/work-items.md` |
@@ -91,7 +91,7 @@ function with no I/O, and every command runs it over applied versions, so
 every checkout of the repository holds the same typed schema
 `[LAW:parse-dont-validate]`.
 
-The parse checks every rule the levels, fields (including `verdict` `where`
+The parse checks every rule the levels, fields (including `check` `where`
 acyclicity), link types and templates (`specifications/work-items.md`), the
 per-level columns and requirements (`specifications/columns-and-requirements.md`,
 "Validity of a column graph"), and the workspace rules

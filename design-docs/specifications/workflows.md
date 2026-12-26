@@ -9,7 +9,7 @@ the pipeline:
 - A **rule** runs inside deterministic event replay (`specifications/fold.md`,
   "Rule replay") and writes fixed structural scalar values when a write hook
   event fires.
-- A **handler** runs at the CLI output boundary (`Speak`) and prints advisory
+- A **handler** runs at the CLI output boundary (`Render`) and prints advisory
   guidance prose on write, read or refusal hook events.
 
 ## Hook events
@@ -73,10 +73,11 @@ in `.lit/workspace.toml`, or `<node>/rules/<name>` under
   regex, or whose `write` names an undeclared, derived or `text` field or a
   literal that fails the target field's parse (or a column declared on no
   level when writing `schedule_state`). When a `parent/<field>` write fires on
-  a subject whose parent lacks `<field>` (such as the root or a synthetic
-  home) or lacks the target column in its resolved graph, no write is viable;
-  well-formed container rules guard `parent/stage` in `where`, which reads as
-  `absent` on the root and homes and prevents firing there.
+  a subject whose parent lacks `<field>` (such as the root or a
+  `default_parent` container) or lacks the target column in its resolved graph,
+  no write is viable; well-formed container rules guard `parent/stage` in
+  `where`, which reads as `absent` on the root and `default_parent` containers
+  and prevents firing there.
 
 The default profile's container rules:
 
@@ -106,7 +107,7 @@ run in address order, `<workflow>/<handler>` ascending.
 | handler field | type | meaning |
 |---|---|---|
 | `on` | list of hook events | when it fires; at least one |
-| `where` | selector | which subjects it fires for (evaluated in `evaluate` with `now` and held tier keys); empty matches every subject |
+| `where` | selector | which subjects it fires for (evaluated in `evaluate` with `now` and available tier keys); empty matches every subject |
 | `body` | text | guidance text printed at the hook event |
 | `enabled` | bool | whether it fires; `true` unless set |
 
@@ -118,8 +119,8 @@ run in address order, `<workflow>/<handler>` ascending.
 
 The body is text with two substitutions: `{$}` is the subject's id, and
 `{$/<field>}` is a field of the subject read after the write, such as
-`{$/plan/verdict}`. A field not in the field table is refused when the body is
-written.
+`{$/schedule_state}`. A field not in the field table is refused when the body
+is written.
 
 ## Where workflows live
 
@@ -200,7 +201,6 @@ selector, then the layer that supplied it and, where it applies, `stale`,
   merge                  on   enter merge, in merge                 shipped
 /workflows/plan-review   on   a plan is written, proven and reviewed before code   shipped
   plan                   on   enter plan, in plan                   project stale
-  brief                  on   read */plan                           shipped
   unreviewed             on   refused impl                          shipped
 /workflows/review        on   what a review is in this repository   project
   entered                on   enter review, in review               project

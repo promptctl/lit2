@@ -37,8 +37,9 @@ Spec: `specifications/access.md`.
 
 **Authorization is a fold rule.** For each event in total order, the fold
 checks the signature and the intent against the policy in force at that
-position; an event that fails is carried, counted with its writer, and not
-applied. Every receiver runs the rule over a publication before accepting it,
+position; an event that fails verification is retained unapplied and counted
+with its writer. Every receiver runs the rule over a publication before
+accepting it,
 and a writer runs it over its own events before appending them, so a refusal
 reaches the person at the write.
 Serves: Operations, Data.
@@ -101,9 +102,9 @@ decryption, so two writes of the same text converge.
 Serves: Data, Complexity.
 Spec: `specifications/access.md`.
 
-**Revocation is rotation.** Removing a member moves each tier it held to a new
-epoch for the survivors; there is no cryptographic deny, and the policy
-language is additive grants plus rotation.
+**Revocation is rotation.** Removing a member moves each tier available to that
+member to a new epoch for the survivors; there is no cryptographic deny, and
+the policy language is additive grants plus rotation.
 Serves: Operations, Data.
 Spec: `specifications/access.md`.
 

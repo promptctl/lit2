@@ -59,5 +59,5 @@ flatter the fold, so the harness runs against corpora shaped like real stores
 at ten times their depth and breadth, and command latency is measured on a
 machine running a full fleet's background sync, not on a quiet one.
 Serves: Performance.
-Spec: `specifications/budgets.md`, which holds the figures, their standing
+Spec: `specifications/budgets.md`, which defines the figures, their role
 as targets, the corpora and the harness contract.
