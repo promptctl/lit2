@@ -75,21 +75,21 @@ in `.lit/workspace.toml`, or `<node>/rules/<name>` under
   level when writing `schedule_state`). When a `parent/<field>` write fires on
   a subject whose parent lacks `<field>` (such as the root or a
   `default_parent` container) or lacks the target column in its resolved graph,
-  no write is viable; well-formed container rules guard `parent/stage` in
-  `where`, which reads as `absent` on the root and `default_parent` containers
-  and prevents firing there.
+  no write is viable; well-formed container rules guard `parent/schedule_state`
+  in `where`, which reads as `absent` on the root and `default_parent`
+  containers and prevents firing there.
 
 The default profile's container rules:
 
 ```toml
 [rules.epic-starts]
 on    = ["enter *"]
-where = "(stage=active parent/stage=initial)"
+where = "(schedule_state!=backlog,done,dup,superseded,obsolete,wontfix parent/schedule_state=backlog)"
 write = ["parent/schedule_state active"]
 
 [rules.epic-finishes]
 on    = ["enter *", "wrote */deleted"]
-where = "(parent/children_stage=terminal parent/stage!=terminal)"
+where = "(parent/children/count>0 parent/children/open=0 parent/schedule_state!=done)"
 write = ["parent/schedule_state done"]
 ```
 

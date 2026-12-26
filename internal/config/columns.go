@@ -6,36 +6,16 @@ import (
 	"sort"
 )
 
-// Stage is what the engine does with a column: the first one a ticket starts
-// in, a middle one, or one a ticket is done in. It is read off the column's
-// variant, never stored beside it.
-type Stage uint8
-
-const (
-	Initial Stage = iota + 1
-	Active
-	Terminal
-)
-
-func (s Stage) String() string {
-	switch s {
-	case Initial:
-		return "initial"
-	case Active:
-		return "active"
-	case Terminal:
-		return "terminal"
-	}
-	return fmt.Sprintf("no stage (%d)", uint8(s))
-}
-
 // Column is one column of the graph. Its three variants are the only shapes
 // a column has: a terminal column has no next and no exit list, so a
 // workspace cannot write one.
+//
+//sumtype:decl
 type Column interface {
 	isColumn()
 	Name() string
-	Stage() Stage
+	IsInitial() bool
+	IsTerminal() bool
 	Aliases() []string
 	// Next names the columns a forward edge reaches. A terminal column has none.
 	Next() []string
@@ -78,9 +58,12 @@ func (TerminalColumn) isColumn() {}
 func (c columnBase) Name() string           { return c.name }
 func (c columnBase) Aliases() []string      { return slices.Clone(c.aliases) }
 func (c columnBase) Entry() []Requirement   { return slices.Clone(c.entry) }
-func (c InitialColumn) Stage() Stage        { return Initial }
-func (c ActiveColumn) Stage() Stage         { return Active }
-func (c TerminalColumn) Stage() Stage       { return Terminal }
+func (c InitialColumn) IsInitial() bool     { return true }
+func (c ActiveColumn) IsInitial() bool      { return false }
+func (c TerminalColumn) IsInitial() bool    { return false }
+func (c InitialColumn) IsTerminal() bool    { return false }
+func (c ActiveColumn) IsTerminal() bool     { return false }
+func (c TerminalColumn) IsTerminal() bool   { return true }
 func (c InitialColumn) Next() []string      { return slices.Clone(c.next) }
 func (c ActiveColumn) Next() []string       { return slices.Clone(c.next) }
 func (TerminalColumn) Next() []string       { return nil }
@@ -169,10 +152,10 @@ func buildGraph(cs map[string]Column, keyOf func(string) KeyPath) (ColumnGraph, 
 	for _, name := range sortedKeys(cs) {
 		c := cs[name]
 		g.byName[name] = c
-		if c.Stage() == Initial {
+		if c.IsInitial() {
 			initials = append(initials, name)
 		}
-		if c.Stage() == Terminal {
+		if c.IsTerminal() {
 			terminals++
 		}
 	}

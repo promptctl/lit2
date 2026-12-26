@@ -30,8 +30,8 @@ lane replay into a single lane merging members from both in causal total
 order, with an advisory naming both creators: `[dee, b64]` and `[dee, fw9]`
 merge to `[dee, b64, fw9]` on every machine.
 
-**Head.** A lane's head is its first member whose stage is not `terminal`.
-A lane is unfinished while it has one.
+**Head.** A lane's head is its first member whose `schedule_state` column is
+not `terminal`. A lane is unfinished while it has one.
 
 **Rank is on lanes, not tickets.** A ticket has a position in its lane, and
 the lane has a rank in one order over all lanes. Rank is written as a

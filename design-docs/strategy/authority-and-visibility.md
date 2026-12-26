@@ -88,8 +88,8 @@ Serves: Operations.
 Spec: `specifications/access.md`.
 
 **A tier hides content, not existence.** Structural fields stay plaintext for
-every member, so rank, lanes, claims and stage keep working across tiers, and
-nothing a replica computes depends on being able to read. Adding a structural
+every member, so rank, lanes, claims and `schedule_state` keep working across
+tiers, and nothing a replica computes depends on being able to read. Adding a structural
 field adds metadata every repository reader can see, and the change that adds
 it names that trade.
 Serves: Operations, Data.

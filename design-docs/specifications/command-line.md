@@ -24,8 +24,6 @@ dee/comments/(by=claude_64e3)   one session's comments: a selector filters any s
 dee/blocks              list of item ids
 dee/parent              scalar item id
 dee/claim               scalar, the lane's claimant, not settable
-dee/stage               scalar, derived from the column
-dee/children_stage      scalar, derived summary of direct children
 792a.dee/description    a child's field: `.` for the child, `/` for the field
 /levels/1/columns       level 1's column graph
 /rules                  the workspace state rules
@@ -67,7 +65,7 @@ add rin/children '{title:…}'            file under rin, at the level below it
 add rin/children '{title:… children:[{title:…}]}'  file with its own children
 add /children '{title:…}'               file at the top level
 get dee/history                         every change to dee, each beside its reason
-get '(stage=active updated<-6h)'        in-flight work untouched for six hours
+get '(schedule_state=impl updated<-6h)' in-progress work untouched for six hours
 get '(text~"…")'                        search
 ```
 

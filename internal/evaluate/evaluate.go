@@ -9,8 +9,8 @@ import (
 )
 
 // View is the backlog as one reader sees it at one instant: the replayed
-// state, evaluated under the reader's file, at now. Stage and rollup derive
-// here; unmet requirements and claim expiry land here too.
+// state evaluated under the active schema at now. Unmet requirements, resolved
+// columns, and claim expiry derive here.
 type View struct {
 	state    replay.State
 	schema   config.Schema

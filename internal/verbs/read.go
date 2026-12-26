@@ -333,9 +333,9 @@ func tree(w Context, n address.Node, path string, children field.Path) ([]line, 
 	return out, nil
 }
 
-// summary is a node as one line of a view reads it, its parts joined by
-// ` · `: removed, when rm removed it or a node above it; a leaf's column, or a node's stage
-// and rollup; then its title. A default_parent container has no stage row and renders as default_parent.
+// summary formats a node as a single view line with parts joined by ` · `:
+// `(deleted)` when deleted directly or via an ancestor, a leaf's column, and
+// its title. A default_parent container renders as default_parent.
 func summary(w Context, n address.Node) (string, error) {
 	it, isItem := n.(address.Item)
 	if !isItem {
@@ -352,14 +352,6 @@ func summary(w Context, n address.Node) (string, error) {
 			return "", err
 		}
 		parts = append(parts, column(c))
-	} else {
-		for _, derive := range []func(Context, address.Node) ([]string, error){stage, rollup} {
-			vs, err := derive(w, n)
-			if err != nil {
-				return "", err
-			}
-			parts = append(parts, vs...)
-		}
 	}
 	parts = append(parts, texts(facts.Text(events.MustName(string(field.Title))))...)
 	return strings.Join(parts, " · "), nil
@@ -396,12 +388,8 @@ func why(y evaluate.Why) string {
 	panic(fmt.Sprintf("verbs: %T is not a Why", y))
 }
 
-// derivations is every derived built-in's reading. A link or a review is
-// not replayed at this slice, so blockers is truthfully empty and
-// every Derived built-in row is verified by tests to have an entry
-// one here. Stage, rollup and next are evaluate's, read through the view,
-// and lanes the replay's; a graph the configuration refuses is their
-// refusal.
+// derivations maps each derived built-in field to its reader function.
+// Every Derived built-in row is verified by tests to have an entry here.
 var derivations = map[field.Path]func(Context, address.Node) ([]string, error){
 	"members/requests": requestsRow,
 	"policy":           policyRow,
@@ -419,8 +407,6 @@ var derivations = map[field.Path]func(Context, address.Node) ([]string, error){
 		c, _ := replay.CreateOf(w.element(n.(address.Element)).Origin) // an element a path names is created
 		return []string{writer(c.Stamp.By)}, nil
 	},
-	"stage":     stage,
-	"rollup":    rollup,
 	"workspace": workspace,
 	"lanes": func(w Context, _ address.Node) ([]string, error) {
 		lanes := w.State().Lanes()
@@ -456,31 +442,7 @@ var derivations = map[field.Path]func(Context, address.Node) ([]string, error){
 	},
 }
 
-// stage is an item's stage, evaluate's.
-func stage(w Context, n address.Node) ([]string, error) {
-	s, err := w.Stage(n.(address.Item).ID)
-	if err != nil {
-		return nil, err
-	}
-	return []string{s.String()}, nil
-}
-
-// rollup is a node's count of leaves per column, evaluate's, and nothing
-// when it has none.
-func rollup(w Context, n address.Node) ([]string, error) {
-	counts, err := w.Rollup(n.(address.Item).ID)
-	if err != nil || len(counts) == 0 {
-		return nil, err
-	}
-	parts := make([]string, len(counts))
-	for i, c := range counts {
-		parts[i] = fmt.Sprintf("%s %d", column(c.Column), c.N)
-	}
-	return []string{strings.Join(parts, " · ")}, nil
-}
-
-// column is a column as a reader is shown it: a name the graph no longer
-// declares marked so (scenarios.md S-6).
+// column formats a resolved column for display, marking undeclared columns.
 func column(c evaluate.Column) string {
 	if c.Declared {
 		return c.Name

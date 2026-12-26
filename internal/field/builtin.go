@@ -256,7 +256,6 @@ func Keyable(d FieldDecl) error {
 var (
 	items      = PlaceSet{Leaf: true, Node: true}
 	leaves     = PlaceSet{Leaf: true}
-	nodes      = PlaceSet{Node: true}
 	root       = PlaceSet{Root: true}
 	containers = PlaceSet{Root: true, DefaultParent: true, Node: true}
 	comments   = PlaceSet{Comment: true}
@@ -283,7 +282,6 @@ const MoveColumn = "column"
 // nothing else. A zero Enum is no labels declared.
 func Builtins(labels Enum) map[Path]FieldDecl {
 	deleted, _ := NewEnum([]string{"true", "false"})
-	stage, _ := NewEnum([]string{"initial", "active", "terminal"})
 	stored := func(k Kind, m Multiplicity, at Places) FieldDecl {
 		return FieldDecl{Kind: k, Multi: m, Origin: Builtin, Writability: Settable, At: at}
 	}
@@ -312,8 +310,6 @@ func Builtins(labels Enum) map[Path]FieldDecl {
 		"level":            derived(Level{}, One, items),
 		"parent":           derived(ItemRef{}, One, items),
 		"blockers":         derived(Text{}, Set, items),
-		"stage":            derived(stage, One, items),
-		"rollup":           derived(Text{}, One, nodes),
 		"lanes":            derived(Text{}, One, root),
 		"next":             derived(Text{}, One, root),
 		"workspace":        derived(Text{}, One, root),

@@ -90,7 +90,7 @@ func Gate(w Context, c Compiled, minted []events.Event) Compiled {
 		case Filed:
 			id := filed[ch.N]
 			if !w.Leaf(id) {
-				continue // a node is in no column: its stage is its children's
+				continue // container nodes have no status column in the pre-schedule_state slice
 			}
 			ch.Gate, r = evaluateGate(w, arrival{who: Created{N: ch.N}, id: id}, whoOf)
 			changes[i], op = ch, ch.Op
