@@ -109,8 +109,8 @@ func read(w World, a address.Address) ([]line, *refusal) {
 	case address.Field:
 		return rowLines(w, a, strings.TrimSuffix(base, "/"+string(t.Path)), t.Path, t.Row)
 	case address.Member:
-		held, _ := Read(w, a.Node, t.Path, config.FieldRow{At: t.Path, Decl: t.Decl}) // a set reads no status
-		if slices.Contains(held, t.Name.String()) {
+		members, _ := Read(w, a.Node, t.Path, config.FieldRow{At: t.Path, Decl: t.Decl}) // a set reads no status
+		if slices.Contains(members, t.Name.String()) {
 			return []line{{at: base, value: t.Name.String()}}, nil
 		}
 		if _, err := t.Decl.Kind.Parse(t.Name.String()); err != nil {

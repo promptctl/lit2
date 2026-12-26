@@ -12,13 +12,13 @@ import (
 type cardinality uint8
 
 const (
-	// one is a field the message cannot be without, held once.
+	// one is a field the message cannot be without, present once.
 	one cardinality = iota + 1
 	// optional is a field the message holds once or not at all.
 	optional
 	// many is a list, each element its own field, in stored order.
 	many
-	// alternative is one of the forms of the message's sum: held once or
+	// alternative is one of the forms of the message's sum: present once or
 	// not at all, and counted against the sum.
 	alternative
 )
@@ -41,7 +41,7 @@ type field[T any] struct {
 // Optional holds one or none, and none is a form a newer binary wrote,
 // which the message holds as a field this binary does not know; a message
 // holding no field at all for its thing is refused either way. Each form is
-// itself a field held at most once, so a form given twice is that field
+// itself a field present at most once, so a form given twice is that field
 // twice.
 type forms struct {
 	what part
@@ -49,24 +49,24 @@ type forms struct {
 	tags []uint32
 }
 
-// refusal is the sum's refusal of a message holding the forms held, and
+// refusal is the sum's refusal of a message holding the forms present, and
 // newer when it holds a field this binary does not know: the one check of
 // a sum `[LAW:single-enforcer]`, so no build counts its forms.
-func (s forms) refusal(held []part, newer bool) error {
+func (s forms) refusal(present []part, newer bool) error {
 	switch {
-	case len(held) > 1:
-		names := make([]string, len(held))
-		for i, p := range held {
+	case len(present) > 1:
+		names := make([]string, len(present))
+		for i, p := range present {
 			names[i] = p.String()
 		}
 		return fmt.Errorf("its %s: %w", strings.Join(names, " and "), notOneForm{What: s.what})
-	case len(held) == 0 && (s.card != optional || !newer):
+	case len(present) == 0 && (s.card != optional || !newer):
 		return fmt.Errorf("none of its forms: %w", missing{What: s.what})
 	}
 	return nil
 }
 
-// message is a message's declaration: its name, as a refusal says it, its
+// message is a message's declaration: its name, as a refusal reports it, its
 // fields, the sums among them, and build, which makes the value a decoder
 // answers from the fields read and the fields this binary does not know. It
 // is the one statement of a message's fields `[LAW:one-source-of-truth]`:
@@ -139,16 +139,16 @@ func declare[T, R any](name string, fields []field[T], build func(*T, wire.Unkno
 }
 
 // decode reads r's fields by m's declaration. It is the one reader of a
-// message's fields `[LAW:single-enforcer]`: a field held once that is given
+// message's fields `[LAW:single-enforcer]`: a field present once that is given
 // again is refused, since protobuf keeps the last of a singular field and a
-// signed message read as its second value says what its writer never
+// signed message read as its second value reports what its writer never
 // wrote; a field the message cannot be without that is absent is refused; a
-// sum held in other than its declared forms is refused; and a field m does
+// sum present in other than its declared forms is refused; and a field m does
 // not declare, a newer binary's, is kept in r.Rest().
 func (m *message[T, R]) decode(r *wire.Reader) (R, error) {
 	var into T
 	var zero R
-	held := make([]bool, len(m.fields))
+	present := make([]bool, len(m.fields))
 	newer := false
 	err := r.Each(func(tag uint32, r *wire.Reader) error {
 		i := slices.IndexFunc(m.fields, func(f field[T]) bool { return f.tag == tag })
@@ -157,21 +157,21 @@ func (m *message[T, R]) decode(r *wire.Reader) (R, error) {
 			return nil
 		}
 		f := m.fields[i]
-		if held[i] && f.card != many {
+		if present[i] && f.card != many {
 			return twice{What: f.what}
 		}
-		held[i] = true
+		present[i] = true
 		return f.read(&into, r)
 	})
 	for i, f := range m.fields {
-		if err == nil && f.card == one && !held[i] {
+		if err == nil && f.card == one && !present[i] {
 			err = missing{What: f.what}
 		}
 	}
 	for _, s := range m.sums {
 		var in []part
 		for i, f := range m.fields {
-			if held[i] && slices.Contains(s.tags, f.tag) {
+			if present[i] && slices.Contains(s.tags, f.tag) {
 				in = append(in, f.what)
 			}
 		}

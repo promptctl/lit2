@@ -76,7 +76,7 @@ func (r body) fields() cli.Fields {
 }
 
 // workspaceFile is .lit/workspace.toml as this run read it: its bytes, and
-// the file as the board says it. It is never parsed here.
+// the file as the board reports it. It is never parsed here.
 func (o opened) workspaceFile() ([]byte, verbs.File) {
 	b, err := read(o.p.WorkTree(o.checkout), verbs.WorkspaceFile(), func(b []byte) ([]byte, error) { return b, nil })
 	var none files.NotFound
@@ -120,7 +120,7 @@ func (o opened) commit() cli.Outcome {
 		}
 	}
 	// version one is written under itself; any later under the version in
-	// force, which the run loads, so its event says the version it ran under
+	// force, which the run loads, so its event reports the version it ran under
 	ref := disk.Blob
 	if in, ok := o.folded.State.Workspace().(fold.InForce); ok {
 		v, err := o.load()
@@ -136,18 +136,18 @@ func (o opened) commit() cli.Outcome {
 }
 
 // apply judges version and, admitted, writes it as one apply under ref,
-// then says said.
-func (o opened) apply(version []byte, blob, ref git.ObjectID, said string) cli.Outcome {
+// then reports the output message.
+func (o opened) apply(version []byte, blob, ref git.ObjectID, outMsg string) cli.Outcome {
 	act, err := verbs.Admit(o.folded.State, version, o.checkout.Format, o.p.Reader)
 	if err != nil {
 		return failed(err)
 	}
-	return o.judged([]events.Draft{act}, ref, said)
+	return o.judged([]events.Draft{act}, ref, outMsg)
 }
 
 // judged mints drafts as one frame under ref and, unless the fold carries
-// any of its events, appends it and says said.
-func (o opened) judged(drafts []events.Draft, ref git.ObjectID, said string) cli.Outcome {
+// any of its events, appends it and reports the output message.
+func (o opened) judged(drafts []events.Draft, ref git.ObjectID, outMsg string) cli.Outcome {
 	m, err := o.mint(drafts, ref)
 	if err != nil {
 		return failed(err)
@@ -158,16 +158,16 @@ func (o opened) judged(drafts []events.Draft, ref git.ObjectID, said string) cli
 	if err := o.append(m); err != nil {
 		return failed(err)
 	}
-	return written(io.WriteString(o.p.Out, said))
+	return written(io.WriteString(o.p.Out, outMsg))
 }
 
 // found mints drafts, the founding enrollment first, as one frame under
 // ref, judged on a fold that enrollment founds, and, unless the fold
 // carries any of its events, pins the enrollment as the clone's founding,
-// appends the frame and names the enrollment in FoundingFile, then says
-// said. The pin comes first: a frame that loses the race to pin is never
+// appends the frame and names the enrollment in FoundingFile, then reports
+// the output message. The pin comes first: a frame that loses the race to pin is never
 // written, since every replica would carry it `[LAW:single-enforcer]`.
-func (o opened) found(once onceFiles, drafts []events.Draft, ref git.ObjectID, said string) cli.Outcome {
+func (o opened) found(once onceFiles, drafts []events.Draft, ref git.ObjectID, outMsg string) cli.Outcome {
 	m, err := o.mint(drafts, ref)
 	if err != nil {
 		return failed(err)
@@ -191,25 +191,25 @@ func (o opened) found(once onceFiles, drafts []events.Draft, ref git.ObjectID, s
 	if err := writeFoundingFile(o.writes(), once.founding, founding, pinPath(o.checkout)); err != nil {
 		return failed(err)
 	}
-	return written(fmt.Fprintf(o.p.Out, "%sfounding %s named in %s: commit it, and every clone adopts this store\n", said, founding.Enrollment, foundingPath()))
+	return written(fmt.Fprintf(o.p.Out, "%sfounding %s named in %s: commit it, and every clone adopts this store\n", outMsg, founding.Enrollment, foundingPath()))
 }
 
 // judge is the frame m extended onto s, and its failure when the fold
 // carries any of its events: a frame every replica would carry is never
 // written `[LAW:single-enforcer]`. Its drafts write the root, which names
-// no item or home, so a refusal reads no schema.
+// no item or default_parent, so a refusal reads no schema.
 func (o opened) judge(onto fold.State, m events.Minted) (fold.Extended, cli.Outcome, bool) {
 	seen := verbs.World{View: evaluate.Of(o.folded.State, config.Schema{}, o.now())}
 	ext := fold.Extend(o.p.Fold, onto, m.Events)
-	o.run.Policy().Verdicts = command.Verdicts(m.Events, ext.Outcomes)
-	if no, carried := verbs.Carried(seen, ext.Outcomes); carried {
+	o.run.Policy().Outcomes = command.PolicyOutcomes(m.Events, ext.Outcomes)
+	if no, rejected := verbs.Rejected(seen, ext.Outcomes); rejected {
 		return ext, cli.Failed{Failure: refusal{no}}, true
 	}
 	return ext, nil, false
 }
 
 // status is config status: the board's workspace line, and whether the
-// version in force was ever committed on HEAD's branch. The line is said
+// version in force was ever committed on HEAD's branch. The line is the output message
 // first, so a code repository that does not read refuses the history half
 // alone.
 func (o opened) status() cli.Outcome {
@@ -241,7 +241,7 @@ func (o opened) status() cli.Outcome {
 // version one: the file in the work tree, or the default profile written
 // there when there is none. The mint moves the place: the run ends in its
 // checkout with the identity the mint read back, so the store init opens,
-// the principal it prints and the place its event says, the cell the mint
+// the principal it prints and the place its event reports, the cell the mint
 // moves, are that one read's, whatever the mint did, and a panic after the
 // mint is recorded in the minted place.
 func (r body) init() cli.Outcome {
@@ -273,7 +273,7 @@ func (r body) enroll(c git.Checkout, once onceFiles, minting Minting) cli.Outcom
 			return cli.Failed{Failure: err}
 		}
 	case MadeUnread:
-		// the phrase is said whatever the readback did: it is shown once
+		// the phrase is the output message whatever the readback did: it is shown once
 		unread := storeFailure{err: m.Why}
 		if err := showPhrase(r.p.Out, m.Key, once.key); err != nil {
 			return cli.Failed{Failure: both{Failure: err, also: unread}}
@@ -297,22 +297,22 @@ func (r body) enroll(c git.Checkout, once onceFiles, minting Minting) cli.Outcom
 	me := o.id.Key.Principal()
 	var drafts []events.Draft
 	// an owner applies version one: set /workspace is the owner role's
-	said, owns, founds := "", false, false
+	outMsg, owns, founds := "", false, false
 	switch s := verbs.Bootstrap(o.folded.State, me).(type) {
 	case verbs.Found:
 		r.run.Policy().Bootstrap = "enroll"
-		drafts, said, owns, founds = append(drafts, events.Act{About: events.Root{}, Payload: s.Enroll}), fmt.Sprintf("enrolled: policy v1, owner %s\n", me), true, true
+		drafts, outMsg, owns, founds = append(drafts, events.Act{About: events.Root{}, Payload: s.Enroll}), fmt.Sprintf("enrolled: policy v1, owner %s\n", me), true, true
 	case verbs.Listed:
 		r.run.Policy().Bootstrap = "already_member"
 		owns = s.Role == verbs.Owner
-	case verbs.Ask:
+	case verbs.RequestMembership:
 		r.run.Policy().Bootstrap = "request"
 		drafts = append(drafts, events.Act{About: events.Root{}, Payload: events.Request{}})
-		said = fmt.Sprintf("membership requested: an owner admits you with lit2 %s /members '{principal: %q, role: contributor}'\n", commandname.Add(), me.String())
+		outMsg = fmt.Sprintf("membership requested: an owner admits you with lit2 %s /members '{principal: %q, role: contributor}'\n", commandname.Add(), me.String())
 	case verbs.Unjudged:
 		r.run.Policy().Bootstrap = "unjudged"
 		return failed(unjudged(s.Policy, c))
-	case verbs.Asked:
+	case verbs.MembershipRequested:
 		r.run.Policy().Bootstrap = "already_requested"
 		return written(fmt.Fprintf(r.p.Out, "membership requested: no owner has admitted %s yet\n", me))
 	}
@@ -341,16 +341,16 @@ func (r body) enroll(c git.Checkout, once onceFiles, minting Minting) cli.Outcom
 		if err != nil {
 			return failed(err)
 		}
-		drafts, said = append(drafts, act), said+fmt.Sprintf("workspace %s applied as version one\n", ref)
+		drafts, outMsg = append(drafts, act), outMsg+fmt.Sprintf("workspace %s applied as version one\n", ref)
 	case len(drafts) == 0:
 		return written(fmt.Fprintf(r.p.Out, "no workspace version is in force: an owner applies one with lit2 %s\n", commandname.Commit()))
 	default:
 		ref = git.HashBlob(c.Format, assets.DefaultWorkspace.Bytes())
 	}
 	if founds {
-		return o.found(once, drafts, ref, said)
+		return o.found(once, drafts, ref, outMsg)
 	}
-	return o.judged(drafts, ref, said)
+	return o.judged(drafts, ref, outMsg)
 }
 
 // versionOne is the file in the work tree, at file, the default profile

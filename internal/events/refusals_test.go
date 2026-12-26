@@ -58,8 +58,8 @@ func spans(t *testing.T, b []byte) []span {
 	return out
 }
 
-// held is how many times b holds the field tagged tag.
-func held(t *testing.T, b []byte, tag uint32) int {
+// stored is how many times b holds the field tagged tag.
+func stored(t *testing.T, b []byte, tag uint32) int {
 	t.Helper()
 	n := 0
 	for _, s := range spans(t, b) {
@@ -111,11 +111,11 @@ func nested(t *testing.T, b []byte, tag uint32) []byte {
 }
 
 // controls is each declared message as its writers encode it, by the
-// message's name: the oracle of how many times each field is held,
+// message's name: the oracle of how many times each field is stored,
 // independent of the declaration. A field every control holds once is one
 // its writer always writes; one some control lacks, the writer may leave
 // out; one a control holds twice is a list. Each is an encoder's output,
-// or, for a record a rewrite erased, the record as the format says it is.
+// or, for a record a rewrite erased, the record as the format msg it is.
 func controls(t *testing.T) map[string][][]byte {
 	k := keyOf(1)
 	e := mint(t, context(1, Frontier{}, Known{}), k, 1, Act{About: Root{}, Payload: note{Text: text("x")}}).Events[0]
@@ -128,7 +128,7 @@ func controls(t *testing.T) map[string][][]byte {
 		commitment: Commitment{9},
 	}.wire()
 	value := TransitionField{Field: MustName("reason"), Value: Plain{Canonical: "x"}}
-	over := []EventID{{1}, {2}}
+	replaces := []EventID{{1}, {2}}
 	enroll := payloadBytes(Enroll{Owner: owner, Roles: map[Name][]Capability{
 		contributor: {MustCapability("set own/*"), MustCapability("rm own/* (level=1)")},
 		observer:    nil,
@@ -154,13 +154,13 @@ func controls(t *testing.T) map[string][][]byte {
 		"a value":           {Plain{Canonical: "b"}.wire(), Prose{Body: text("a")}.wire()},
 		"a placement":       {PlacementWire(AtLevel{Level: mustLevel(1)}), PlacementWire(BelowParent{Parent: anItem})},
 		"an item.create":    {payloadBytes(ItemCreate{Place: BelowParent{Parent: anItem}})},
-		"a field.set":       {payloadBytes(FieldSet{Field: MustName("title"), Value: Plain{Canonical: "x"}, Over: over})},
+		"a field.set":       {payloadBytes(FieldSet{Field: MustName("title"), Value: Plain{Canonical: "x"}, Replaces: replaces})},
 		"a member.add":      {payloadBytes(MemberAdd{Field: labels, Member: MustName("a")})},
-		"a member.rm":       {payloadBytes(MemberRm{Field: labels, Member: MustName("a"), Observed: over})},
-		"a transition":      {payloadBytes(Transition{From: MustName("plan"), To: MustName("done"), Over: over, Fields: []TransitionField{value, {Field: MustName("why"), Value: Plain{Canonical: "y"}}}})},
+		"a member.rm":       {payloadBytes(MemberRm{Field: labels, Member: MustName("a"), Observed: replaces})},
+		"a transition":      {payloadBytes(Transition{From: MustName("plan"), To: MustName("done"), Replaces: replaces, Fields: []TransitionField{value, {Field: MustName("why"), Value: Plain{Canonical: "y"}}}})},
 		"a field":           {value.wire()},
 		"a comment.add":     {payloadBytes(CommentAdd{Body: text("c")})},
-		"a workspace.apply": {payloadBytes(NewWorkspaceApply(aVersion, git.SHA1, over))},
+		"a workspace.apply": {payloadBytes(NewWorkspaceApply(aVersion, git.SHA1, replaces))},
 		"a policy.enroll":   {enroll},
 		"a role":            {nested(t, enroll, 2)},
 		"a policy.propose":  {propose(Majority{})},
@@ -191,7 +191,7 @@ func newerForms(t *testing.T) map[string][]byte {
 // sum in more than one form; a control in none of its forms is refused as
 // no sum; and beside a field this binary does not know, it reads where a
 // writer writes a newer binary's form back, and is refused where none
-// does. The rows come from the declarations, so a sum added to one is held
+// does. The rows come from the declarations, so a sum added to one is stored
 // to its writers with no edit here, and a sum declared to admit what no
 // writer writes, or refuse what one does, fails a row.
 func TestEverySumHoldsOneFormOfIt(t *testing.T) {
@@ -210,7 +210,7 @@ func TestEverySumHoldsOneFormOfIt(t *testing.T) {
 			whole := true
 			for _, tag := range s.tags {
 				for _, c := range cs[d.name] {
-					if held(t, c, tag) > 0 && holding[tag] == nil {
+					if stored(t, c, tag) > 0 && holding[tag] == nil {
 						holding[tag] = c
 					}
 				}
@@ -256,8 +256,8 @@ func TestEverySumHoldsOneFormOfIt(t *testing.T) {
 // reads; a field its writers hold at most once is refused, given twice, as
 // that field given twice; a field its writers always write is refused,
 // left out, as that field missing; and the rows come from the declarations,
-// so a field added to one is held to both with no edit here. Where the
-// declaration says other than its writers do, a row fails: a field it calls
+// so a field added to one is stored to both with no edit here. Where the
+// declaration msg other than its writers do, a row fails: a field it calls
 // optional that every writer writes reads with the field left out, and a
 // list it calls singular refuses its own control.
 func TestEveryDecoderHoldsEachFieldToItsDeclaration(t *testing.T) {
@@ -287,7 +287,7 @@ func TestEveryDecoderHoldsEachFieldToItsDeclaration(t *testing.T) {
 			var holding []byte
 			always, list := true, false
 			for _, c := range ctl {
-				n := held(t, c, f.tag)
+				n := stored(t, c, f.tag)
 				if n > 0 && holding == nil {
 					holding = c
 				}
@@ -319,7 +319,7 @@ func TestEveryDecoderHoldsEachFieldToItsDeclaration(t *testing.T) {
 }
 
 // A list keyed by its elements, an enrollment's roles or a proposal's
-// members, refuses one key twice as its element given twice, and says
+// members, refuses one key twice as its element given twice, and msg
 // which; the list once is the control.
 func TestAListRefusesOneKeyTwice(t *testing.T) {
 	a := keyOf(1).Principal()
@@ -329,7 +329,7 @@ func TestAListRefusesOneKeyTwice(t *testing.T) {
 		read func(*wire.Reader) (Versioned, error)
 		b    []byte
 		want part
-		says string
+		msg  string
 	}{
 		{"an enrollment", ReadEnroll, payloadBytes(Enroll{Owner: owner, Roles: map[Name][]Capability{contributor: nil}}), partRole, "contributor"},
 		{"a proposal", ReadPropose, payloadBytes(Propose{Base: Digest{3}, Members: map[PrincipalID]Name{a: owner}, Threshold: Majority{}}), partMember, a.String()},
@@ -342,8 +342,8 @@ func TestAListRefusesOneKeyTwice(t *testing.T) {
 			t.Errorf("%s listing one key twice reads with %v; want its %s given twice", c.name, err, c.want)
 			continue
 		}
-		if !strings.Contains(err.Error(), c.says) {
-			t.Errorf("%s listing one key twice is refused as %q; want it to name %s", c.name, err, c.says)
+		if !strings.Contains(err.Error(), c.msg) {
+			t.Errorf("%s listing one key twice is refused as %q; want it to name %s", c.name, err, c.msg)
 		}
 	}
 }
@@ -407,7 +407,7 @@ func isIdent(e ast.Expr, name string) bool {
 
 // A body that does not read is refused by the body's own decoder, which
 // names why, and the record stands with its signed header, its body
-// uncommitted as a rewritten one is: the verdict does not carry the cause,
+// uncommitted as a rewritten one is: the result does not carry the cause,
 // and a torn write or damage costs the payload, never the event. The body
 // whole is the control, which reads.
 func TestABodyThatDoesNotReadIsUncommitted(t *testing.T) {

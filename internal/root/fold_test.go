@@ -15,9 +15,9 @@ import (
 	"github.com/promptctl/lit2/internal/store/storetest"
 )
 
-// three appends three item creates, drawn from seed, to the twin's store as
+// three appends three item creates, drawn from seed, to the h's store as
 // its own writer, at the frontier of what the store holds.
-func three(t *testing.T, twin Twin, seed byte) {
+func three(t *testing.T, h Harness, seed byte) {
 	t.Helper()
 	config, err := git.ParseObjectID(git.SHA1, "2e65efe2a145dda7ee51d1741299f848e5bf752e")
 	if err != nil {
@@ -28,21 +28,21 @@ func three(t *testing.T, twin Twin, seed byte) {
 		t.Fatal(err)
 	}
 	create := events.CreateItem{Payload: events.ItemCreate{Place: events.AtLevel{Level: level}}}
-	founding, err := pinned(twin.Process.Pin(git.Checkout{}))
+	founding, err := pinned(h.Process.Pin(git.Checkout{}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	held, err := replay(twin.Process.Fold, founding, twin.Store(), &command.StoreFacts{})
+	stored, err := replay(h.Process.Fold, founding, h.Store(), &command.StoreFacts{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := events.Mint(events.Context{Writer: twinID, Agent: events.Unlabeled{}, ConfigRef: config, Policy: held.State.Cites(),
-		Frontier: held.State.Frontier(), Known: held.State.Known(), Now: twin.Process.Clock.Now()},
-		events.NewDrafts(create, create, create), twinKey().Signer(), rand.NewChaCha8([32]byte{seed}))
+	m, err := events.Mint(events.Context{Writer: harnessID, Agent: events.Unlabeled{}, ConfigRef: config, Policy: stored.State.Cites(),
+		Frontier: stored.State.Frontier(), Known: stored.State.Known(), Now: h.Process.Clock.Now()},
+		events.NewDrafts(create, create, create), harnessKey().Signer(), rand.NewChaCha8([32]byte{seed}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	storetest.AppendAll(t, twin.Store(), m.Batch)
+	storetest.AppendAll(t, h.Store(), m.Batch)
 }
 
 // folded is the one fold e records.
@@ -57,20 +57,20 @@ func folded(t *testing.T, e command.Event) fold.FoldFacts {
 // TestEveryOpenFoldsEveryRecord: each open reads and checks every record,
 // the enrollment and version one's apply among them.
 func TestEveryOpenFoldsEveryRecord(t *testing.T) {
-	twin := NewTwin()
-	three(t, twin, 1)
-	_, first := run(t, twin, "get", "lit-abc/title")
+	h := NewHarness()
+	three(t, h, 1)
+	_, first := run(t, h, "get", "lit-abc/title")
 	if f := folded(t, first); f.Records != 5 || f.Checked != 5 || f.Counts.Items != 3 || f.Counts.Versions != 1 {
 		t.Errorf("the first open folds %+v; want the 5 records, each checked", f)
 	}
-	twin.Commands.Events = nil
-	_, second := run(t, twin, "get", "lit-abc/title")
+	h.Commands.Events = nil
+	_, second := run(t, h, "get", "lit-abc/title")
 	if g := folded(t, second); g.Records != 5 || g.Checked != 5 || g.Counts.Items != 3 {
 		t.Errorf("the second open folds %+v; want the same 5 records read and checked again", g)
 	}
-	three(t, twin, 2)
-	twin.Commands.Events = nil
-	_, third := run(t, twin, "get", "lit-abc/title")
+	three(t, h, 2)
+	h.Commands.Events = nil
+	_, third := run(t, h, "get", "lit-abc/title")
 	if g := folded(t, third); g.Records != 8 || g.Checked != 8 || g.Counts.Items != 6 {
 		t.Errorf("the open after a write folds %+v; want all 8 records", g)
 	}
@@ -78,16 +78,16 @@ func TestEveryOpenFoldsEveryRecord(t *testing.T) {
 
 func TestATornSpanIsSkippedAndCounted(t *testing.T) {
 	logs := filestest.Memory()
-	twin := freshTwinOver(logs)
-	if status := Run(twin.Process, []string{"admin", "init"}); status != 0 {
-		t.Fatalf("admin init exited %d: %s", status, twin.Err)
+	h := freshHarnessOver(logs)
+	if status := Run(h.Process, []string{"admin", "init"}); status != 0 {
+		t.Fatalf("admin init exited %d: %s", status, h.Err)
 	}
-	twin.Commands.Events = nil
-	three(t, twin, 1)
+	h.Commands.Events = nil
+	three(t, h, 1)
 	// a write that died part way, then one that finished after it
-	filestest.Append(t, logs, store.LogName(twinID), []byte("half a frame"))
-	three(t, twin, 2)
-	_, e := run(t, twin, "get", "lit-abc/title")
+	filestest.Append(t, logs, store.LogName(harnessID), []byte("half a frame"))
+	three(t, h, 2)
+	_, e := run(t, h, "get", "lit-abc/title")
 	if f := folded(t, e); f.Records != 8 || f.Torn != 1 || f.Counts.Items != 6 {
 		t.Errorf("an open over a torn span folds %+v; want the enrollment, version one, the 6 creates and one torn span", f)
 	}
@@ -102,16 +102,16 @@ func TestATornSpanIsSkippedAndCounted(t *testing.T) {
 // flight, in neither count.
 func TestTornBytesAtTheTailAreCountedAndAnAppendInFlightIsNot(t *testing.T) {
 	logs := filestest.Memory()
-	twin := freshTwinOver(logs)
-	if status := Run(twin.Process, []string{"admin", "init"}); status != 0 {
-		t.Fatalf("admin init exited %d: %s", status, twin.Err)
+	h := freshHarnessOver(logs)
+	if status := Run(h.Process, []string{"admin", "init"}); status != 0 {
+		t.Fatalf("admin init exited %d: %s", status, h.Err)
 	}
-	twin.Commands.Events = nil
-	three(t, twin, 1)
-	filestest.Append(t, logs, store.LogName(twinID), []byte("no frame here"))
+	h.Commands.Events = nil
+	three(t, h, 1)
+	filestest.Append(t, logs, store.LogName(harnessID), []byte("no frame here"))
 	landing := store.Encode(must(store.NewBatch(store.Record("landing"))))
-	filestest.Append(t, logs, store.LogName(twinID), landing[:6])
-	_, e := run(t, twin, "get", "lit-abc/title")
+	filestest.Append(t, logs, store.LogName(harnessID), landing[:6])
+	_, e := run(t, h, "get", "lit-abc/title")
 	torn, inFlight := 0, uint64(0)
 	for _, r := range e.Store.Reads {
 		torn += len(r.Scan.Torn)
@@ -123,18 +123,18 @@ func TestTornBytesAtTheTailAreCountedAndAnAppendInFlightIsNot(t *testing.T) {
 }
 
 func TestAVerbWithNoStoreFailsAsTheEnvironments(t *testing.T) {
-	_, e := run(t, outside(NewTwin()), "get", "lit-abc/title")
+	_, e := run(t, outside(NewHarness()), "get", "lit-abc/title")
 	failed, ok := e.Outcome().(cli.Failed)
 	if !ok || failed.Failure.Reason() != "store" || failed.Failure.Class() != reason.ClassEnvironment || len(e.Store.Folds) != 0 {
 		t.Errorf("a verb with no store ends %#v with folds %v; want it failed as the store's, no fold", e.Outcome(), e.Store.Folds)
 	}
 }
 
-// The twin's entropy is seeded, so a twin mints the same ids on every run
+// The h's entropy is seeded, so a h mints the same ids on every run
 // and a scenario that names an id it minted reads the same id each time
 // (D6). Nothing in the binary mints yet; this is the reader the minting
 // verbs will draw from.
-func TestEveryTwinMintsTheSameIDs(t *testing.T) {
+func TestDeterministicIDMintingAcrossHarnesses(t *testing.T) {
 	config, err := git.ParseObjectID(git.SHA1, "2e65efe2a145dda7ee51d1741299f848e5bf752e")
 	if err != nil {
 		t.Fatal(err)
@@ -145,9 +145,9 @@ func TestEveryTwinMintsTheSameIDs(t *testing.T) {
 	}
 	create := events.CreateItem{Payload: events.ItemCreate{Place: events.AtLevel{Level: level}}}
 	minted := func() []events.ItemID {
-		twin := NewTwin()
-		m, err := events.Mint(events.Context{Writer: twinID, Agent: events.Unlabeled{}, ConfigRef: config, Policy: 1, Now: twin.Process.Clock.Now()},
-			events.NewDrafts(create, create), twinKey().Signer(), twin.Process.Entropy)
+		h := NewHarness()
+		m, err := events.Mint(events.Context{Writer: harnessID, Agent: events.Unlabeled{}, ConfigRef: config, Policy: 1, Now: h.Process.Clock.Now()},
+			events.NewDrafts(create, create), harnessKey().Signer(), h.Process.Entropy)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -159,6 +159,6 @@ func TestEveryTwinMintsTheSameIDs(t *testing.T) {
 	}
 	first, again := minted(), minted()
 	if first[0] != again[0] || first[1] != again[1] || first[0] == first[1] {
-		t.Errorf("two twins minted %v and %v; want the same two distinct ids", first, again)
+		t.Errorf("two harnesses minted %v and %v; want the same two distinct ids", first, again)
 	}
 }

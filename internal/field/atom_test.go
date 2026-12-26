@@ -15,7 +15,7 @@ func TestParseAtomForms(t *testing.T) {
 	}{
 		{"description", "description", "present"},
 		{"!blockers", "blockers", "absent"},
-		{"pr/verdict=pass", "pr/verdict", "equals"},
+		{"status/reason=done", "status/reason", "equals"},
 		{"labels!=external", "labels", "not-equals"},
 		{"title~^T-[0-9]+$", "title", "matches"},
 	}
@@ -79,7 +79,7 @@ func TestAtomValues(t *testing.T) {
 		{`status!=backlog,impl`, Found{"backlog"}, false},
 		{`reason="a,b"`, Found{"a,b"}, true},
 		{`reason="a,b"`, Found{"a"}, false},
-		{`reason="say ""hi"""`, Found{`say "hi"`}, true},
+		{`reason="rendered ""hi"""`, Found{`rendered "hi"`}, true},
 		{`path="C:\dir\file"`, Found{`C:\dir\file`}, true},
 		{`reason="a b",c`, Found{"c"}, true},
 		{`title~"^\d+$"`, Found{"42"}, true},

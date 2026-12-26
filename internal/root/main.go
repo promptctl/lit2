@@ -30,15 +30,15 @@ import (
 // as usual. Nothing reads the channel: delivery to a full one is dropped.
 func Main(args []string) int {
 	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
-	// [LAW:no-silent-failure] a build with no version cannot say which
+	// [LAW:no-silent-failure] a build with no version cannot report which
 	// workspace versions it reads, so it does not run. Nothing is recorded,
 	// since an invocation records the version it ran as, so it exits with
 	// the unrecorded status.
 	reader, err := config.ReadReaderVersion(buildStamp())
 	if err != nil {
-		// [LAW:no-silent-failure] exception: the status says the run unrecorded
+		// [LAW:no-silent-failure] exception: the status reports the run unrecorded
 		// whatever stderr takes.
-		_ = told(os.Stderr, "lit2: "+err.Error()+"\n")
+		_ = writeStderr(os.Stderr, "lit2: "+err.Error()+"\n")
 		return cli.Unrecorded
 	}
 	g := git.Find(os.Environ())

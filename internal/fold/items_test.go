@@ -9,17 +9,17 @@ import (
 	"github.com/promptctl/lit2/internal/fold"
 )
 
-func TestAParentlessLeafIsInTheHomeOfLevelOne(t *testing.T) {
+func TestParentlessLeafIsPlacedInLevelOneDefaultParent(t *testing.T) {
 	w := newWorld(t)
 	leaf := idOf(w.mint(a, w.base, create(events.AtLevel{Level: level(1)}))[0])
 	s := w.state()
 	it := found(t, s, leaf)
 	created, ok := it.Origin.(fold.Created)
-	if !ok || created.In != (fold.Home{Holds: level(1)}) || it.Level != (fold.Leveled{Level: level(1)}) {
-		t.Errorf("a parentless leaf is %#v; want created in Home{1}, Leveled{1}, live", it)
+	if !ok || created.In != (fold.DefaultParent{Holds: level(1)}) || it.Level != (fold.Leveled{Level: level(1)}) {
+		t.Errorf("a parentless leaf is %#v; want created in DefaultParent{1}, Leveled{1}, live", it)
 	}
-	if kids := s.Children(fold.Home{Holds: level(1)}); len(kids) != 1 || kids[0] != leaf {
-		t.Errorf("Home{1} holds %v; want the leaf", kids)
+	if kids := s.Children(fold.DefaultParent{Holds: level(1)}); len(kids) != 1 || kids[0] != leaf {
+		t.Errorf("DefaultParent{1} holds %v; want the leaf", kids)
 	}
 	if len(s.Items()) != 1 || len(s.Advisories()) != 0 {
 		t.Errorf("one leaf folds to %d items and advisories %v", len(s.Items()), s.Advisories())
@@ -124,7 +124,7 @@ func TestACreateReplayedIntoAnotherLogKeepsItsIDAndSegment(t *testing.T) {
 		t.Fatal("the replay is the original event; the test replays nothing")
 	}
 	created, ok := found(t, dst.state(), made.ID).Origin.(fold.Created)
-	if !ok || created.Segment != made.Segment() || created.In != (fold.Home{Holds: level(2)}) {
+	if !ok || created.Segment != made.Segment() || created.In != (fold.DefaultParent{Holds: level(2)}) {
 		t.Errorf("the replayed create folds to %#v; want id %s, segment %s, at level 2", created, made.ID, made.Segment())
 	}
 }
@@ -204,15 +204,15 @@ func TestTwoCreatesOfOneIDCollideAndTheFirstPlacesIt(t *testing.T) {
 	if !ok || c.First.Stamp.Event != firstInOrder.ID() || !stamped(c.Others, other) {
 		t.Fatalf("two creates of %s are %#v; want Collided, the first in total order its creator", id, it.Origin)
 	}
-	want := fold.Home{Holds: level(2)}
+	want := fold.DefaultParent{Holds: level(2)}
 	if firstInOrder.ID() == again.ID() {
-		want = fold.Home{Holds: level(1)}
+		want = fold.DefaultParent{Holds: level(1)}
 	}
 	if c.First.In != want || it.Level != (fold.Leveled{Level: want.Holds}) {
 		t.Errorf("the collided item is in %#v at %#v; want the first create's %#v", c.First.In, it.Level, want)
 	}
 	if !advised(s, fold.OnItem{ID: id}, c) || s.Children(want)[0] != id {
-		t.Errorf("the collision is not on /integrity or the item is not in its home: %v", s.Advisories())
+		t.Errorf("the collision is not on /integrity or the item is not in its default_parent: %v", s.Advisories())
 	}
 }
 
@@ -239,7 +239,7 @@ func TestOnlyATransitionWritesStatus(t *testing.T) {
 
 // Live lists every live write, two of one value included, which the
 // settled value shows as one: a write over Live retires both.
-func TestLiveHoldsEveryLiveWriteAndAWriteOverItRetiresThem(t *testing.T) {
+func TestLiveTracksActiveWritesUntilReplaced(t *testing.T) {
 	w := newWorld(t)
 	id := idOf(w.mint(a, w.base, create(events.AtLevel{Level: level(1)}))[0])
 	seen := w.state()
@@ -249,8 +249,8 @@ func TestLiveHoldsEveryLiveWriteAndAWriteOverItRetiresThem(t *testing.T) {
 	if len(live) != 2 {
 		t.Fatalf("two offline writes of one value leave %d live; want 2", len(live))
 	}
-	over := w.mint(a, w.state(), events.Act{About: events.Item{ID: id}, Payload: events.FieldSet{Field: priority, Value: plain("low"), Over: live}})[0]
-	if got := found(t, w.state(), id).Facts.Live(priority); len(got) != 1 || got[0] != over.ID() {
+	resolving := w.mint(a, w.state(), events.Act{About: events.Item{ID: id}, Payload: events.FieldSet{Field: priority, Value: plain("low"), Replaces: live}})[0]
+	if got := found(t, w.state(), id).Facts.Live(priority); len(got) != 1 || got[0] != resolving.ID() {
 		t.Errorf("after a write over both, live is %v; want that write alone", got)
 	}
 }

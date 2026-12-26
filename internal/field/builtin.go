@@ -8,7 +8,7 @@ import (
 )
 
 // Path names a field of an item by its slash path: `description`,
-// `plan/verdict`. It is the name a test's atom reads and a template's key
+// `status/reason`. It is the name a test's atom reads and a template's key
 // names.
 type Path string
 
@@ -30,7 +30,7 @@ const (
 // independent of Origin: a built-in field can be settable, and a declared
 // one derived `[LAW:types-are-the-program]`. A governed field is written
 // through the policy, as a proposal of its next version, and is never a
-// fact of a node. A transition field, under status, is what a move says
+// fact of a node. A transition field, under status, is what a move reports
 // about its arrival, such as why a ticket closed: it is written only as
 // part of the status's value, so it is the move's, and whoever may move
 // the item may give it.
@@ -85,7 +85,7 @@ type FieldDecl struct {
 }
 
 // Place is where a node sits, which decides the fields it has: the root,
-// a level's home, a leaf item, an item above the leaf, or a comment. An
+// a level's default_parent container, a leaf item, an item above the leaf, or a comment. An
 // address derives it once from the node it names.
 //
 //sumtype:decl
@@ -94,8 +94,8 @@ type Place interface{ place() }
 // Root is the workspace root, /.
 type Root struct{}
 
-// Home is the home a level declares, which holds that level's items.
-type Home struct{ Level events.Level }
+// DefaultParent is the default_parent container a level declares, which holds that level's items.
+type DefaultParent struct{ Level events.Level }
 
 // Leaf is an item at level 1.
 type Leaf struct{}
@@ -111,12 +111,12 @@ type Comment struct{}
 // own, whose role is its field.
 type MemberEntry struct{}
 
-func (Root) place()        {}
-func (Home) place()        {}
-func (Leaf) place()        {}
-func (Node) place()        {}
-func (Comment) place()     {}
-func (MemberEntry) place() {}
+func (Root) place()          {}
+func (DefaultParent) place() {}
+func (Leaf) place()          {}
+func (Node) place()          {}
+func (Comment) place()       {}
+func (MemberEntry) place()   {}
 
 // ItemPlace is the place of an item at level l: a leaf at level 1, a node
 // above it. It is the one reading of a level as a place
@@ -149,7 +149,7 @@ type Places interface {
 }
 
 // PlaceSet is a built-in field's places: every place of each kind it names.
-type PlaceSet struct{ Root, Home, Leaf, Node, Comment, MemberEntry bool }
+type PlaceSet struct{ Root, DefaultParent, Leaf, Node, Comment, MemberEntry bool }
 
 // OnLevel is a declared field's place: the items of the level that declares
 // it.
@@ -163,8 +163,8 @@ func (s PlaceSet) Holds(p Place) bool {
 	switch p.(type) {
 	case Root:
 		return s.Root
-	case Home:
-		return s.Home
+	case DefaultParent:
+		return s.DefaultParent
 	case Leaf:
 		return s.Leaf
 	case Node:
@@ -191,14 +191,14 @@ func (o OnLevel) Holds(p Place) bool {
 		return !below
 	case Node:
 		return p.Level == o.Level
-	case Root, Home, Comment, MemberEntry:
+	case Root, DefaultParent, Comment, MemberEntry:
 		return false
 	}
 	panic(fmt.Sprintf("field: %T is not a Place", p))
 }
 
 // Unwritable is why no write of a field's own may name it: the reason a
-// refusal records and help prints, and the line that says how it is
+// refusal records and help prints, and the line that reports how it is
 // written instead.
 type Unwritable interface {
 	error
@@ -229,8 +229,8 @@ func (n NotKeyable) Error() string {
 }
 
 // Writable is whether a person may write d: the one rule a write, a
-// template default and help all ask `[LAW:single-enforcer]`. Where d
-// exists is the table's to say.
+// template default and help all query `[LAW:single-enforcer]`. Where d
+// exists is the table's to report.
 func Writable(d FieldDecl) Unwritable {
 	switch d.Writability {
 	case Derived:
@@ -258,7 +258,7 @@ var (
 	leaves     = PlaceSet{Leaf: true}
 	nodes      = PlaceSet{Node: true}
 	root       = PlaceSet{Root: true}
-	containers = PlaceSet{Root: true, Home: true, Node: true}
+	containers = PlaceSet{Root: true, DefaultParent: true, Node: true}
 	comments   = PlaceSet{Comment: true}
 	removable  = PlaceSet{Leaf: true, Node: true, Comment: true}
 	members    = PlaceSet{MemberEntry: true}
@@ -282,7 +282,6 @@ const MoveColumn = "column"
 // declared labels as an enum, so `labels` reads the declared value set and
 // nothing else. A zero Enum is no labels declared.
 func Builtins(labels Enum) map[Path]FieldDecl {
-	verdict, _ := NewEnum([]string{"pass", "fail"})
 	deleted, _ := NewEnum([]string{"true", "false"})
 	stage, _ := NewEnum([]string{"initial", "active", "terminal"})
 	stored := func(k Kind, m Multiplicity, at Places) FieldDecl {
@@ -326,7 +325,5 @@ func Builtins(labels Enum) map[Path]FieldDecl {
 		"policy/threshold": governed(Threshold{}, One, root),
 		"policy/proposals": derived(Text{}, One, root),
 		"policy/approvals": governed(Digest{}, Set, root),
-		"pr/verdict":       derived(verdict, One, items),
-		"plan/verdict":     derived(verdict, One, items),
 	}
 }

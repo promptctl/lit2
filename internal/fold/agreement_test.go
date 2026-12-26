@@ -59,9 +59,9 @@ func (h *history) op(wr writer) {
 	case 1:
 		h.w.mint(wr, seen, createUnder(it.ID))
 	case 2:
-		h.w.mint(wr, seen, events.Act{About: events.Item{ID: it.ID}, Payload: events.FieldSet{Field: title, Value: prose(h.pick("one", "two")), Over: h.over(textStamps(it.Facts.Text(title)))}})
+		h.w.mint(wr, seen, events.Act{About: events.Item{ID: it.ID}, Payload: events.FieldSet{Field: title, Value: prose(h.pick("one", "two")), Replaces: h.replaces(textStamps(it.Facts.Text(title)))}})
 	case 3:
-		h.w.mint(wr, seen, events.Act{About: events.Item{ID: it.ID}, Payload: events.FieldSet{Field: priority, Value: plain(h.pick("high", "low", "medium")), Over: h.over(plainStamps(it.Facts.Plain(priority)))}})
+		h.w.mint(wr, seen, events.Act{About: events.Item{ID: it.ID}, Payload: events.FieldSet{Field: priority, Value: plain(h.pick("high", "low", "medium")), Replaces: h.replaces(plainStamps(it.Facts.Plain(priority)))}})
 	case 4:
 		h.w.mint(wr, seen, addLabel(it.ID, name(h.pick("red", "blue"))))
 	case 5:
@@ -76,7 +76,7 @@ func (h *history) op(wr writer) {
 	case 6:
 		h.w.mint(wr, seen, comment(it.ID, h.pick("yes", "no")))
 	case 7:
-		h.w.mint(wr, seen, events.Act{About: events.Item{ID: it.ID}, Payload: events.Transition{From: name("backlog"), To: name(h.pick("plan", "done")), Over: it.Facts.Live(fold.Status)}})
+		h.w.mint(wr, seen, events.Act{About: events.Item{ID: it.ID}, Payload: events.Transition{From: name("backlog"), To: name(h.pick("plan", "done")), Replaces: it.Facts.Live(fold.Status)}})
 	case 8:
 		h.w.mint(writer{checkout: wr.checkout, signer: forger{wr.signer}}, seen, set(it.ID, title, prose("forged")))
 	case 9:
@@ -95,14 +95,14 @@ func (h *history) op(wr writer) {
 		if in, ok := seen.Workspace().(fold.InForce); ok {
 			live = in.Live
 		}
-		h.w.mint(wr, seen, apply(h.pick("prefix = \"one\"", "prefix = \"two\""), h.over(live)...))
+		h.w.mint(wr, seen, apply(h.pick("prefix = \"one\"", "prefix = \"two\""), h.replaces(live)...))
 	}
 }
 
 func (h *history) pick(ss ...string) string { return ss[h.r.IntN(len(ss))] }
 
-// over is every candidate wr saw, half the time, and none otherwise.
-func (h *history) over(ids []events.EventID) []events.EventID {
+// replaces returns every candidate wr saw, half the time, and none otherwise.
+func (h *history) replaces(ids []events.EventID) []events.EventID {
 	if h.r.IntN(2) == 0 {
 		return nil
 	}
@@ -148,13 +148,13 @@ func stampIDs(ss []fold.Stamp) []events.EventID {
 func TestEveryFoldOfOneHistoryAgrees(t *testing.T) {
 	// reached counts the cases the histories reach, so the property cannot
 	// pass by generating only easy ones
-	var reached struct{ duplicates, carried, unapplied, conflicts, overruled, mixed int }
+	var reached struct{ duplicates, rejected, unapplied, conflicts, overruled, mixed int }
 	for seed := range uint64(40) {
 		t.Run(fmt.Sprint(seed), func(t *testing.T) {
 			w := generate(t, seed, 30)
 			want := w.replay()
 			reached.duplicates += want.Facts.Duplicates
-			reached.carried += len(want.State.Integrity().Carried)
+			reached.rejected += len(want.State.Integrity().Rejected)
 			reached.unapplied += len(want.State.Integrity().Unapplied)
 			reached.conflicts += want.Facts.Counts.ProseConflicts
 			reached.overruled += want.Facts.Counts.Overruled
@@ -175,7 +175,7 @@ func TestEveryFoldOfOneHistoryAgrees(t *testing.T) {
 			}
 		})
 	}
-	if reached.duplicates == 0 || reached.carried == 0 || reached.unapplied == 0 || reached.conflicts == 0 || reached.overruled == 0 || reached.mixed == 0 {
+	if reached.duplicates == 0 || reached.rejected == 0 || reached.unapplied == 0 || reached.conflicts == 0 || reached.overruled == 0 || reached.mixed == 0 {
 		t.Errorf("the histories reached %+v; every case should occur", reached)
 	}
 }

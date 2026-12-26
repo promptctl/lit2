@@ -24,7 +24,7 @@ type Sink interface{ Write(Event) Written }
 type Written interface{ written() }
 
 // Kept is an event in the log, and Left, what pruning left beside it,
-// none or some, each said on its own `[LAW:nothing-unseen]`.
+// none or some, each recorded on its own `[LAW:nothing-unseen]`.
 type Kept struct{ Left []Unpruned }
 
 // Lost is an event that is not in the log, and why.
@@ -36,7 +36,7 @@ func (Lost) written() {}
 // Unpruned is something pruning left: a listing of the log's directory
 // that failed, so nothing old was found; an old day file whose removal
 // failed, so the log keeps more than its retention; an entry that is not
-// a day file, which pruning never removes. String says it.
+// a day file, which pruning never removes. String reports it.
 //
 //sumtype:decl
 type Unpruned interface {
@@ -80,8 +80,8 @@ const retention = 30 * 24 * time.Hour
 // none: one file per UTC day, <date>.jsonl, one line per event (D12). The
 // XDG spec makes a relative value invalid, to be ignored, so an empty or a
 // relative value is ignored as an unset one is, and each line the log
-// writes says which it was. A home that does not read is a log every write
-// loses, saying why.
+// writes reports which it was. A home that does not read is a log every write
+// loses, reporting why.
 func NewLog(stateHome Variable, home func() (string, error)) Sink {
 	chose := stateHomeOf(stateHome)
 	state, err := stateDir(chose, home)
@@ -138,7 +138,7 @@ func stateDir(s stateHome, home func() (string, error)) (string, error) {
 }
 
 // stateHomeLine is how the log's directory was chosen, as each line it
-// writes says it, a relative value ignored said with it.
+// writes reports it, a relative value ignored recorded alongside it.
 type stateHomeLine struct {
 	XDGStateHome string `json:"xdg_state_home"`
 	Ignored      string `json:"ignored,omitempty"`
@@ -182,7 +182,7 @@ func (l commandLog) Write(e Event) Written {
 	return Kept{Left: l.prune(day.Add(-retention))}
 }
 
-// append is e's line, which says how the log was chosen, appended to the
+// append is e's line, which reports how the log was chosen, appended to the
 // file of its day.
 func (l commandLog) append(e Event, day time.Time) error {
 	line, err := encode(e, l.chose)
@@ -237,7 +237,7 @@ func (m *Memory) Write(e Event) Written {
 }
 
 // Unwritable is the sink of a command log whose directory cannot be
-// resolved: every write is Lost for Err, so the loss is said on every
+// resolved: every write is Lost for Err, so the loss is reported on every
 // invocation rather than once.
 type Unwritable struct{ Err error }
 
@@ -313,7 +313,7 @@ type counts struct {
 }
 
 // configLine is the config block: the version in force a run read and what
-// it held. Every count is written, zeros included, so an absent block and an
+// it stored. Every count is written, zeros included, so an absent block and an
 // empty version are different facts.
 type configLine struct {
 	Ref    string       `json:"ref"`
@@ -417,7 +417,7 @@ func checkoutLineOf(c git.Checkout, identity any) checkoutLine {
 func openingOf(w Where) Opening {
 	switch w := w.(type) {
 	case PlaceUnread:
-		return NoStore{Why: errors.New("the run ended before git said where it is")}
+		return NoStore{Why: errors.New("the run ended before git located the checkout")}
 	case AtCheckout:
 		return NoStore{Why: errors.New("the run ended before its checkout's identity was read")}
 	case InCheckout:
@@ -493,16 +493,16 @@ type (
 )
 
 // delivery is what became of a failure's error line, as the line spells
-// it: delivered; refused, and why; or a say that panicked, with the panic
+// it: delivered; refused, and why; or a report that panicked, with the panic
 // and its stack.
-func delivery(d Delivery) (said, why, stack string) {
+func delivery(d Delivery) (status, why, stack string) {
 	switch d := d.(type) {
 	case Delivered:
 		return "delivered", "", ""
 	case Refused:
 		return "refused", d.Why.Error(), ""
-	case SayPanicked:
-		return "say_panicked", d.Broke.Error(), string(d.Broke.Stack())
+	case ErrorWritePanicked:
+		return "error_write_panicked", d.Broke.Error(), string(d.Broke.Stack())
 	}
 	panic(fmt.Sprintf("command: %T is not a Delivery", d))
 }

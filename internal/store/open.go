@@ -12,7 +12,7 @@ import (
 )
 
 // Ports is everything the store touches: its logs' files, lit's
-// repository, and entropy for a new log's id. The disk and the twins are
+// repository, and entropy for a new log's id. The disk and the in-memory fakes are
 // two sets of the same ports, and the Store over them is one type. No
 // field can be set or read from outside the store, so a store's files
 // handle comes from DiskPorts or RepositoryInMemory and is never handed out
@@ -35,7 +35,7 @@ func DiskPorts(g *git.Git, at git.Checkout, entropy io.Reader, u *files.Durabili
 	return Ports{files: files.At(l.logs, u), objects: repo, refs: repo, entropy: entropy}
 }
 
-// RepositoryInMemory is a store whose lit's repository is a fresh twin in
+// RepositoryInMemory is a store whose lit's repository is a fresh in-memory fake in
 // process, its logs in logs, which whoever builds the store keeps.
 func RepositoryInMemory(logs files.Files, entropy io.Reader) Ports {
 	repo := git.NewMemory()
@@ -67,7 +67,7 @@ func Open(me CheckoutID, p Ports, bound SegmentBound) *Store {
 
 // Appending is what an append did: wrote no frame, or landed its frame,
 // durable or not. A frame that landed is there to the next Heads, so it is
-// never said as one that was not written, which a caller would write
+// never reported as one that was not written, which a caller would write
 // again `[LAW:no-silent-failure]` `[LAW:types-are-the-program]`.
 //
 //sumtype:decl
@@ -306,8 +306,8 @@ func (p Ports) Logs() files.Dir { return p.files.Dir() }
 
 // Temps is the temporary files of log creates in the clone's logs'
 // directory, listed now: a create's that never ran again, or one in
-// flight, for the command to say once its work is done, so a temp its own
-// create reaped is not said as left `[LAW:no-silent-failure]`. The logs
+// flight, for the command to report once its work is done, so a temp its own
+// create reaped is not reported as left `[LAW:no-silent-failure]`. The logs
 // are every writer's, so no writer is needed to list them.
 func (p Ports) Temps() ([]string, error) {
 	logs, err := p.files.List()
@@ -335,7 +335,7 @@ func (s *Store) Heads() (Heads, error) {
 	h := Heads{Streams: []Stream{}, Unreadable: []Unreadable{}, RefsRead: len(refs.Heads) + len(refs.Broken), LogsRead: len(logs.Names) + len(logs.Refused)}
 	unreadable := func(name string, why error) { h.Unreadable = append(h.Unreadable, Unreadable{Name: name, Why: why}) }
 	// an entry of the logs' directory that is no file is a log that will
-	// not read, said as one whose header will not
+	// not read, reported as one whose header will not
 	for _, r := range logs.Refused {
 		unreadable(r.Name, r)
 	}
@@ -363,7 +363,7 @@ func (s *Store) Heads() (Heads, error) {
 		}
 		// a read writes nothing, so any failure to read one stream, a
 		// publication lit did not write or an object that will not read, is
-		// that stream's, said, and stops no other
+		// that stream's, reported, and stops no other
 		pub, log, err := s.publication(r.Target)
 		if err != nil {
 			unreadable(string(r.Name), err)
@@ -526,7 +526,7 @@ func (s *Store) bytes(src source, want Span) ([]byte, error) {
 				return nil, err
 			}
 			if uint64(len(blob)) != sp.Len() {
-				return nil, fmt.Errorf("segment at %d is %d bytes; its header said %d", sp.From, len(blob), sp.Len())
+				return nil, fmt.Errorf("segment at %d is %d bytes; its header reported %d", sp.From, len(blob), sp.Len())
 			}
 			b = append(b, blob[max(want.From, sp.From)-sp.From:min(want.To, sp.To)-sp.From]...)
 		}
@@ -735,8 +735,8 @@ func (s *Store) Publish(p Publication) (Published, error) {
 	// a ref already naming the commit is what this publish wanted, whoever
 	// moved it there, so racing publishes of one log converge; one naming
 	// anything else is a ref no longer what the seal read, Moved, and this
-	// publish is stale. An idle publish reads its ref and says Moved
-	// itself; a replace's refusal is returned as the backend said it
+	// publish is stale. An idle publish reads its ref and msg Moved
+	// itself; a replace's refusal is returned as the backend reported it
 	if _, idle := out.Move.(RefUnchanged); idle {
 		now, err := s.head(p.ref)
 		if err != nil {

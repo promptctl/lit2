@@ -22,13 +22,13 @@ func Git(t testing.TB, dir string, args ...string) string {
 	return oracle(t, dir, args...)
 }
 
-// Ask runs the git binary in dir and is its output, or its refusal with
-// what it said, for a test whose answer may be that git refuses. It fails
+// RunGit runs the git binary in dir and is its output, or its refusal with
+// its output, for a test whose answer may be that git refuses. It fails
 // t only when git is missing. Its environment is fixed, not inherited, so
 // no config, hook or GIT_DIR of the caller's reaches what it reports.
-func Ask(t testing.TB, dir string, args ...string) (string, error) {
+func RunGit(t testing.TB, dir string, args ...string) (string, error) {
 	t.Helper()
-	return ask(t, dir, "", args...)
+	return runGit(t, dir, "", args...)
 }
 
 // Exit is the status git exits with running args in dir: 0 when it
@@ -37,7 +37,7 @@ func Ask(t testing.TB, dir string, args ...string) (string, error) {
 // never started.
 func Exit(t testing.TB, dir string, args ...string) int {
 	t.Helper()
-	_, err := Ask(t, dir, args...)
+	_, err := RunGit(t, dir, args...)
 	var exit *exec.ExitError
 	switch {
 	case err == nil:
@@ -51,19 +51,19 @@ func Exit(t testing.TB, dir string, args ...string) int {
 
 // Config is the value git config reads with args, or false when the key
 // is unset. git config exits 1 both for an unset key and for one its
-// grammar refuses, so an exit 1 is asked again with --default, which
+// grammar refuses, so an exit 1 is queried again with --default, which
 // answers an unset key and still refuses a malformed one; any other
 // refusal fails t, so a config git cannot read is never taken as a key
 // with no value.
 func Config(t testing.TB, dir string, args ...string) (string, bool) {
 	t.Helper()
-	out, err := Ask(t, dir, append([]string{"config"}, args...)...)
+	out, err := RunGit(t, dir, append([]string{"config"}, args...)...)
 	var exit *exec.ExitError
 	switch {
 	case err == nil:
 		return out, true
 	case errors.As(err, &exit) && exit.ExitCode() == 1:
-		if _, err := Ask(t, dir, append([]string{"config", "--default="}, args...)...); err != nil {
+		if _, err := RunGit(t, dir, append([]string{"config", "--default="}, args...)...); err != nil {
 			t.Fatalf("git config %q is no key git reads: %v", args, err)
 		}
 		return "", false
@@ -175,8 +175,8 @@ func LooseRef(gitDir string, name git.RefName) string {
 // anything git keeps changed.
 func Stored(t testing.TB, gitDir string) string {
 	t.Helper()
-	held := append(Entries(t, filepath.Join(gitDir, looseObjects)), Entries(t, filepath.Join(gitDir, looseRefs))...)
-	return Git(t, gitDir, "for-each-ref") + "\n" + strings.Join(held, "\n")
+	entries := append(Entries(t, filepath.Join(gitDir, looseObjects)), Entries(t, filepath.Join(gitDir, looseRefs))...)
+	return Git(t, gitDir, "for-each-ref") + "\n" + strings.Join(entries, "\n")
 }
 
 // Entries is every entry under dir, dir itself among them, with its mode,
@@ -184,7 +184,7 @@ func Stored(t testing.TB, gitDir string) string {
 // made, removed, written or had its permissions changed.
 func Entries(t testing.TB, dir string) []string {
 	t.Helper()
-	var held []string
+	var entries []string
 	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -193,11 +193,11 @@ func Entries(t testing.TB, dir string) []string {
 		if err != nil {
 			return err
 		}
-		held = append(held, fmt.Sprintf("%s %v %d %v", p, info.Mode(), info.Size(), info.ModTime()))
+		entries = append(entries, fmt.Sprintf("%s %v %d %v", p, info.Mode(), info.Size(), info.ModTime()))
 		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return held
+	return entries
 }

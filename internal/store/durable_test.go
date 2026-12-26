@@ -12,7 +12,7 @@ import (
 	"github.com/promptctl/lit2/internal/store/storetest"
 )
 
-// The rows of what an append says when a sync on its way fails: the frame
+// The rows of what an append msg when a sync on its way fails: the frame
 // landed, so it is never NotAppended, and never Appended either.
 
 var (
@@ -20,8 +20,8 @@ var (
 	errAppend, errCreate = errors.New("the append's fsync failed"), errors.New("the create's fsync failed")
 )
 
-// over is a store of me whose logs are a twin answering faults.
-func over(faults filestest.Faults) *store.Store {
+// storeWithFaults opens a store for me backed by an in-memory fake injecting faults.
+func storeWithFaults(faults filestest.Faults) *store.Store {
 	return openOver(filestest.NotDurable(filestest.Memory(), faults))
 }
 
@@ -68,16 +68,16 @@ func unsynced(t *testing.T, log store.LogAttempt, want error) store.LogPlaced {
 func TestAFrameThatLandedIsNeverNotAppended(t *testing.T) {
 	bt := must[store.Batch](t)(store.NewBatch(store.Record("landed")))
 	t.Run("a failed append's sync is AppendedNotDurable, and the frame reads back once", func(t *testing.T) {
-		s := over(filestest.Faults{Append: errAppend})
+		s := storeWithFaults(filestest.Faults{Append: errAppend})
 		got := notDurable(t, s.Append(bt), errAppend, errCreate)
 		created(t, got.Log)
 		scan := storetest.Whole(t, s, store.WriterRef{Checkout: me})
 		if !slices.Equal(storetest.Read(scan), []string{"landed"}) || scan.End != got.Until.At {
-			t.Errorf("the log reads %v, ending at %d; want the one frame, ending where the append said, %d", storetest.Read(scan), scan.End, got.Until.At)
+			t.Errorf("the log reads %v, ending at %d; want the one frame, ending where the append reported, %d", storetest.Read(scan), scan.End, got.Until.At)
 		}
 	})
 	t.Run("a failed sync of the log's create is the frame's, which still lands", func(t *testing.T) {
-		s := over(filestest.Faults{CreateOnce: errCreate})
+		s := storeWithFaults(filestest.Faults{CreateOnce: errCreate})
 		created(t, unsynced(t, notDurable(t, s.Append(bt), errCreate, errAppend).Log, errCreate))
 		if got := storetest.Read(storetest.Whole(t, s, store.WriterRef{Checkout: me})); !slices.Equal(got, []string{"landed"}) {
 			t.Errorf("the log reads %v; want the one frame", got)
@@ -85,7 +85,7 @@ func TestAFrameThatLandedIsNeverNotAppended(t *testing.T) {
 	})
 	t.Run("a log looked up is synced again, and a failed sync is the frame's", func(t *testing.T) {
 		errName := errors.New("the log's directory's fsync failed")
-		s := over(filestest.Faults{Sync: errName})
+		s := storeWithFaults(filestest.Faults{Sync: errName})
 		first, ok := s.Append(bt).(store.Appended)
 		if !ok {
 			t.Fatalf("the first append = %#v; want Appended, its create's sync its own", first)

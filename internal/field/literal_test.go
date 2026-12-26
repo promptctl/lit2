@@ -8,13 +8,13 @@ import (
 	"github.com/promptctl/lit2/internal/events"
 )
 
-func TestALiteralReadsAsTheGrammarSays(t *testing.T) {
+func TestParseLiteralAcceptsValidSyntax(t *testing.T) {
 	s := func(t string) Literal { return Scalar{Text: t} }
 	for text, want := range map[string]Literal{
 		"done":                         s("done"),
 		"a note with spaces":           s("a note with spaces"),
 		"":                             s(""),
-		`"say ""hi"""`:                 s(`say "hi"`),
+		`"text ""hi"""`:                s(`text "hi"`),
 		`[a, b]`:                       List{Items: []Literal{s("a"), s("b")}},
 		`[a b]`:                        List{Items: []Literal{s("a"), s("b")}},
 		`[a, b,]`:                      List{Items: []Literal{s("a"), s("b")}},
@@ -38,7 +38,7 @@ func TestALiteralReadsAsTheGrammarSays(t *testing.T) {
 	}
 }
 
-func TestALiteralTheGrammarDoesNotSayIsRefused(t *testing.T) {
+func TestParseLiteralRejectsInvalidSyntax(t *testing.T) {
 	for _, c := range []struct {
 		text, control string
 		want          error
@@ -92,7 +92,7 @@ func TestTheEngineKindsReadTheirOwnValues(t *testing.T) {
 	}
 }
 
-func TestAFieldExistsWhereItsPlacesSay(t *testing.T) {
+func TestFieldPlaceMembership(t *testing.T) {
 	level := func(n int) events.Level {
 		t.Helper()
 		l, err := events.ParseLevel(n)
@@ -108,9 +108,9 @@ func TestAFieldExistsWhereItsPlacesSay(t *testing.T) {
 		at   Place
 		want bool
 	}{
-		{"title", Leaf{}, true}, {"title", Node{Level: two}, true}, {"title", Home{Level: two}, false}, {"title", Root{}, false},
+		{"title", Leaf{}, true}, {"title", Node{Level: two}, true}, {"title", DefaultParent{Level: two}, false}, {"title", Root{}, false},
 		{"status", Leaf{}, true}, {"status", Node{Level: two}, false},
-		{"children", Root{}, true}, {"children", Home{Level: two}, true}, {"children", Node{Level: two}, true}, {"children", Leaf{}, false},
+		{"children", Root{}, true}, {"children", DefaultParent{Level: two}, true}, {"children", Node{Level: two}, true}, {"children", Leaf{}, false},
 	} {
 		if got := b[c.path].At.Holds(c.at); got != c.want {
 			t.Errorf("%s at %#v holds %v; want %v", c.path, c.at, got, c.want)
@@ -126,7 +126,7 @@ func TestAFieldExistsWhereItsPlacesSay(t *testing.T) {
 
 func TestOnlySettableFieldsAreWrittenAndOnlyOneOrASetIsKeyed(t *testing.T) {
 	b := Builtins(Enum{})
-	for path, want := range map[Path]Unwritable{"title": nil, "labels": nil, "deleted": nil, "level": DerivedField{}, "parent": DerivedField{}, "pr/verdict": DerivedField{}, "status/reason": TransitionWritten{}} {
+	for path, want := range map[Path]Unwritable{"title": nil, "labels": nil, "deleted": nil, "level": DerivedField{}, "parent": DerivedField{}, "blockers": DerivedField{}, "status/reason": TransitionWritten{}} {
 		if got := Writable(b[path]); got != want {
 			t.Errorf("%s writable: %v; want %v", path, got, want)
 		}

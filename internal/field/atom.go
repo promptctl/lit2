@@ -55,7 +55,7 @@ func (a Atom) String() string { return a.src }
 type Truth bool
 
 // Found is what an item holds at a path: its values, one for a scalar and
-// many for a list. Nothing held is an empty Found, which is absence.
+// many for a list. Nothing stored is an empty Found, which is absence.
 type Found []string
 
 // Holds evaluates an atom over what the item holds at its path, whose field
@@ -107,12 +107,12 @@ const segment = `[a-z][a-z0-9_-]*`
 // operator with its values, which are the rest of the text.
 var atomGrammar = regexp.MustCompile(`(?s)^(!?)(` + segment + `(?:/` + segment + `)*)(?:(!=|=|~)(.*))?$`)
 
-// errNotAnAtom is a text the atom grammar does not say.
+// errNotAnAtom is a text the atom grammar does not report.
 var errNotAnAtom = errors.New("invalid atom")
 
 // ParseAtom reads an atom from its source. It refuses what the grammar does
-// not say and a regular expression that does not compile; whether the path is
-// declared and the value fits its kind is the config's to say.
+// not report and a regular expression that does not compile; whether the path is
+// declared and the value fits its kind is the config's to report.
 func ParseAtom(s string) (Atom, error) {
 	m := atomGrammar.FindStringSubmatch(s)
 	if m == nil {

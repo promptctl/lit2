@@ -43,9 +43,9 @@ func version(t *testing.T, s fold.State) events.PolicyVersion {
 	return p.Policy.Version()
 }
 
-// carried is why s carried e, and false when it did not.
-func carried(s fold.State, e events.Event) (fold.Reason, bool) {
-	for _, c := range s.Integrity().Carried {
+// rejected is why s rejected e, and false when it did not.
+func rejected(s fold.State, e events.Event) (fold.Reason, bool) {
+	for _, c := range s.Integrity().Rejected {
 		if c.Event == e.ID() {
 			return c.Reason, true
 		}
@@ -53,28 +53,28 @@ func carried(s fold.State, e events.Event) (fold.Reason, bool) {
 	return nil, false
 }
 
-func wantCarried(t *testing.T, s fold.State, e events.Event, want fold.Reason) {
+func wantRejected(t *testing.T, s fold.State, e events.Event, want fold.Reason) {
 	t.Helper()
-	got, ok := carried(s, e)
+	got, ok := rejected(s, e)
 	if !ok || !fold.ReasonEqual(got, want) {
-		t.Errorf("%s is carried %v for %#v; want %#v", e.Header().Kind(), ok, got, want)
+		t.Errorf("%s is rejected %v for %#v; want %#v", e.Header().Kind(), ok, got, want)
 	}
 }
 
 func wantApplied(t *testing.T, s fold.State, e events.Event) {
 	t.Helper()
-	if why, ok := carried(s, e); ok {
-		t.Errorf("%s is carried for %#v; want it applied", e.Header().Kind(), why)
+	if why, ok := rejected(s, e); ok {
+		t.Errorf("%s is rejected for %#v; want it applied", e.Header().Kind(), why)
 	}
 }
 
-func TestAnEventBeforeTheEnrollmentIsCarriedAndOneAfterItApplies(t *testing.T) {
+func TestEventBeforeEnrollmentIsRejectedAndEventAfterApplies(t *testing.T) {
 	w := unfounded(t)
 	early := w.mint(a, fold.State{}, create(events.AtLevel{Level: level(1)}))[0]
 	w.found(founder, w.state(), root(events.Enroll{Owner: owner, Roles: roles}))
 	after := w.mint(a2, w.state(), create(events.AtLevel{Level: level(1)}))[0]
 	s := w.state()
-	wantCarried(t, s, early, fold.NoPolicyInForce{})
+	wantRejected(t, s, early, fold.NoPolicyInForce{})
 	wantApplied(t, s, after)
 	if _, ok := s.Item(idOf(early)).(fold.NotFound); !ok {
 		t.Error("an item created before the enrollment was folded")
@@ -90,8 +90,8 @@ func TestAnEnrollmentNotTheFoundingFoundsNothingAndItsWriterIsNoMember(t *testin
 	second := w.mint(b, w.state(), root(events.Enroll{Owner: owner, Roles: roles}))[0]
 	filed := w.mint(b, w.state(), create(events.AtLevel{Level: level(1)}))[0]
 	s := w.state()
-	wantCarried(t, s, second, fold.NotTheFounding{})
-	wantCarried(t, s, filed, fold.Unauthorized{Intent: fold.PathWrite{Verb: events.Add, At: fold.OfHome{Holds: level(1)}, Field: []string{"children"}},
+	wantRejected(t, s, second, fold.NotTheFounding{})
+	wantRejected(t, s, filed, fold.Unauthorized{Intent: fold.PathWrite{Verb: events.Add, At: fold.OfDefaultParent{Holds: level(1)}, Field: []string{"children"}},
 		Refused: fold.Refused{As: fold.NotAMember{}}})
 	if owners := s.Policy().(fold.Enrolled).Policy.Owners(); len(owners) != 1 || owners[0] != keyA.Principal() {
 		t.Errorf("the owners are %v, want A alone", owners)
@@ -119,7 +119,7 @@ func TestAContributorsRmOfAnotherOwnersEpicIsRefusedNamingWhatItNeeded(t *testin
 	rm := w.mint(b, w.state(), set(epic, fold.Deleted, plain("true")))[0]
 	moved := w.mint(b, w.state(), events.Act{About: events.Item{ID: leaf}, Payload: events.Transition{From: name("backlog"), To: name("done")}})[0]
 	s := w.state()
-	wantCarried(t, s, rm, fold.Unauthorized{Intent: fold.PathWrite{Verb: events.Rm, At: fold.OfItem{ID: epic}},
+	wantRejected(t, s, rm, fold.Unauthorized{Intent: fold.PathWrite{Verb: events.Rm, At: fold.OfItem{ID: epic}},
 		Refused: fold.Refused{As: fold.AsRole{Role: contributor}, Misses: []fold.Miss{
 			{Capability: events.MustCapability("rm own/*/*"), Failed: []fold.Failure{fold.PathOutside{}, fold.BindingUnmet{}}},
 			{Capability: events.MustCapability("rm own/* (level=1)"),
@@ -141,11 +141,11 @@ func TestAContributorRemovesItsOwnTicketAndLabelsIt(t *testing.T) {
 }
 
 func TestAddingAnOwnerNeedsTheOtherOwnerAndTheIncomingOne(t *testing.T) {
-	// the incoming owner's approval alone is held: the quorum is A and B
+	// the incoming owner's approval alone is stored: the quorum is A and B
 	without := newWorld(t)
-	held := propose(without.base, map[events.PrincipalID]events.Name{keyA.Principal(): owner, keyB.Principal(): owner, keyC.Principal(): owner}, events.Majority{})
-	without.mint(a, without.base, root(held), root(events.Approve{Proposal: held.Digest()}))
-	without.mint(b, without.state(), root(events.Approve{Proposal: held.Digest()}))
+	stored := propose(without.base, map[events.PrincipalID]events.Name{keyA.Principal(): owner, keyB.Principal(): owner, keyC.Principal(): owner}, events.Majority{})
+	without.mint(a, without.base, root(stored), root(events.Approve{Proposal: stored.Digest()}))
+	without.mint(b, without.state(), root(events.Approve{Proposal: stored.Digest()}))
 	if v := version(t, without.state()); v != 2 {
 		t.Fatalf("an owner was added without its own approval: version %d is in force", v)
 	}
@@ -182,7 +182,7 @@ func TestRaisingTheThresholdNeedsBothOwners(t *testing.T) {
 	}
 }
 
-func TestAnOwnerRemovesAnotherAloneAndTheRemovedOnesLaterEventsAreCarried(t *testing.T) {
+func TestRemovedOwnerSubsequentEventsAreRejected(t *testing.T) {
 	w := newWorld(t)
 	before := w.mint(b, w.base, create(events.AtLevel{Level: level(1)}))[0]
 	alone := propose(w.state(), map[events.PrincipalID]events.Name{keyA.Principal(): owner}, events.Majority{})
@@ -193,11 +193,11 @@ func TestAnOwnerRemovesAnotherAloneAndTheRemovedOnesLaterEventsAreCarried(t *tes
 		t.Fatalf("removing B left version %d in force, want 3", v)
 	}
 	wantApplied(t, s, before)
-	wantCarried(t, s, after, fold.Unauthorized{Intent: fold.PathWrite{Verb: events.Add, At: fold.OfHome{Holds: level(1)}, Field: []string{"children"}},
+	wantRejected(t, s, after, fold.Unauthorized{Intent: fold.PathWrite{Verb: events.Add, At: fold.OfDefaultParent{Holds: level(1)}, Field: []string{"children"}},
 		Refused: fold.Refused{As: fold.NotAMember{}}})
 }
 
-func TestEveryPolicyActThePolicyRuleRefusesIsCarriedWithItsWriter(t *testing.T) {
+func TestRefusedPolicyActionsAreRejectedWithAttribution(t *testing.T) {
 	w := soloWorld(t)
 	raise := propose(w.base, w.base.Policy().(fold.Enrolled).Policy.MemberMap(), events.Fixed{N: 1})
 	w.mint(a, w.base, root(raise))
@@ -207,21 +207,21 @@ func TestEveryPolicyActThePolicyRuleRefusesIsCarriedWithItsWriter(t *testing.T) 
 	byContributor := propose(w.state(), map[events.PrincipalID]events.Name{keyA.Principal(): owner, keyB.Principal(): owner}, events.Majority{})
 	grab := w.mint(b, w.state(), root(byContributor))[0]
 	s := w.state()
-	wantCarried(t, s, notApprover, fold.NotAnApprover{Proposal: raise.Digest()})
-	wantCarried(t, s, unknown, fold.UnknownProposal{Proposal: events.Digest{9}})
-	if why, ok := carried(s, ownerless); !ok {
+	wantRejected(t, s, notApprover, fold.NotAnApprover{Proposal: raise.Digest()})
+	wantRejected(t, s, unknown, fold.UnknownProposal{Proposal: events.Digest{9}})
+	if why, ok := rejected(s, ownerless); !ok {
 		t.Error("an ownerless proposal applied")
 	} else if _, inadmissible := why.(fold.Inadmissible); !inadmissible {
-		t.Errorf("an ownerless proposal is carried for %#v, want Inadmissible", why)
+		t.Errorf("an ownerless proposal is rejected for %#v, want Inadmissible", why)
 	}
-	if why, ok := carried(s, grab); !ok {
+	if why, ok := rejected(s, grab); !ok {
 		t.Error("a contributor's proposal applied")
 	} else if u, unauthorized := why.(fold.Unauthorized); !unauthorized || u.Intent.String() != "set /members/"+keyB.Principal().String()+"/role" {
-		t.Errorf("a contributor's proposal is carried for %#v, want its role move unauthorized", why)
+		t.Errorf("a contributor's proposal is rejected for %#v, want its role move unauthorized", why)
 	}
-	for _, c := range s.Integrity().Carried {
+	for _, c := range s.Integrity().Rejected {
 		if c.Event == notApprover.ID() && (c.Writer != b.checkout || c.Principal != keyB.Principal()) {
-			t.Errorf("the carried approval names writer %v, principal %s", c.Writer, c.Principal)
+			t.Errorf("the rejected approval names writer %v, principal %s", c.Writer, c.Principal)
 		}
 	}
 }
@@ -244,8 +244,8 @@ func TestAWriterCitesNeitherAFutureVersionNorOneOlderThanItCited(t *testing.T) {
 	w.mint(b, w.state(), create(events.AtLevel{Level: level(1)}))
 	older := w.mintCiting(b, w.state(), 1, create(events.AtLevel{Level: level(1)}))
 	s := w.state()
-	wantCarried(t, s, future, fold.CitesFutureVersion{Cited: 9, InForce: 2})
-	wantCarried(t, s, older, fold.VersionRegressed{Cited: 1, Previous: 2})
+	wantRejected(t, s, future, fold.CitesFutureVersion{Cited: 9, InForce: 2})
+	wantRejected(t, s, older, fold.VersionRegressed{Cited: 1, Previous: 2})
 }
 
 func TestOneEventSetFoldsEqualInAnyStreamOrder(t *testing.T) {
@@ -259,7 +259,7 @@ func TestOneEventSetFoldsEqualInAnyStreamOrder(t *testing.T) {
 	w.mint(a, w.state(), root(alone), root(events.Approve{Proposal: alone.Digest()}))
 	w.mint(b, w.state(), create(events.AtLevel{Level: level(1)}))
 	want := w.state()
-	if n := len(want.Integrity().Carried); n < 4 {
+	if n := len(want.Integrity().Rejected); n < 4 {
 		t.Fatalf("the set carries %d events, want the rm, the forgery, the enrollment and the removed member's create", n)
 	}
 	scans := w.scans()
@@ -275,10 +275,10 @@ func TestOneEventSetFoldsEqualInAnyStreamOrder(t *testing.T) {
 		if !got.Equal(want) {
 			t.Errorf("the streams in order %v fold to another state", order)
 		}
-		if len(got.Requests()) != 1 || !slices.EqualFunc(got.Integrity().Carried, want.Integrity().Carried, func(x, y fold.Carried) bool {
+		if len(got.Requests()) != 1 || !slices.EqualFunc(got.Integrity().Rejected, want.Integrity().Rejected, func(x, y fold.Rejected) bool {
 			return x.Event == y.Event && fold.ReasonEqual(x.Reason, y.Reason)
 		}) {
-			t.Errorf("the streams in order %v carry other events or requests", order)
+			t.Errorf("the streams in order %v produced different events or requests", order)
 		}
 	}
 }

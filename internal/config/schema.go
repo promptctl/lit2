@@ -26,13 +26,13 @@ type Schema struct {
 }
 
 // Level is one declared level. Index 0 is level 1, the leaf, which has no
-// home; every level above it names one. The fields it declares are rows of
+// default_parent; every level above it names one. The fields it declares are rows of
 // the table, at its items. Template is the values a new item of the level
 // starts with, each canonical in its field's kind.
 type Level struct {
-	Name     string
-	Home     string
-	Template map[field.Path][]string
+	Name          string
+	DefaultParent string
+	Template      map[field.Path][]string
 }
 
 // LinkType is a link name's kind and the level pairs it may join.
@@ -91,7 +91,7 @@ type Requirement struct {
 }
 
 // RootFrame is what the root declares for every item: its columns and the
-// claim lifetime every section inherits unless it says otherwise.
+// claim lifetime every section inherits unless it reports otherwise.
 type RootFrame struct {
 	Columns  ColumnGraph
 	Declared map[string]Column
@@ -116,20 +116,20 @@ type Declared[T any] struct {
 func (d Declared[T]) Get() (T, bool) { return d.v, d.ok }
 
 // NodeKey names the node a section belongs to: an item by its full id, or a
-// declared home by its name. Exactly one of the two is set.
+// declared default_parent by its name. Exactly one of the two is set.
 type NodeKey struct {
-	item events.ItemID
-	home string
+	item          events.ItemID
+	defaultParent string
 }
 
 // ItemNode is the section key of one item.
 func ItemNode(id events.ItemID) NodeKey { return NodeKey{item: id} }
 
-// HomeNode is the section key of a declared home.
-func HomeNode(home string) NodeKey { return NodeKey{home: home} }
+// DefaultParentNode is the section key of a declared default_parent.
+func DefaultParentNode(name string) NodeKey { return NodeKey{defaultParent: name} }
 
-// Item is the item the key names, and false for a home.
-func (k NodeKey) Item() (events.ItemID, bool) { return k.item, k.home == "" }
+// Item is the item the key names, and false for a default_parent.
+func (k NodeKey) Item() (events.ItemID, bool) { return k.item, k.defaultParent == "" }
 
 // Ancestry is the nodes an item's effective configuration is read through,
 // nearest first, starting at the item itself. The root is implicit.

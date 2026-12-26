@@ -5,8 +5,8 @@
 // opened and the clock, entropy, the writer identity, the principal's key
 // and the agent label are read. Main reads the world into a Process once;
 // Run is the dispatcher every invocation passes through, in the order of §5.
-// Tests enter through NewTwin, the same Run over a fixed clock, seeded
-// entropy, a fixed writer and a store over the in-memory twins.
+// Tests enter through NewHarness, running the same Run over a fixed clock, seeded
+// entropy, a fixed writer, and in-memory fakes.
 package root
 
 import (
@@ -28,12 +28,11 @@ import (
 	"github.com/promptctl/lit2/internal/verbs"
 )
 
-// Process is the world every invocation reads, its ports set once by Main
-// or by NewTwin, every field set, so nothing downstream checks for nil.
-// Where the invocation runs, and the store it opens, are not among them:
-// Run reads the place through Locate and IdentityFiles, and the store the
-// place opens is opened through Stores, the same steps over the disk or
-// the twins.
+// Process holds the external dependencies for an invocation, constructed once by Main
+// or NewHarness with every field populated so downstream code never checks for nil.
+// Checkout location and opened store are resolved per invocation:
+// Run locates the checkout via Locate and IdentityFiles and opens the store
+// via Stores, executing identical steps against disk or in-memory fakes.
 type Process struct {
 	Clock   command.Clock
 	Entropy io.Reader
@@ -68,30 +67,27 @@ type Process struct {
 	Out, Err io.Writer
 }
 
-// Run runs one invocation of args: it invokes what args ask of lit2's
-// command line and says how it ended. A recorded run, its outcome's error
-// line said on Err, returns the outcome's exit status once its event is
-// written, unless the event was lost and stderr would not take the loss
-// either. A run with no event says what it said of its outcome, when it
-// had one, and that it went unrecorded, with the panic and its stack, and
-// ends with the unrecorded status `[LAW:nothing-unseen]`.
+// Run executes one CLI invocation for args and returns its exit code.
+// For a recorded run, its error line is written to Err before writing the command
+// event, returning the outcome's exit code unless both the command log write and
+// the stderr warning fail. For an unrecorded run, any undelivered error output
+// and panic stack are written to Err and cli.Unrecorded is returned `[LAW:nothing-unseen]`.
 func Run(p Process, args []string) int {
 	switch e := invoke(p, func() (cli.Summary, func(body) cli.Outcome) { return parsed(cli.Lit2, args) }).(type) {
 	case command.Recorded:
 		return logged(p, recorded(p.Commands, e.Event), e.Status)
 	case command.Unrecorded:
 		// [LAW:no-silent-failure] exception: the run is unrecorded, and its
-		// status says so whatever stderr takes.
-		_ = told(p.Err, e.Said+fmt.Sprintf("lit2: unrecorded: %v\n%s", e.Broke, e.Broke.Stack()))
+		// exit code reports that regardless of whether stderr accepts the write.
+		_ = writeStderr(p.Err, e.ErrorOutput+fmt.Sprintf("lit2: unrecorded: %v\n%s", e.Broke, e.Broke.Stack()))
 		return cli.Unrecorded
 	}
 	panic("root: an Ended that is neither Recorded nor Unrecorded")
 }
 
-// told is what stderr, w, did with s: nil when it took it, or why not, a
-// panic in w a refusal too, so every line lit2 says on stderr beside a
-// recorded run's error line, whose Say Record catches, fails alike.
-func told(w io.Writer, s string) error {
+// writeStderr writes s to w, catching panics as errors so diagnostic writes
+// outside Record's WriteError stage handle broken writers uniformly.
+func writeStderr(w io.Writer, s string) error {
 	return command.Caught(func() error {
 		_, err := io.WriteString(w, s)
 		return err
@@ -104,12 +100,10 @@ func recorded(sink command.Sink, e command.Event) command.Written {
 	return command.Caught(func() command.Written { return sink.Write(e) }, func(broke command.Internal) command.Written { return command.Lost{Why: broke} })
 }
 
-// logged is the run's status once what writing its event did, w, is said
-// on stderr: the outcome's, unless the event was lost and stderr would not
-// take the loss, when the status is the last channel left and says the
-// run unrecorded. What pruning left is no loss, its event in the log, so
-// its status is the outcome's whatever stderr took; the next write says
-// it again.
+// logged reports any command-log write or prune warnings to stderr and returns
+// the final exit code: status unless the event was lost and writing that loss
+// to stderr also failed, in which case cli.Unrecorded is the sole remaining
+// channel. Leftover unpruned files do not alter the exit code.
 func logged(p Process, w command.Written, status int) int {
 	switch w := w.(type) {
 	case command.Kept:
@@ -117,18 +111,18 @@ func logged(p Process, w command.Written, status int) int {
 			// [LAW:no-silent-failure] exception: the event is in the log and
 			// the next write finds what this one left, so a stderr that will
 			// not take it changes no status.
-			_ = told(p.Err, "lit2: command log: "+left.String()+"\n")
+			_ = writeStderr(p.Err, "lit2: command log: "+left.String()+"\n")
 		}
 		return status
 	case command.Lost:
-		said := fmt.Sprintf("lit2: command event not recorded: %v\n", w.Why)
+		msg := fmt.Sprintf("lit2: command event not recorded: %v\n", w.Why)
 		var broke command.Internal
 		if errors.As(w.Why, &broke) {
-			said += string(broke.Stack())
+			msg += string(broke.Stack())
 		}
 		// [LAW:no-silent-failure] exception: when stderr will not take the
 		// loss, the exit status is the one channel left.
-		if unsaid := told(p.Err, said); unsaid != nil {
+		if writeErr := writeStderr(p.Err, msg); writeErr != nil {
 			return cli.Unrecorded
 		}
 		return status
@@ -136,32 +130,30 @@ func logged(p Process, w command.Written, status int) int {
 	panic(fmt.Sprintf("root: %T is not a Written", w))
 }
 
-// invoke is one invocation of what ask asks, the one composition Main's
-// runs and the twin's, its forged writes included, share: the stages
-// Record runs, in its order. It begins with the reads an event is made of,
-// the trace id and the clock; asks, which reads nothing, so what was asked
-// is known before anything else can panic; locates the checkout and reads
-// its identity; runs the answer at that place; ends with the judgement of
-// its writes and the temps left beside the checkout's files; and says its
-// error line on Err.
-func invoke(p Process, ask func() (cli.Summary, func(body) cli.Outcome)) command.Ended {
+// invoke runs a single invocation parsed by parseFn, shared by Main
+// and Harness (including forged writes): it executes Record's stages in
+// fixed order — minting trace ID and start timestamp, parsing arguments
+// before I/O, locating the checkout and writer identity, running the command
+// handler, checking write durability and leftover temp files, and writing
+// any error line to Err.
+func invoke(p Process, parseFn func() (cli.Summary, func(body) cli.Outcome)) command.Ended {
 	return command.Record(p.Clock, p.Git, command.Stages[func(body) cli.Outcome]{
 		Begin: func() command.Invocation {
 			var trace command.TraceID
 			if _, err := io.ReadFull(p.Entropy, trace[:]); err != nil {
 				// [LAW:no-silent-failure] no trace id, no event: the run stops
-				// here and Record says it unrecorded.
+				// here and Record returns Unrecorded.
 				panic(fmt.Sprintf("minting the trace id: %v", err))
 			}
 			// read before the place, so the run's duration covers its reading
 			return command.Invocation{Trace: trace, Version: p.Reader.String(), LitAgent: p.LitAgent, Started: p.Clock.Now()}
 		},
-		Ask:      ask,
+		Parse:    parseFn,
 		Locate:   p.Locate,
 		Identify: func(l command.Located) command.Place { return identified(p, l) },
 		Answer:   func(answer func(body) cli.Outcome, at command.Run) cli.Outcome { return answer(body{p: p, run: at}) },
 		End: func(at command.Run, o cli.Outcome) cli.Outcome {
-			// after the answer, so the temps its creates reaped are not said;
+			// scan after Answer so temp files reaped during execution are excluded;
 			// a scan that panics is a fact of the scan, so the outcome, and
 			// the judgement of the writes, stand
 			at.Stored().Temps = command.Caught(func() []command.Leftovers { return leftovers(p, at.Place()) }, func(broke command.Internal) []command.Leftovers {
@@ -169,43 +161,43 @@ func invoke(p Process, ask func() (cli.Summary, func(body) cli.Outcome)) command
 			})
 			return durable(*at.Stored(), o)
 		},
-		// a panic in stderr is Record's to catch, so the event says Say
-		// panicked, with its stack
-		Say: func(line string) error {
+		// Record catches panics in WriteError and records ErrorWritePanicked
+		// with its stack on the event
+		WriteError: func(line string) error {
 			_, err := io.WriteString(p.Err, line)
 			return err
 		},
 	})
 }
 
-// parsed is what args ask of the command line commands builds, and its
+// parsed parses args against commands() and returns the command summary and
 // answer: answer to the command, or the parse's refusal, one value
 // whatever the parse did, so a run that parsed nothing runs the same
 // steps as one that did. A table or a parse that panics, a lit2 bug, is
 // an answer that fails with that panic, so the run still reads its place
 // and ends as every run does.
 func parsed(commands func() cli.Commands, args []string) (cli.Summary, func(body) cli.Outcome) {
-	a := command.Caught(func() asked {
+	a := command.Caught(func() parsedCommand {
 		c := commands()
 		p, err := cli.Parse(c, args)
 		if err != nil {
-			return asked{cli.Unparsed(), func(body) cli.Outcome { return failed(err) }}
+			return parsedCommand{cli.Unparsed(), func(body) cli.Outcome { return failed(err) }}
 		}
-		return asked{p.Asked, func(r body) cli.Outcome { return dispatch(r, c, p) }}
-	}, func(broke command.Internal) asked {
-		return asked{cli.Unparsed(), func(body) cli.Outcome { return cli.Failed{Failure: broke} }}
+		return parsedCommand{p.Summary, func(r body) cli.Outcome { return dispatch(r, c, p) }}
+	}, func(broke command.Internal) parsedCommand {
+		return parsedCommand{cli.Unparsed(), func(body) cli.Outcome { return cli.Failed{Failure: broke} }}
 	})
 	return a.summary, a.answer
 }
 
-// asked is what a command line asked, and its answer.
-type asked struct {
+// parsedCommand pairs a parsed CLI summary with its execution handler.
+type parsedCommand struct {
 	summary cli.Summary
 	answer  func(body) cli.Outcome
 }
 
 // body is one invocation as its answer sees it: the process, and the run
-// Record holds, which says when it started, where it is, and where its
+// Record holds, tracking start time, checkout location, and execution
 // facts go. Admin init's mint moves the run's place, so the place
 // recorded is the place it moved to.
 type body struct {
@@ -216,13 +208,13 @@ type body struct {
 // now is the clock's first reading, the run's now.
 func (r body) now() time.Time { return r.run.Started() }
 
-// writes is where the run's writes are said.
+// writes returns the recorder for store and file writes during this run.
 func (r body) writes() writes { return writes{stored: r.run.Stored()} }
 
 // dispatch binds each command to its body. Every verb runs the steps of §5
 // in order on every call: open and fold, the version in force loaded, then
 // its own body. Only the unbuilt row names the command it runs, and by
-// what was asked; a message telling a person which command to run next
+// the parsed summary; user-facing messages referencing commands
 // reads commandname.
 func dispatch(r body, commands cli.Commands, p cli.Parsed) cli.Outcome {
 	switch c := p.Command.(type) {
@@ -239,7 +231,7 @@ func dispatch(r body, commands cli.Commands, p cli.Parsed) cli.Outcome {
 	case cli.Init:
 		return r.init()
 	case cli.Sync:
-		return notBuilt(p.Asked.Name, "lit-converge-5eq")
+		return notBuilt(p.Summary.Name, "lit-converge-5eq")
 	case cli.Commit:
 		return r.stored(opened.commit)
 	case cli.Status:
@@ -249,7 +241,7 @@ func dispatch(r body, commands cli.Commands, p cli.Parsed) cli.Outcome {
 }
 
 // written is the outcome of writing the answer to stdout. EPIPE is the
-// reader leaving, as `lit2 ... | head` does: lit2 did what was asked, so it
+// reader closing early, as `lit2 ... | head` does: the requested output was produced, so it
 // is Done, silent and 0, as conventional tools are. Any other failed write
 // is the environment's, stdout closed or full, never a lit2 bug.
 func written(_ int, err error) cli.Outcome {

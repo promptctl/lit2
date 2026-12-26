@@ -49,7 +49,7 @@ func (Undeclared) why() {}
 // Next walks the lanes in rank order and serves the first head it can
 // (architecture.md §3.7): a lane's head is its first member rm has not
 // removed, itself or above it, and whose stage is not terminal, and a lane with none is
-// finished. Claims and held refine the walk in slice 4 without changing
+// finished. Claims and unmet requirements refine the walk in slice 4 without changing
 // its path. A graph the configuration refuses is its refusal.
 func (v View) Next() (Next, error) {
 	n := Next{Head: NoHead{}}
@@ -88,7 +88,7 @@ func gone(st fold.State, id events.ItemID) bool {
 	switch in := st.Container(id).(type) {
 	case fold.Under:
 		return gone(st, in.Parent)
-	case fold.Home:
+	case fold.DefaultParent:
 	}
 	return false
 }

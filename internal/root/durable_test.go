@@ -22,26 +22,26 @@ import (
 )
 
 // The rows of a run whose writes land and whose syncs then fail: written,
-// said as written, and failed durability, never "nothing was written".
+// errOut as written, and failed durability, never "nothing was written".
 
 var errSync = errors.New("the fsync failed")
 
-// unsynced is a session over a fresh twin whose store's logs answer
+// unsynced is a session over a fresh h whose store's logs answer
 // faults, its workspace committed as admin init applies it.
 func unsynced(t *testing.T, faults filestest.Faults) session {
-	return sessionOver(t, filestest.NotDurable(files.NewMemory(store.LogsDir(twinCheckout)), faults))
+	return sessionOver(t, filestest.NotDurable(files.NewMemory(store.LogsDir(harnessCheckout)), faults))
 }
 
-// sessionOver is a session over a fresh twin whose store's logs are logs,
+// sessionOver is a session over a fresh h whose store's logs are logs,
 // its workspace committed as admin init applies it.
 func sessionOver(t *testing.T, logs files.Files) session {
-	twin := freshTwinOver(logs)
-	twin.Code.Commit(map[string][]byte{verbs.WorkspacePath(): assets.DefaultWorkspace.Bytes()})
-	return session{t: t, twin: &twin}
+	h := freshHarnessOver(logs)
+	h.Code.Commit(map[string][]byte{verbs.WorkspacePath(): assets.DefaultWorkspace.Bytes()})
+	return session{t: t, h: &h}
 }
 
 // notDurableRun is r failed durability naming want, failing t otherwise.
-func notDurableRun(t *testing.T, r said, want string) {
+func notDurableRun(t *testing.T, r errOut, want string) {
 	t.Helper()
 	if r.status != 78 || reasonOf(r.event) != "durability" || !strings.Contains(r.err, want) || !strings.Contains(r.err, errSync.Error()) {
 		t.Errorf("the run is status %d, reason %q, stderr %q; want 78, durability, naming %q and the sync's error", r.status, reasonOf(r.event), r.err, want)
@@ -57,7 +57,7 @@ func landedNotDurable(e command.Event) bool {
 	return ok && errors.Is(a.Why, errSync)
 }
 
-func TestAFrameWhoseSyncFailedIsWrittenAndSaid(t *testing.T) {
+func TestUnsyncedFrameIsWrittenAndReportedNotDurable(t *testing.T) {
 	s := unsynced(t, filestest.Faults{Append: errSync})
 	t.Run("admin init's founding frame keeps its pin and names it in the founding file", func(t *testing.T) {
 		r := s.lit("admin", "init")
@@ -65,14 +65,14 @@ func TestAFrameWhoseSyncFailedIsWrittenAndSaid(t *testing.T) {
 		if strings.Contains(r.err, "remove") || !landedNotDurable(r.event) {
 			t.Errorf("init's stderr is %q and its appends %+v; want no advice to remove the pin, and the frame landed, not durable", r.err, r.event.Store.Appends)
 		}
-		pinnedTo, err := pinned(s.twin.Process.Pin(git.Checkout{}))
-		named, ferr := foundingFileIn(s.twin.Tree)
+		pinnedTo, err := pinned(s.h.Process.Pin(git.Checkout{}))
+		named, ferr := foundingFileIn(s.h.Tree)
 		if err != nil || ferr != nil || !reflect.DeepEqual(pinnedTo, named) {
 			t.Fatalf("the pin names %v, %v and the founding file %v, %v; want both, one founding", pinnedTo, err, named, ferr)
 		}
 		f, founded := pinnedTo.(fold.FoundedBy)
 		if !founded || !strings.Contains(r.out, "founding "+f.Enrollment.String()+" named in") {
-			t.Errorf("init printed %q; want the founding it pinned, %v, said", r.out, pinnedTo)
+			t.Errorf("init printed %q; want the founding it pinned, %v, reported", r.out, pinnedTo)
 		}
 	})
 	t.Run("a verb's frame is echoed, then fails durability, and is in the store once", func(t *testing.T) {
@@ -108,8 +108,8 @@ func TestTheRecoveryPhraseIsShownWheneverTheKeyWasCreated(t *testing.T) {
 	// one as shared makes it over the files it is given, which it returns.
 	mint := func(t *testing.T, shared func(files.Files) files.Files) (session, *files.Memory) {
 		s := unsynced(t, filestest.Faults{})
-		under, private := files.NewMemory(twinShared), files.NewMemory(twinPrivate)
-		s.twin.Process.IdentityFiles = func(git.Checkout) (files.Files, files.Files) { return shared(under), private }
+		under, private := files.NewMemory(harnessShared), files.NewMemory(harnessPrivate)
+		s.h.Process.IdentityFiles = func(git.Checkout) (files.Files, files.Files) { return shared(under), private }
 		return s, under
 	}
 	// phrase is the phrase of the key under holds, which init must print.
@@ -125,7 +125,7 @@ func TestTheRecoveryPhraseIsShownWheneverTheKeyWasCreated(t *testing.T) {
 		}
 		return "principal " + key.Principal().String() + "\nrecovery phrase: " + key.Phrase().String() + "\n"
 	}
-	keyPath := command.PathOf(command.PrincipalFile{}, twinCheckout)
+	keyPath := command.PathOf(command.PrincipalFile{}, harnessCheckout)
 	t.Run("a key whose sync failed", func(t *testing.T) {
 		s, under := mint(t, func(f files.Files) files.Files { return filestest.NotDurable(f, filestest.Faults{CreateOnce: errSync}) })
 		r := s.lit("admin", "init")
@@ -154,33 +154,33 @@ func TestTheRecoveryPhraseIsShownWheneverTheKeyWasCreated(t *testing.T) {
 // on, and fails durability naming the file.
 func TestAWorkTreeFileWhoseSyncFailedEndsInitNotDurable(t *testing.T) {
 	s := unsynced(t, filestest.Faults{})
-	tree := files.NewMemory(litDir(twinCheckout))
-	s.twin.Process.WorkTree = func(git.Checkout) files.Files {
+	tree := files.NewMemory(litDir(harnessCheckout))
+	s.h.Process.WorkTree = func(git.Checkout) files.Files {
 		return filestest.NotDurable(tree, filestest.Faults{CreateOnce: errSync})
 	}
 	r := s.lit("admin", "init")
-	notDurableRun(t, r, filepath.Join(twinCheckout.WorkTree, foundingPath()))
-	if !strings.Contains(r.err, filepath.Join(twinCheckout.WorkTree, verbs.WorkspacePath())) || !strings.Contains(r.err, "cannot be confirmed") || strings.Contains(r.err, "again syncs") {
-		t.Errorf("init's stderr is %q; want the workspace file named too, said unconfirmed, and no rerun claimed to sync it", r.err)
+	notDurableRun(t, r, filepath.Join(harnessCheckout.WorkTree, foundingPath()))
+	if !strings.Contains(r.err, filepath.Join(harnessCheckout.WorkTree, verbs.WorkspacePath())) || !strings.Contains(r.err, "cannot be confirmed") || strings.Contains(r.err, "again syncs") {
+		t.Errorf("init's stderr is %q; want the workspace file named too, reported unconfirmed, and no rerun claimed to sync it", r.err)
 	}
 	if named, err := foundingFileIn(tree); err != nil || !strings.Contains(r.out, "applied as version one") {
 		t.Errorf("the founding file names %v, %v, and init printed %q; want it written, and version one applied", named, err, r.out)
 	}
 }
 
-// twinShared and twinPrivate are the directories of the twin's identity
-// files, which a port a test gives it is of, so its paths are the twin's.
+// harnessShared and harnessPrivate are the directories of the h's identity
+// files, which a port a test gives it is of, so its paths are the h's.
 var (
-	twinShared  = command.DirOf(command.PrincipalFile{}, twinCheckout)
-	twinPrivate = command.DirOf(command.IDFile{}, twinCheckout)
+	harnessShared  = command.DirOf(command.PrincipalFile{}, harnessCheckout)
+	harnessPrivate = command.DirOf(command.IDFile{}, harnessCheckout)
 )
 
 // A run's not-durable failure keeps each write's failed sync in its
-// chain, so a caller asking for the errno finds it, whichever write's it
+// chain, so a caller parseWith for the errno finds it, whichever write's it
 // was and whatever failure the run ended in first.
 func TestANotDurableRunsChainHoldsEachSyncsError(t *testing.T) {
 	w := writes{stored: &command.StoreFacts{}}
-	w.created(command.Creation{Path: "/twin/.lit/founding", Placing: files.PlacedNotDurable{Why: fmt.Errorf("syncing: %w", syscall.EIO)}})
+	w.created(command.Creation{Path: "/harness/.lit/founding", Placing: files.PlacedNotDurable{Why: fmt.Errorf("syncing: %w", syscall.EIO)}})
 	if err := w.appended(store.AppendedNotDurable{Written: store.Written{Records: 1}, Log: store.LogLookedUp{}, Why: syscall.ENOSPC}); err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +195,7 @@ func TestANotDurableRunsChainHoldsEachSyncsError(t *testing.T) {
 // An append that landed no frame after its log's name's sync failed
 // carries that failed sync into the run's outcome, beside its own
 // failure, not only onto the event.
-func TestAnAppendThatLandedNothingCarriesItsLogsFailedSync(t *testing.T) {
+func TestFailedAppendIncludesLogSyncFailure(t *testing.T) {
 	w := writes{stored: &command.StoreFacts{}}
 	errRead := errors.New("the log's header did not read")
 	err := w.appended(store.NotAppended{Log: store.LogNotDurable{Log: store.LogCreated{}, Why: syscall.EIO}, Why: errRead})
@@ -212,11 +212,11 @@ func TestAnAppendThatLandedNothingCarriesItsLogsFailedSync(t *testing.T) {
 }
 
 // A body that panics still ends: its writes' durability is judged, and a
-// temps scan that panics in turn is said as a scan that broke, never an
+// temps scan that panics in turn is errOut as a scan that broke, never an
 // empty scan read as nothing left, and never in place of the body's panic.
 func TestAPanickingBodyStillEnds(t *testing.T) {
-	s := sessionOver(t, files.NewMemory(store.LogsDir(twinCheckout)))
-	s.twin.Process.WorkTree = func(git.Checkout) files.Files { panic("the work tree is gone") }
+	s := sessionOver(t, files.NewMemory(store.LogsDir(harnessCheckout)))
+	s.h.Process.WorkTree = func(git.Checkout) files.Files { panic("the work tree is gone") }
 	r := s.lit("admin", "init")
 	f, ok := r.event.Outcome().(cli.Failed)
 	var in command.Internal
@@ -236,30 +236,30 @@ func TestAPanickingBodyStillEnds(t *testing.T) {
 func TestEveryWriteWhoseSyncFailedEndsTheRunNotDurable(t *testing.T) {
 	t.Run("the checkout id", func(t *testing.T) {
 		s := unsynced(t, filestest.Faults{})
-		shared, private := files.NewMemory(twinShared), filestest.NotDurable(files.NewMemory(twinPrivate), filestest.Faults{CreateOnce: errSync})
-		s.twin.Process.IdentityFiles = func(git.Checkout) (files.Files, files.Files) { return shared, private }
-		notDurableRun(t, s.lit("admin", "init"), command.PathOf(command.IDFile{}, twinCheckout))
+		shared, private := files.NewMemory(harnessShared), filestest.NotDurable(files.NewMemory(harnessPrivate), filestest.Faults{CreateOnce: errSync})
+		s.h.Process.IdentityFiles = func(git.Checkout) (files.Files, files.Files) { return shared, private }
+		notDurableRun(t, s.lit("admin", "init"), command.PathOf(command.IDFile{}, harnessCheckout))
 	})
 	t.Run("the founding pin", func(t *testing.T) {
 		s := unsynced(t, filestest.Faults{})
-		pins := filestest.NotDurable(files.NewMemory(pinDir(twinCheckout)), filestest.Faults{CreateOnce: errSync})
-		s.twin.Process.Pin = func(git.Checkout) files.Files { return pins }
-		notDurableRun(t, s.lit("admin", "init"), pinPath(twinCheckout))
+		pins := filestest.NotDurable(files.NewMemory(pinDir(harnessCheckout)), filestest.Faults{CreateOnce: errSync})
+		s.h.Process.Pin = func(git.Checkout) files.Files { return pins }
+		notDurableRun(t, s.lit("admin", "init"), pinPath(harnessCheckout))
 	})
 	t.Run("a requester's frame", func(t *testing.T) {
 		s := unsynced(t, filestest.Faults{Append: errSync})
 		s.lit("admin", "init")
-		beside := NewTwinBeside(*s.twin)
-		r := session{t: t, twin: &beside}.lit("admin", "init")
+		beside := NewPeerHarness(*s.h)
+		r := session{t: t, h: &beside}.lit("admin", "init")
 		notDurableRun(t, r, "a frame of")
 		if !strings.Contains(r.out, "membership requested") {
-			t.Errorf("the requester's init printed %q; want the request said", r.out)
+			t.Errorf("the requester's init printed %q; want the request printed", r.out)
 		}
 	})
 	t.Run("a forged frame", func(t *testing.T) {
 		s := unsynced(t, filestest.Faults{Append: errSync})
 		s.lit("admin", "init")
-		err := s.twin.Forge(verbs.Add, verbs.Operand{Path: "unfiled/children", Value: `{title: forged}`})
+		err := s.h.Forge(verbs.Add, verbs.Operand{Path: "unfiled/children", Value: `{title: forged}`})
 		var nd notDurable
 		if !errors.As(err, &nd) {
 			t.Errorf("Forge whose frame's sync failed = %v; want notDurable", err)
@@ -268,18 +268,18 @@ func TestEveryWriteWhoseSyncFailedEndsTheRunNotDurable(t *testing.T) {
 }
 
 // A run that fails after a write landed not durable carries both
-// failures: its own class and reason, and the write said.
-func TestAFailedRunCarriesItsNotDurableWrites(t *testing.T) {
+// failures: its own class and reason, and the write errOut.
+func TestFailedRunIncludesUndurableWrites(t *testing.T) {
 	s := unsynced(t, filestest.Faults{})
 	// version one's file lands not durable, and then does not read back
-	broken := unreadWorkspace{files.NewMemory(litDir(twinCheckout))}
-	s.twin.Process.WorkTree = func(git.Checkout) files.Files {
+	broken := unreadWorkspace{files.NewMemory(litDir(harnessCheckout))}
+	s.h.Process.WorkTree = func(git.Checkout) files.Files {
 		return filestest.NotDurable(broken, filestest.Faults{CreateOnce: errSync})
 	}
 	r := s.lit("admin", "init")
 	if r.status != 78 || reasonOf(r.event) != "workspace" || !strings.Contains(r.err, errWorkspaceUnread.Error()) ||
-		!strings.Contains(r.err, filepath.Join(twinCheckout.WorkTree, verbs.WorkspacePath())+" landed") || !strings.Contains(r.err, errSync.Error()) {
-		t.Errorf("the run is status %d, reason %q, stderr %q; want the readback's failure, and the workspace file not durable, both said", r.status, reasonOf(r.event), r.err)
+		!strings.Contains(r.err, filepath.Join(harnessCheckout.WorkTree, verbs.WorkspacePath())+" landed") || !strings.Contains(r.err, errSync.Error()) {
+		t.Errorf("the run is status %d, reason %q, stderr %q; want the readback's failure, and the workspace file not durable, both reported", r.status, reasonOf(r.event), r.err)
 	}
 	f, _ := r.event.Outcome().(cli.Failed)
 	var nd notDurable
@@ -309,24 +309,24 @@ func (gone) Write([]byte) (int, error) { return 0, syscall.EPIPE }
 // EPIPE too, which a plain answer's write takes as Done: no one saw the
 // phrase, and it is shown only once.
 func TestAPhraseThatCouldNotBeShownFailsTheRun(t *testing.T) {
-	fresh := func(t *testing.T, shared files.Files) said {
+	fresh := func(t *testing.T, shared files.Files) errOut {
 		s := unsynced(t, filestest.Faults{})
-		private := files.NewMemory(twinPrivate)
-		s.twin.Process.IdentityFiles = func(git.Checkout) (files.Files, files.Files) { return shared, private }
-		s.twin.Process.Out = gone{}
+		private := files.NewMemory(harnessPrivate)
+		s.h.Process.IdentityFiles = func(git.Checkout) (files.Files, files.Files) { return shared, private }
+		s.h.Process.Out = gone{}
 		return s.lit("admin", "init")
 	}
-	keyPath := command.PathOf(command.PrincipalFile{}, twinCheckout)
+	keyPath := command.PathOf(command.PrincipalFile{}, harnessCheckout)
 	t.Run("a key read back", func(t *testing.T) {
-		r := fresh(t, files.NewMemory(twinShared))
+		r := fresh(t, files.NewMemory(harnessShared))
 		if r.status == 0 || reasonOf(r.event) != "output" || !strings.Contains(r.err, keyPath) || !strings.Contains(r.err, "was not shown") {
-			t.Errorf("init is status %d, reason %q, stderr %q; want it failed, the phrase of %s said not shown", r.status, reasonOf(r.event), r.err, keyPath)
+			t.Errorf("init is status %d, reason %q, stderr %q; want it failed, the phrase of %s reported not shown", r.status, reasonOf(r.event), r.err, keyPath)
 		}
 	})
 	t.Run("a key that does not read back", func(t *testing.T) {
-		r := fresh(t, unreadKey{files.NewMemory(twinShared)})
+		r := fresh(t, unreadKey{files.NewMemory(harnessShared)})
 		if r.status == 0 || reasonOf(r.event) != "output" || !strings.Contains(r.err, "was not shown") || !strings.Contains(r.err, errKeyUnread.Error()) {
-			t.Errorf("init is status %d, reason %q, stderr %q; want the phrase not shown and the readback's failure, both said", r.status, reasonOf(r.event), r.err)
+			t.Errorf("init is status %d, reason %q, stderr %q; want the phrase not shown and the readback's failure, both reported", r.status, reasonOf(r.event), r.err)
 		}
 	})
 }

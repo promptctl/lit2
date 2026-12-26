@@ -13,39 +13,39 @@ import (
 	"github.com/promptctl/lit2/internal/git"
 )
 
-// session is one twin run many times, as a person in one checkout does.
+// session is one h run many times, as a person in one checkout does.
 type session struct {
-	t    *testing.T
-	twin *Twin
+	t *testing.T
+	h *Harness
 }
 
 func newSession(t *testing.T) session {
-	twin := NewTwin()
-	return session{t: t, twin: &twin}
+	h := NewHarness()
+	return session{t: t, h: &h}
 }
 
-// said is one invocation's status, stdout, stderr and event.
-type said struct {
+// errOut is one invocation's status, stdout, stderr and event.
+type errOut struct {
 	status   int
 	out, err string
 	event    command.Event
 }
 
 // lit runs one invocation with stdin empty.
-func (s session) lit(args ...string) said { return s.piped("", args...) }
+func (s session) lit(args ...string) errOut { return s.piped("", args...) }
 
 // piped runs one invocation with stdin holding in.
-func (s session) piped(in string, args ...string) said {
+func (s session) piped(in string, args ...string) errOut {
 	s.t.Helper()
-	s.twin.Out.Reset()
-	s.twin.Err.Reset()
-	s.twin.Process.In = strings.NewReader(in)
-	n := len(s.twin.Commands.Events)
-	status := Run(s.twin.Process, args)
-	if len(s.twin.Commands.Events) != n+1 {
-		s.t.Fatalf("lit2 %q left %d events; want 1", args, len(s.twin.Commands.Events)-n)
+	s.h.Out.Reset()
+	s.h.Err.Reset()
+	s.h.Process.In = strings.NewReader(in)
+	n := len(s.h.Commands.Events)
+	status := Run(s.h.Process, args)
+	if len(s.h.Commands.Events) != n+1 {
+		s.t.Fatalf("lit2 %q left %d events; want 1", args, len(s.h.Commands.Events)-n)
 	}
-	return said{status: status, out: s.twin.Out.String(), err: s.twin.Err.String(), event: s.twin.Commands.Events[n]}
+	return errOut{status: status, out: s.h.Out.String(), err: s.h.Err.String(), event: s.h.Commands.Events[n]}
 }
 
 // ok runs an invocation that must succeed, and is its stdout.
@@ -59,8 +59,8 @@ func (s session) ok(args ...string) string {
 }
 
 // refused runs an invocation that must be refused for reason, and is what
-// it said.
-func (s session) refused(reason string, args ...string) said {
+// it errOut.
+func (s session) refused(reason string, args ...string) errOut {
 	s.t.Helper()
 	r := s.lit(args...)
 	if r.status != 1 || reasonOf(r.event) != reason {
@@ -85,21 +85,21 @@ func filed(t *testing.T, echo string) string {
 
 func appends(e command.Event) int { return len(e.Store.Appends) }
 
-// workspaceRow is the board's workspace row in the twin: the default profile in
+// workspaceRow is the board's workspace row in the h: the default profile in
 // force, the file matching it.
 var workspaceRow = "$/workspace\t" + git.HashBlob(git.SHA1, assets.DefaultWorkspace.Bytes()).String()[:7] + " in force · .lit/workspace.toml matches\n"
 
-// The board's policy rows in the twin, in the table's order around the
-// others: nothing carried, the twin its one owner, version one in force.
+// The board's policy rows in the h, in the table's order around the
+// others: nothing rejected, the harness its one owner, version one in force.
 var (
-	integrityRow = "$/integrity\tcarried: none\n"
-	membersRow   = "$/members\t" + twinKey().Principal().String() + " owner\n"
+	integrityRow = "$/integrity\trejected: none\n"
+	membersRow   = "$/members\t" + harnessKey().Principal().String() + " owner\n"
 	policyRows   = "$/policy\tversion 1 · 1 members\n$/policy/threshold\tmajority\n"
 )
 
 // TestAPersonFilesAndWorksATicketByPath is the ticket's done-when: file a
 // ticket, read it, retitle it, comment on it and edit the comment, label
-// it, ask whether ready holds, remove it and restore it.
+// it, parseFn whether ready holds, remove it and restore it.
 func TestAPersonFilesAndWorksATicketByPath(t *testing.T) {
 	s := newSession(t)
 	echo := s.ok("add", "unfiled/children", `{title: "History reads come from one store"}`)
@@ -126,7 +126,7 @@ func TestAPersonFilesAndWorksATicketByPath(t *testing.T) {
 		t.Fatalf("add comment echoes %q", comment)
 	}
 	note := id + "/comments/" + seg
-	if got := s.ok("get", note); got != "$ = "+note+"\n$/body\tthe read path is in fold\n$/by\t"+twinKey().Principal().String()+"\n" {
+	if got := s.ok("get", note); got != "$ = "+note+"\n$/body\tthe read path is in fold\n$/by\t"+harnessKey().Principal().String()+"\n" {
 		t.Errorf("get the comment = %q; want its fields, its writer among them", got)
 	}
 	if got := s.ok("set", note+"/body", "the read path is in the fold"); got != note+"/body \"the read path is in fold\" → \"the read path is in the fold\"\n" {
@@ -190,7 +190,7 @@ func TestADryRunWritesNothingAndEchoesWhatARunMints(t *testing.T) {
 }
 
 // TestAWriteThatChangesNothingMintsNothing: rm twice, a title set to
-// itself, a held label, an unwritten status set to its initial column;
+// itself, a stored label, an unwritten status set to its initial column;
 // none drafts, each exits 0 and records drafts=0.
 func TestAWriteThatChangesNothingMintsNothing(t *testing.T) {
 	s := newSession(t)
@@ -270,7 +270,7 @@ func TestAWriteRefusedAnywhereWritesNothingAndRecordsEveryOperand(t *testing.T) 
 }
 
 // TestPlacementIsTheNodesAddedTo: under / a child goes to its level's
-// home, the top level by default; under a home at its level; under an
+// defaultParent, the top level by default; under a defaultParent at its level; under an
 // item one level below; and level is placement only under /.
 func TestPlacementIsTheNodesAddedTo(t *testing.T) {
 	s := newSession(t)
@@ -311,7 +311,7 @@ func TestPlacementIsTheNodesAddedTo(t *testing.T) {
 		t.Errorf("a deleted feature's children = %q; want its three stories", got)
 	}
 	if got := s.ok("get", "/children"); got != "/children\tunassigned\n/children\tunfiled\n" && got != "unassigned\nunfiled\n" {
-		t.Errorf("the root's children = %q; want its homes", got)
+		t.Errorf("the root's children = %q; want its default_parent containers", got)
 	}
 	s.refused("not_removable", "rm", "unfiled")
 	s.refused("not_removable", "rm", "/")
@@ -351,19 +351,19 @@ func TestHelpAndAnUnknownFieldListTheSameRows(t *testing.T) {
 }
 
 // TestInitPrintsThePrincipal: admin init in a minted checkout finds its
-// key and prints its principal, and no phrase, and its event says it found
+// key and prints its principal, and no phrase, and its event msg it found
 // both files.
 func TestInitPrintsThePrincipal(t *testing.T) {
 	s := newSession(t)
 	r := s.lit("admin", "init")
-	if r.out != "principal "+twinKey().Principal().String()+"\n" {
+	if r.out != "principal "+harnessKey().Principal().String()+"\n" {
 		t.Errorf("admin init printed %q", r.out)
 	}
 	found := files.Placed{Made: files.Existing}
 	want := []command.Creation{
-		{Path: command.PathOf(command.IDFile{}, twinCheckout), Placing: found},
-		{Path: command.PathOf(command.PrincipalFile{}, twinCheckout), Placing: found},
-		{Path: litDir(twinCheckout).PathOf(foundingFile), Placing: found},
+		{Path: command.PathOf(command.IDFile{}, harnessCheckout), Placing: found},
+		{Path: command.PathOf(command.PrincipalFile{}, harnessCheckout), Placing: found},
+		{Path: litDir(harnessCheckout).PathOf(foundingFile), Placing: found},
 	}
 	if got := r.event.Store.Creates; !reflect.DeepEqual(got, want) {
 		t.Errorf("admin init's event records %+v; want exactly %+v: both identity files and the founding file found, each by its path, durable", got, want)
@@ -385,16 +385,16 @@ func TestAnItemReadsItsFieldsThenItsComments(t *testing.T) {
 	}
 	s.refused("value", "get", id+"/labels/reday")
 	if got := s.ok("get", id+"/labels/ready"); got != "" {
-		t.Errorf("a declared label not held reads %q", got)
+		t.Errorf("a declared label not stored reads %q", got)
 	}
 }
 
 // TestABareLit2IsTheBoardOfAnEmptyWorkspace: a fresh workspace reads its
-// homes, no lanes, and nothing next out of none considered, and bare lit2
+// defaultParents, no lanes, and nothing next out of none considered, and bare lit2
 // is that read (scenarios.md 1).
 func TestABareLit2IsTheBoardOfAnEmptyWorkspace(t *testing.T) {
 	s := newSession(t)
-	want := "$ = /\n$/children\tunassigned · home\n$/children\tunfiled · home\n" + integrityRow + membersRow + "$/next\tlanes considered: 0\n" + policyRows + workspaceRow
+	want := "$ = /\n$/children\tunassigned · default_parent\n$/children\tunfiled · default_parent\n" + integrityRow + membersRow + "$/next\tlanes considered: 0\n" + policyRows + workspaceRow
 	if got := s.ok(); got != want {
 		t.Errorf("a bare lit2 prints\n%s\nwant\n%s", got, want)
 	}
@@ -413,8 +413,8 @@ func TestTheBoardIsTheTreeTheLanesAndNext(t *testing.T) {
 	first := filed(t, s.ok("add", feature+"/children", "{title: tree}"))
 	second := filed(t, s.ok("add", feature+"/children", "{title: lanes}"))
 	want := "$ = /\n" +
-		"$/children\tunassigned · home\n" +
-		"$/children\tunfiled · home\n" +
+		"$/children\tunassigned · default_parent\n" +
+		"$/children\tunfiled · default_parent\n" +
 		"unfiled/children\t" + feature + " · initial · backlog 2 · board\n" +
 		feature + "/children\t" + first + " · backlog · tree\n" +
 		feature + "/children\t" + second + " · backlog · lanes\n" +
@@ -443,8 +443,8 @@ func TestARemovedFeaturesLeavesReadAsRemoved(t *testing.T) {
 	leaf := filed(t, s.ok("add", feature+"/children", "{title: tree}"))
 	s.ok("rm", feature)
 	want := "$ = /\n" +
-		"$/children\tunassigned · home\n" +
-		"$/children\tunfiled · home\n" +
+		"$/children\tunassigned · default_parent\n" +
+		"$/children\tunfiled · default_parent\n" +
 		"unfiled/children\t" + feature + " · (deleted) · initial · backlog 1 · board\n" +
 		feature + "/children\t" + leaf + " · (deleted) · backlog · tree\n" +
 		integrityRow +

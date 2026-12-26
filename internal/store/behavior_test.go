@@ -54,9 +54,9 @@ func stale(t *testing.T, err error, ref store.Ref, now git.ObjectID) {
 	}
 }
 
-// torn is lit's repository's refs with one ref, which the twin holds,
+// torn is lit's repository's refs with one ref, which the in-memory fake holds,
 // broken, as a ref file git cannot read lists: Broken in every listing the
-// twin lists it in, by the twin's own rule of what a prefix holds, and in
+// in-memory fake lists it in, by the in-memory fake's own rule of what a prefix holds, and in
 // no listing's Heads.
 type torn struct {
 	git.Refs
@@ -87,8 +87,8 @@ func segments(t *testing.T, objects git.Objects, commit git.ObjectID) []git.Entr
 	return es
 }
 
-// TestTheStoresBehavior is the store's behavior, over its twins: logs,
-// segments, publications and refs (architecture.md §3.16). The twins are
+// TestTheStoresBehavior is the store's behavior, over its in-memory fakes: logs,
+// segments, publications and refs (architecture.md §3.16). The in-memory fakes are
 // the disk's by their port contracts, so this suite runs once.
 func TestTheStoresBehavior(t *testing.T) {
 	t.Run("a fresh common dir reads zero refs, zero logs and no stream", func(t *testing.T) {
@@ -261,27 +261,27 @@ func TestTheStoresBehavior(t *testing.T) {
 		}
 	})
 
-	t.Run("a ref whose publication does not read is resealed from 0, and says why", func(t *testing.T) {
+	t.Run("a ref whose publication does not read is resealed from 0 and reports why", func(t *testing.T) {
 		t.Parallel()
 		p := fresh()
 		s := store.Open(ida, p.ports, 64)
 		bs := storetest.Numbered(t, 10, "event")
 		storetest.AppendAll(t, s, bs...)
 		ref := store.WriterRef{Checkout: ida}
-		held, err := gittest.Put(p.objects, []byte("not a commit"))
+		target, err := gittest.Put(p.objects, []byte("not a commit"))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := p.refs.Replace(ref.Name(), git.Absent{}, held); err != nil {
+		if err := p.refs.Replace(ref.Name(), git.Absent{}, target); err != nil {
 			t.Fatal(err)
 		}
 		out := storetest.PublishOwn(t, s)
 		resealed, ok := out.Prior.(store.Resealed)
 		var none store.NoPublication
 		var notLit git.NotLit
-		if !ok || !errors.As(resealed.Why, &none) || none.Commit != held || !errors.As(resealed.Why, &notLit) || notLit.ID != held ||
-			out.Kept != 0 || out.Move != (store.RefReplaced{Previous: held}) {
-			t.Errorf("over a ref holding %s the publish was %+v; want it resealed from 0 for NoPublication of %s, not lit's, the ref replaced", held, out, held)
+		if !ok || !errors.As(resealed.Why, &none) || none.Commit != target || !errors.As(resealed.Why, &notLit) || notLit.ID != target ||
+			out.Kept != 0 || out.Move != (store.RefReplaced{Previous: target}) {
+			t.Errorf("over a ref holding %s the publish was %+v; want it resealed from 0 for NoPublication of %s, not lit's, the ref replaced", target, out, target)
 		}
 		// a clone that fetched lit's repository and holds no log of a
 		other := fetched(p)
@@ -343,7 +343,7 @@ func TestTheStoresBehavior(t *testing.T) {
 		}
 	})
 
-	t.Run("a broken ref is one unreadable stream that hides no other, and its writer's seal says it", func(t *testing.T) {
+	t.Run("a broken ref is one unreadable stream that hides no other, and its writer's seal reports it", func(t *testing.T) {
 		t.Parallel()
 		p := fresh()
 		for _, id := range []store.CheckoutID{ida, idb} {

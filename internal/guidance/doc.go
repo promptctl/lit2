@@ -1,4 +1,4 @@
-// Package guidance is what lit2 says after the data.
+// Package guidance formats contextual workflow hints printed after command output.
 //
 // Its layer in architecture.md §6: moments → resolved handlers → text after
 // the data (§3.12, §5 step 7). A handler binds on a list of moments, where a

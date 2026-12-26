@@ -162,7 +162,7 @@ func (sb sandbox) want(t *testing.T, dir string, status int, args ...string) str
 // one that does not parse and one that does; and once into a stdout whose
 // reader left, as `lit2 --help | head -0` leaves it, which only a process
 // whose fd 1 is that pipe can show: Go's runtime kills it by SIGPIPE
-// unless lit2 asked for the signal.
+// unless lit2 requested the signal.
 func TestSmoke(t *testing.T) {
 	sb := newSandbox(t)
 	broken := checkout(t, sb, "broken", "prefix = [unclosed\n")
@@ -189,7 +189,7 @@ func TestSmoke(t *testing.T) {
 	status, stderr := sb.runTo(t, gone(t), sb.dir, "--help")
 	statuses = append(statuses, status)
 	if status != 0 || stderr != "" {
-		t.Errorf("lit2 --help into a stdout whose reader left: status %d, stderr %q; want 0 and nothing said", status, stderr)
+		t.Errorf("lit2 --help into a stdout whose reader left: status %d, stderr %q; want 0 and empty stderr", status, stderr)
 	}
 
 	var recorded []int
@@ -325,7 +325,7 @@ func TestSmokeAppliesTheWorkspace(t *testing.T) {
 		t.Errorf("committing the version in force: %q", got)
 	}
 	write(withIcebox)
-	if got := lit(0); !strings.Contains(got, first[:7]+" in force · .lit/workspace.toml differs (") || !strings.Contains(got, "unassigned · home") {
+	if got := lit(0); !strings.Contains(got, first[:7]+" in force · .lit/workspace.toml differs (") || !strings.Contains(got, "unassigned · default_parent") {
 		t.Errorf("the board beside an edit, the default still in force:\n%s", got)
 	}
 	lit(1, "config", "commit")
@@ -357,7 +357,7 @@ name = "story"
 
 [levels.2]
 name = "feature"
-home = "unfiled"
+default_parent = "unfiled"
 
 [columns.backlog]
 initial = true

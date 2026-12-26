@@ -23,7 +23,7 @@ import (
 var errSync = errors.New("the disk refused the fsync")
 
 // recorded is the files of base/dir with every fsync recorded in syncs and
-// failed where fail says.
+// failed where fail reports.
 func recorded(base string, syncs *filestest.Syncs, fail func(string) error) files.Disk {
 	return files.At(filestest.Seamed(files.DirAt(base, dir), filestest.Recording(syncs, fail)), files.NewDurability())
 }
@@ -153,7 +153,7 @@ func TestACreatedFileIsNeverAFailure(t *testing.T) {
 	})
 }
 
-func TestACreateThatPlacesNothingSaysTheTempItLeft(t *testing.T) {
+func TestFailedCreateReportsLeftoverTempFile(t *testing.T) {
 	errRemove := errors.New("the directory refused the removal")
 	unremovable := func(seams filestest.Seams) filestest.Seams {
 		seams.Remove = func(*os.Root, string) error { return errRemove }
@@ -209,7 +209,7 @@ func TestEveryDirectoryACreateMakesIsSyncedIntoItsParent(t *testing.T) {
 		})
 	}
 	// a failed parent sync stops no create: the entry is there to every
-	// later step, so the name is placed or found and said not durable
+	// later step, so the name is placed or found and reported not durable
 	for _, before := range []struct {
 		name string
 		made files.Made
@@ -231,7 +231,7 @@ func TestEveryDirectoryACreateMakesIsSyncedIntoItsParent(t *testing.T) {
 
 // One port's sync that failed is answered to every later sync of it,
 // though the disk's next would pass: a write that relies on what the
-// failed sync held is never said durable.
+// failed sync existing is never reported durable.
 func TestAFailedSyncIsAnsweredToEveryLaterSyncOfThePort(t *testing.T) {
 	base := t.TempDir()
 	d := files.DirAt(base, dir)
@@ -284,7 +284,7 @@ func failingOnce(d files.Dir, syncs *filestest.Syncs, why error) files.Dir {
 // The process's one keeper answers a directory's failed sync to every
 // port over that directory, though the port that asks would sync it
 // fine, and to no port over another directory.
-func TestAFailedSyncOfADirectoryIsAnsweredToEveryPortOverIt(t *testing.T) {
+func TestFailedDirectorySyncPropagatesAcrossSharedDurability(t *testing.T) {
 	base := t.TempDir()
 	d, other := files.DirAt(base, dir), files.DirAt(base, files.MustName("other"))
 	mkdir(t, d.Path())
@@ -314,16 +314,16 @@ func TestAFailedSyncOfADirectoryIsAnsweredToEveryPortOverIt(t *testing.T) {
 
 // A sync that passes while another sync of its directory fails answers
 // that failure: the keeper looks again once its fsync returns. The second
-// sync is held in its fsync by a gate while the first fails.
+// sync is existing in its fsync by a gate while the first fails.
 func TestASyncThatPassedBesideAFailedOneAnswersTheFailure(t *testing.T) {
 	base := t.TempDir()
 	d := files.DirAt(base, dir)
 	mkdir(t, d.Path())
 	u := files.NewDurability()
 	reached, release := make(chan struct{}), make(chan struct{})
-	held := filestest.OS()
-	run := held.Sync
-	held.Sync = func(path string, f *os.File) error {
+	existing := filestest.OS()
+	run := existing.Sync
+	existing.Sync = func(path string, f *os.File) error {
 		if path == d.Path() {
 			close(reached)
 			<-release
@@ -333,14 +333,14 @@ func TestASyncThatPassedBesideAFailedOneAnswersTheFailure(t *testing.T) {
 	var syncs filestest.Syncs
 	failing := files.At(failingOnce(d, &syncs, syscall.EIO), u)
 	passed := make(chan error, 1)
-	go func() { passed <- files.At(filestest.Seamed(d, held), u).Sync() }()
+	go func() { passed <- files.At(filestest.Seamed(d, existing), u).Sync() }()
 	<-reached
 	if err := failing.Sync(); !errors.Is(err, syscall.EIO) {
 		t.Fatalf("the failing sync = %v; want EIO", err)
 	}
 	close(release)
 	if err := <-passed; !errors.Is(err, syscall.EIO) {
-		t.Errorf("the sync held while the other failed = %v; want that failure, never durable", err)
+		t.Errorf("the sync existing while the other failed = %v; want that failure, never durable", err)
 	}
 }
 
@@ -374,7 +374,7 @@ func TestACreateReapsItsNamesOtherTempsOnceItIsPlaced(t *testing.T) {
 		name string
 		made files.Made
 	}{{"absent", files.Created}, {"there", files.Existing}} {
-		t.Run("a stale temp is reaped and said, the name "+before.name, func(t *testing.T) {
+		t.Run("a stale temp is reaped and reported, the name "+before.name, func(t *testing.T) {
 			base := t.TempDir()
 			f := files.DirAt(base, dir)
 			if before.made == files.Existing {
@@ -431,12 +431,12 @@ func TestALoserWhoseTempIsReapedFindsTheNameThere(t *testing.T) {
 	base := t.TempDir()
 	f := files.DirAt(base, dir)
 	mkdir(t, f.Path())
-	held, release := make(chan struct{}), make(chan struct{})
+	existing, release := make(chan struct{}), make(chan struct{})
 	var syncs filestest.Syncs
 	seams := filestest.Recording(&syncs, filestest.Passing)
 	seams.Gate = func(path string) {
 		if path == filepath.Join(f.Path(), ".tmp-a-0") {
-			close(held)
+			close(existing)
 			<-release
 		}
 	}
@@ -444,7 +444,7 @@ func TestALoserWhoseTempIsReapedFindsTheNameThere(t *testing.T) {
 	go func() {
 		loser <- files.At(filestest.Seamed(f, seams), files.NewDurability()).CreateOnce(a, []byte("loser"))
 	}()
-	<-held
+	<-existing
 	won := files.At(f, files.NewDurability()).CreateOnce(a, []byte("winner"))
 	if p, ok := won.(files.Placed); !ok || p.Made != files.Created || !slices.Equal(p.Reap.Reaped, []string{".tmp-a-0"}) {
 		t.Errorf("the winner = %#v; want Placed, Created, the loser's .tmp-a-0 reaped", won)
@@ -503,7 +503,7 @@ func TestAnEntryNamedAsATempThatIsNoFileIsRefusedAndKept(t *testing.T) {
 	}
 }
 
-func TestACreateOverAMissingBaseIsRefused(t *testing.T) {
+func TestCreateInMissingBaseDirectoryFails(t *testing.T) {
 	base := filepath.Join(t.TempDir(), "missing")
 	if err := notPlaced(t, files.At(files.DirAt(base, dir), files.NewDurability()).CreateOnce(a, []byte("x"))); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("CreateOnce over a missing base failed with %v; want fs.ErrNotExist", err)
@@ -554,8 +554,8 @@ func TestADirIsSyncedByTheStep(t *testing.T) {
 
 // Every failed sync of a create is in its answer: a parent's and the
 // directory's are of two paths, and a create that places nothing still
-// says the parent's.
-func TestACreateSaysEveryFailedSync(t *testing.T) {
+// reports the parent's.
+func TestCreateReportsEveryFailedSync(t *testing.T) {
 	d := func(base string) files.Dir {
 		return files.DirAt(base, files.MustName("lit")).Sub(files.MustName("log"))
 	}

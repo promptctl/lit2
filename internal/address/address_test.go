@@ -29,7 +29,7 @@ func comment(of events.ItemID) events.Draft {
 
 func made2(e events.Event) events.NewElement { return e.Header().About().(events.NewElement) }
 
-// TestEveryPathFormNamesItsNode: the root, a home, an item by its full id
+// TestEveryPathFormNamesItsNode: the root, a default_parent container, an item by its full id
 // or its segments, a field, a slashed field, a member and a comment each
 // parse to what they name, rendered canonically.
 func TestEveryPathFormNamesItsNode(t *testing.T) {
@@ -46,11 +46,12 @@ func TestEveryPathFormNamesItsNode(t *testing.T) {
 	}{
 		{"/", "/", field.Root{}},
 		{"/children", "/children", field.Root{}},
-		{"unfiled", "unfiled", field.Home{Level: two}},
-		{"unfiled/children", "unfiled/children", field.Home{Level: two}},
+		{"unfiled", "unfiled", field.DefaultParent{Level: two}},
+		{"unfiled/children", "unfiled/children", field.DefaultParent{Level: two}},
 		{"lit-" + seg, "lit-" + seg, field.Node{Level: two}},
 		{feature.ID.String() + "/title", "lit-" + seg + "/title", field.Node{Level: two}},
-		{seg + "/plan/verdict", "lit-" + seg + "/plan/verdict", field.Node{Level: two}},
+		{"/policy/threshold", "/policy/threshold", field.Root{}},
+		{seg + "/blockers", "lit-" + seg + "/blockers", field.Node{Level: two}},
 		{seg + "/labels/ready", "lit-" + seg + "/labels/ready", field.Node{Level: two}},
 		{seg + "/comments", "lit-" + seg + "/comments", field.Node{Level: two}},
 		{seg + "/comments/" + note.Segment().String(), "lit-" + seg + "/comments/" + note.Segment().String(), field.Comment{}},
@@ -99,10 +100,10 @@ func TestAPrincipalNotAMemberNamesNoMember(t *testing.T) {
 	}
 }
 
-// TestAPathThatNamesNothingSaysWhy: each refusal carries its own reason,
+// TestInvalidPathsReturnTypedRefusals: each refusal carries its own reason,
 // and an unknown field lists the rows the place has, which are the rows
 // help prints there.
-func TestAPathThatNamesNothingSaysWhy(t *testing.T) {
+func TestInvalidPathsReturnTypedRefusals(t *testing.T) {
 	s := founded
 	s, ev := mint(t, s, s, 0xa, top(2), [16]byte{0x10})
 	seg := made(ev).Segment().String()
@@ -164,8 +165,8 @@ func TestAPathThatNamesNothingSaysWhy(t *testing.T) {
 		note + "/nope":          {unknownField, "unknown_field"},
 		note + "/title":         {notOnLevel, "not_on_level"},
 		note + "/body/x":        {noElement, "names_no_element"},
-		"/pr/verdict":           {notOnLevel, "not_on_level"},
-		note + "/pr/verdict":    {notOnLevel, "not_on_level"},
+		"/status/reason":        {notOnLevel, "not_on_level"},
+		note + "/status/reason": {notOnLevel, "not_on_level"},
 		seg + "/status/x":       {notOnLevel, "not_on_level"},
 	} {
 		_, r := parse(s, schema, text)
@@ -224,7 +225,7 @@ func TestAnItemTheFoldCannotPlaceIsUnplaced(t *testing.T) {
 // TestADeclaredFieldIsAddressable: a field a workspace version declares is
 // a path with no code change.
 func TestADeclaredFieldIsAddressable(t *testing.T) {
-	text := []byte("prefix = \"lit\"\nclaim_ttl = \"6h\"\n[levels.1]\nname = \"story\"\n[levels.1.fields.points]\nkind = \"enum\"\nvalues = [\"1\", \"2\", \"3\", \"5\", \"8\"]\n[levels.2]\nname = \"feature\"\nhome = \"unfiled\"\n[columns.backlog]\ninitial = true\nnext = [\"done\"]\n[columns.done]\nterminal = true\n")
+	text := []byte("prefix = \"lit\"\nclaim_ttl = \"6h\"\n[levels.1]\nname = \"story\"\n[levels.1.fields.points]\nkind = \"enum\"\nvalues = [\"1\", \"2\", \"3\", \"5\", \"8\"]\n[levels.2]\nname = \"feature\"\ndefault_parent = \"unfiled\"\n[columns.backlog]\ninitial = true\nnext = [\"done\"]\n[columns.done]\nterminal = true\n")
 	declared := must(config.Parse(text, "workspace.toml", running))
 	s := founded
 	s, ev := mint(t, s, s, 0xa, top(1), [16]byte{0x10})

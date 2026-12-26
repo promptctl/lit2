@@ -11,7 +11,7 @@ import (
 	"github.com/promptctl/lit2/internal/events"
 )
 
-// Judgment is one arrival's requirements judged: how many the lists held,
+// Judgment is one arrival's requirements judged: how many the lists stored,
 // and each that does not hold, in list order.
 type Judgment struct {
 	Evaluated int
@@ -183,7 +183,7 @@ func judge(w World, a arrival, whoOf func(events.ItemID) Who) (Judgment, *refusa
 // line is the requirement's line, its items named by name: severity,
 // list, test and the check it was written in, then the value found. An
 // ancestors test names where that value was read: the item that broke a
-// negative test, or for a positive one, which no item held, the item
+// negative test, or for a positive one, which no item stored, the item
 // judged and its ancestors.
 func (r UnmetRequirement) line(name func(Who) string) string {
 	severity := "error"
@@ -231,7 +231,7 @@ func (t Tally) plus(n Tally) Tally {
 
 // echo is what a judgment adds under its change's line: each warning, an
 // unmet error having refused the command, then the counts, and nothing
-// when no list held a requirement.
+// when no list stored a requirement.
 func (j Judgment) echo(name func(Who) string) string {
 	if j.Evaluated == 0 {
 		return ""

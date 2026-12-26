@@ -1,7 +1,7 @@
 // Package filestest is the contract suite the Files port's disk adapter
-// and its twin both pass, run side by side, so one contract is what both
+// and its in-memory fake both pass, run side by side, so one contract is what both
 // are `[LAW:one-source-of-truth]` (D2); and what a test outside files
-// needs of the port: a Dir whose seams it sees or fails, a twin whose
+// needs of the port: a Dir whose seams it sees or fails, an in-memory fake whose
 // writes land but are not durable, and the writes a test arranges state
 // with.
 package filestest
@@ -20,7 +20,7 @@ import (
 )
 
 // Files holds the disk adapter, over a fresh temporary directory, and the
-// twin to the Files contract.
+// in-memory fake to the Files contract.
 func Files(t *testing.T) {
 	t.Run("disk", func(t *testing.T) {
 		contract(t, func(t *testing.T) files.Files {
@@ -177,7 +177,7 @@ func Append(t testing.TB, f files.Files, n files.Name, b []byte) files.Appended 
 	return got
 }
 
-// Memory is an empty directory in process, standing for /memory: for a
+// Memory is an empty directory in process, representing /memory: for a
 // test whose files' paths name nothing it reads.
 func Memory() *files.Memory { return files.NewMemory(files.DirAt("/", files.MustName("memory"))) }
 
@@ -226,7 +226,7 @@ func Recording(s *Syncs, fail func(path string) error) Seams {
 // Passing is a fail that fails no sync.
 func Passing(string) error { return nil }
 
-// Faults is the sync failure a NotDurable twin answers for each call that
+// Faults is the sync failure a NotDurable fake answers for each call that
 // syncs: an Append's, a CreateOnce's, a Sync's, or none where nil.
 type Faults struct{ Append, CreateOnce, Sync error }
 

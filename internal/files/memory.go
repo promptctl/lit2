@@ -7,7 +7,7 @@ import (
 	"sync"
 )
 
-// Memory is Files in process, the twin of Disk, held to the same contract
+// Memory is Files in process, the in-memory fake for Disk, verified against the same contract
 // suite and safe for concurrent use.
 type Memory struct {
 	dir   Dir
@@ -15,7 +15,7 @@ type Memory struct {
 	files map[Name][]byte
 }
 
-// NewMemory is an empty directory in process, standing for d, which names
+// NewMemory is an empty directory in process, representing d, which names
 // its files.
 func NewMemory(d Dir) *Memory { return &Memory{dir: d, files: map[Name][]byte{}} }
 

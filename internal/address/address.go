@@ -28,7 +28,7 @@ type Address struct {
 	Target Target
 }
 
-// Node is what a path names before its field: the root, a home, an item,
+// Node is what a path names before its field: the root, a default_parent container, an item,
 // an element of an item's list, or a member of the policy.
 //
 //sumtype:decl
@@ -37,8 +37,8 @@ type Node interface{ node() }
 // Root is the workspace root, /.
 type Root struct{}
 
-// Home is a level's declared home, by its name.
-type Home struct {
+// DefaultParent is a level's declared default_parent container, by its name.
+type DefaultParent struct {
 	Level events.Level
 	Name  string
 }
@@ -65,11 +65,11 @@ type Principal struct {
 	Rendered string
 }
 
-func (Root) node()      {}
-func (Home) node()      {}
-func (Item) node()      {}
-func (Element) node()   {}
-func (Principal) node() {}
+func (Root) node()          {}
+func (DefaultParent) node() {}
+func (Item) node()          {}
+func (Element) node()       {}
+func (Principal) node()     {}
 
 // Target is what of a node a path names: the whole node, one row of it,
 // or one member of a set.
@@ -104,7 +104,7 @@ func (a Address) String() string {
 	var b strings.Builder
 	switch n := a.Node.(type) {
 	case Root:
-	case Home:
+	case DefaultParent:
 		b.WriteString(n.Name)
 	case Item:
 		b.WriteString(n.Rendered)
@@ -141,18 +141,18 @@ var errPrefixedElement = errors.New("an element id under a prefix")
 // Parse reads one path against the state and the schema:
 //
 //	path  := '/' steps? | node ('/' steps)?
-//	node  := home-name | id
+//	node  := default-parent-name | id
 //	steps := field ('/' member | '/' element ('/' steps)?)?
 //
 // It is the one maker of an Address. A field may itself hold a slash, as
-// pr/verdict does, so the field is the longest run of steps the table has
+// status/reason does, so the field is the longest run of steps the table has
 // a row for, and the step after it a key. An element's key names a node
-// of its own, whose steps are read at its place in turn. Its refusal says
+// of its own, whose steps are read at its place in turn. Its refusal reports
 // why the path names nothing.
 func Parse(v evaluate.View, text string) (Address, Refusal) {
 	st, schema := v.State(), v.Schema()
 	if text == "" {
-		return Address{}, Syntax{Text: text, Why: fmt.Errorf("%w; a path is / or names a home or an item", errEmptyPath)}
+		return Address{}, Syntax{Text: text, Why: fmt.Errorf("%w; a path is / or names a default_parent container or an item", errEmptyPath)}
 	}
 	if text != "/" && strings.HasSuffix(text, "/") || strings.Contains(text, "//") {
 		return Address{}, Syntax{Text: text, Why: fmt.Errorf("%w; a path has no // and does not end in /", errEmptyStep)}
@@ -176,18 +176,18 @@ func Parse(v evaluate.View, text string) (Address, Refusal) {
 	return target(st, schema.Table(), a, it, steps)
 }
 
-// node reads a path's first step: a declared home's name, or an item's id
+// node reads a path's first step: a declared default_parent name, or an item's id
 // bare or under a known prefix.
 func node(st fold.State, schema config.Schema, known events.Prefixes, head string) (Node, field.Place, fold.Item, Refusal) {
 	for n := 2; n <= schema.Levels(); n++ {
-		if lv, _ := schema.Level(n); lv.Home == head {
+		if lv, _ := schema.Level(n); lv.DefaultParent == head {
 			l, _ := events.ParseLevel(n)
-			return Home{Level: l, Name: head}, field.Home{Level: l}, fold.Item{}, nil
+			return DefaultParent{Level: l, Name: head}, field.DefaultParent{Level: l}, fold.Item{}, nil
 		}
 	}
 	short, err := events.ParseShortID(head, known)
 	if err != nil {
-		return nil, nil, fold.Item{}, Syntax{Text: head, Why: fmt.Errorf("%w, nor a home", err)}
+		return nil, nil, fold.Item{}, Syntax{Text: head, Why: fmt.Errorf("%w, nor a default_parent container", err)}
 	}
 	id, err := Resolve(st, short)
 	if err != nil {
@@ -234,7 +234,7 @@ func target(st fold.State, t config.Table, a Address, it fold.Item, steps string
 func keyed(st fold.State, t config.Table, a Address, it fold.Item, path field.Path, r config.Row, steps string) (Address, Refusal) {
 	row, isField := r.(config.FieldRow)
 	if !isField {
-		return Address{}, NoElement{Path: path, Holds: "a verdict"}
+		return Address{}, NoElement{Path: path, Holds: "a check"}
 	}
 	key, rest, deeper := strings.Cut(steps, "/")
 	switch row.Decl.Multi {
@@ -293,8 +293,8 @@ func member(st fold.State, id events.PrincipalID) bool {
 	if !ok {
 		return false
 	}
-	_, held := p.Policy.Role(id)
-	return held
+	_, candidates := p.Policy.Role(id)
+	return candidates
 }
 
 // found is the table's refusal as a path's.

@@ -25,7 +25,7 @@ name = "story"
 
 [levels.2]
 name = "feature"
-home = "unfiled"
+default_parent = "unfiled"
 
 [columns.backlog]
 initial = true
@@ -53,7 +53,7 @@ func refusalsOf(t *testing.T, text string) []Refusal {
 }
 
 // TestDefaultProfileParsesToTheDocumentedModel holds the shipped default to
-// what the design documents say it ships.
+// what the design documents report it ships.
 func TestDefaultProfileParsesToTheDocumentedModel(t *testing.T) {
 	sc, err := Load(assets.DefaultWorkspace.Bytes(), running)
 	if err != nil {
@@ -65,11 +65,11 @@ func TestDefaultProfileParsesToTheDocumentedModel(t *testing.T) {
 	if _, ok := sc.Gate().(NoGate); !ok {
 		t.Errorf("gate = %T, want NoGate", sc.Gate())
 	}
-	wantLevels := []struct{ name, home string }{{"story", ""}, {"feature", "unfiled"}, {"epic", "unassigned"}}
+	wantLevels := []struct{ name, defaultParent string }{{"story", ""}, {"feature", "unfiled"}, {"epic", "unassigned"}}
 	for i, want := range wantLevels {
 		lv, ok := sc.Level(i + 1)
-		if !ok || lv.Name != want.name || lv.Home != want.home {
-			t.Errorf("level %d = %+v, want %s home %q", i+1, lv, want.name, want.home)
+		if !ok || lv.Name != want.name || lv.DefaultParent != want.defaultParent {
+			t.Errorf("level %d = %+v, want %s default_parent %q", i+1, lv, want.name, want.defaultParent)
 		}
 	}
 	if _, ok := sc.Level(4); ok {
@@ -111,14 +111,10 @@ func TestDefaultProfileParsesToTheDocumentedModel(t *testing.T) {
 			t.Errorf("%s is not terminal", name)
 		}
 	}
-	if impl := column(t, g, "impl"); len(impl.Entry()) != 1 || impl.Entry()[0].Severity != Error {
-		t.Errorf("impl's entry = %+v, want plan/verdict=pass at error", impl.Entry())
-	}
-	if review := column(t, g, "review"); review.Entry()[0].Severity != Warning {
-		t.Errorf("review's entry severity = %v, want warning", review.Entry()[0].Severity)
-	}
-	if merge := column(t, g, "merge"); merge.Entry()[0].Test.Atom.String() != "pr/verdict=pass" {
-		t.Errorf("merge's entry = %s", merge.Entry()[0].Test.Atom)
+	for _, colName := range []string{"impl", "review", "merge"} {
+		if col := column(t, g, colName); len(col.Entry()) != 0 {
+			t.Errorf("%s's entry = %+v, want empty", colName, col.Entry())
+		}
 	}
 	if dup := column(t, g, "dup"); dup.Entry()[0].Test.Atom.String() != "status/of" {
 		t.Errorf("dup's entry = %s, want status/of", dup.Entry()[0].Test.Atom)
@@ -167,18 +163,18 @@ func TestRefusalsNameTheirReasonAndKey(t *testing.T) {
 		{"reader-too-old", replace(`prefix = "lit"`, "prefix = \"lit\"\nmin-reader-version = \"9.0.0\""), ReasonReaderTooOld},
 		{"bad-version", replace(`prefix = "lit"`, "prefix = \"lit\"\nmin-reader-version = \"nope\""), ReasonBadVersion},
 		{"bad-prefix", replace(`prefix = "lit"`, `prefix = "Lit"`), ReasonBadPrefix},
-		{"no-levels", replace("[levels.1]\nname = \"story\"\n\n[levels.2]\nname = \"feature\"\nhome = \"unfiled\"\n", ""), ReasonNoLevels},
+		{"no-levels", replace("[levels.1]\nname = \"story\"\n\n[levels.2]\nname = \"feature\"\ndefault_parent = \"unfiled\"\n", ""), ReasonNoLevels},
 		{"level-out-of-range", replace("[levels.2]", "[levels.6]"), ReasonLevelOutOfRange},
 		{"levels-not-contiguous", replace("[levels.2]", "[levels.3]"), ReasonLevelsNotContiguous},
 		{"empty-level-name", replace(`name = "story"`, `name = ""`), ReasonEmptyLevelName},
 		{"duplicate-level-name", replace(`name = "feature"`, `name = "story"`), ReasonDuplicateLevelName},
-		{"home-on-leaf", replace("[levels.1]\nname = \"story\"", "[levels.1]\nname = \"story\"\nhome = \"x\""), ReasonHomeOnLeaf},
-		{"missing-home", replace(`home = "unfiled"`, ""), ReasonMissingHome},
-		{"bad-home", replace(`home = "unfiled"`, `home = "Unfiled"`), ReasonBadHome},
-		{"duplicate-home", replace("[columns.backlog]", "[levels.3]\nname = \"epic\"\nhome = \"unfiled\"\n\n[columns.backlog]"), ReasonDuplicateHome},
-		{"home-collides", replace(`home = "unfiled"`, `home = "story"`), ReasonHomeCollides},
+		{"default-parent-on-leaf", replace("[levels.1]\nname = \"story\"", "[levels.1]\nname = \"story\"\ndefault_parent = \"x\""), ReasonDefaultParentOnLeaf},
+		{"missing-default-parent", replace(`default_parent = "unfiled"`, ""), ReasonMissingDefaultParent},
+		{"bad-default-parent", replace(`default_parent = "unfiled"`, `default_parent = "Unfiled"`), ReasonBadDefaultParent},
+		{"duplicate-default-parent", replace("[columns.backlog]", "[levels.3]\nname = \"epic\"\ndefault_parent = \"unfiled\"\n\n[columns.backlog]"), ReasonDuplicateDefaultParent},
+		{"default-parent-collides", replace(`default_parent = "unfiled"`, `default_parent = "story"`), ReasonDefaultParentCollides},
 		{"bad-field-name", replace(`name = "story"`, "name = \"story\"\n[levels.1.fields.Bad]\nkind = \"text\""), ReasonBadFieldName},
-		{"transition-field-on-a-node", replace(`home = "unfiled"`, "home = \"unfiled\"\n[levels.2.fields.\"status/why\"]\nkind = \"text\""), ReasonBadFieldName},
+		{"transition-field-on-a-node", replace(`default_parent = "unfiled"`, "default_parent = \"unfiled\"\n[levels.2.fields.\"status/why\"]\nkind = \"text\""), ReasonBadFieldName},
 		{"transition-field-named-column", replace(`name = "story"`, "name = \"story\"\n[levels.1.fields.\"status/column\"]\nkind = \"text\""), ReasonBadFieldName},
 		{"transition-field-two-deep", replace(`name = "story"`, "name = \"story\"\n[levels.1.fields.\"status/a/b\"]\nkind = \"text\""), ReasonBadFieldName},
 		{"transition-field-many", replace(`name = "story"`, "name = \"story\"\n[levels.1.fields.\"status/why\"]\nkind = \"enum\"\nvalues = [\"a\"]\nmany = true"), ReasonKindParameter},
@@ -190,7 +186,7 @@ func TestRefusalsNameTheirReasonAndKey(t *testing.T) {
 		{"alias-collides", replace("[columns.done]\nterminal = true", "[columns.done]\nterminal = true\naliases = [\"backlog\"]"), ReasonAliasCollides},
 		{"duplicate-alias", replace("[columns.done]\nterminal = true", "[columns.done]\nterminal = true\naliases = [\"x\"]\n\n[columns.plan]\nnext = [\"done\"]\naliases = [\"x\"]"), ReasonDuplicateAlias},
 		{"template-field-undeclared", replace(`name = "story"`, "name = \"story\"\n[levels.1.template]\nnope = \"x\""), ReasonTemplateFieldUndeclared},
-		{"template-field-unwritten", replace(`name = "story"`, "name = \"story\"\n[levels.1.template]\n\"plan/verdict\" = \"pass\""), ReasonTemplateFieldUnwritten},
+		{"template-field-unwritten", replace(`name = "story"`, "name = \"story\"\n[levels.1.template]\nlevel = \"1\""), ReasonTemplateFieldUnwritten},
 		{"template-sets-a-moves-field", replace(`name = "story"`, "name = \"story\"\n[levels.1.template]\n\"status/reason\" = \"n/a\""), ReasonTemplateFieldUnwritten},
 		{"template-names-a-check", func(s string) string {
 			return replace("[columns.done]", "[checks.ready]\ntests = [{ test = \"description\" }]\n\n[columns.done]")(replace(`name = "story"`, "name = \"story\"\n[levels.1.template]\nready = \"x\"")(s))
@@ -200,7 +196,7 @@ func TestRefusalsNameTheirReasonAndKey(t *testing.T) {
 			return replace(`prefix = "lit"`, "prefix = \"lit\"\nlabels = [\"a\"]")(replace(`name = "story"`, "name = \"story\"\n[levels.1.template]\nlabels = [\"a\", \"a\"]")(s))
 		}, ReasonTemplateValue},
 		{"template-field-not-keyable", replace(`name = "story"`, "name = \"story\"\n[levels.1.template]\ncomments = \"x\""), ReasonTemplateFieldNotKeyable},
-		{"template-field-not-on-level", replace(`home = "unfiled"`, "home = \"unfiled\"\n[levels.2.template]\nstatus = \"backlog\""), ReasonTemplateFieldUndeclared},
+		{"template-field-not-on-level", replace(`default_parent = "unfiled"`, "default_parent = \"unfiled\"\n[levels.2.template]\nstatus = \"backlog\""), ReasonTemplateFieldUndeclared},
 		{"many-enum-value-not-a-name", replace(`name = "story"`, "name = \"story\"\n[levels.1.fields.area]\nkind = \"enum\"\nmany = true\nvalues = [\"Front End\"]"), ReasonKindParameter},
 		{"bad-column-name", replace("[columns.done]", "[columns.Done]"), ReasonBadColumnName},
 		{"initial-and-terminal", replace("[columns.done]\nterminal = true", "[columns.done]\nterminal = true\ninitial = true"), ReasonInitialAndTerm},
@@ -258,7 +254,7 @@ func TestRefusalsNameTheirReasonAndKey(t *testing.T) {
 // 3's template is read as level 3's, so its fault is named beside the gap.
 func TestATemplatePastAMissingLevelIsStillRead(t *testing.T) {
 	text := replace("[levels.2]", "[levels.3]")(minimal)
-	text = replace(`home = "unfiled"`, "home = \"unfiled\"\n[levels.3.template]\nnope = \"x\"")(text)
+	text = replace(`default_parent = "unfiled"`, "default_parent = \"unfiled\"\n[levels.3.template]\nnope = \"x\"")(text)
 	var gap, template bool
 	for _, r := range refusalsOf(t, text) {
 		gap = gap || r.Reason == ReasonLevelsNotContiguous
@@ -320,11 +316,11 @@ points = "3"
 
 [levels.2]
 name = "feature"
-home = "unfiled"
+default_parent = "unfiled"
 
 [levels.3]
 name = "epic"
-home = "unassigned"
+default_parent = "unassigned"
 
 [checks.ready]
 tests = [{ test = "description" }, { test = "labels=ready", scope = "ancestors" }]
@@ -387,16 +383,16 @@ func TestEverySectionParses(t *testing.T) {
 	}
 }
 
-// TestOneLevelFileHasNoHome: a one-level workspace is a flat list of leaves.
-func TestOneLevelFileHasNoHome(t *testing.T) {
-	text := replace("[levels.2]\nname = \"feature\"\nhome = \"unfiled\"\n", "")(minimal)
+// TestOneLevelFileHasNoDefaultParent: a one-level workspace is a flat list of leaves.
+func TestOneLevelFileHasNoDefaultParent(t *testing.T) {
+	text := replace("[levels.2]\nname = \"feature\"\ndefault_parent = \"unfiled\"\n", "")(minimal)
 	s, err := parseText(t, text)
 	if err != nil {
 		t.Fatal(err)
 	}
 	lv, ok := s.Level(1)
-	if !ok || lv.Name != "story" || lv.Home != "" {
-		t.Errorf("the leaf = %+v, want story with no home", lv)
+	if !ok || lv.Name != "story" || lv.DefaultParent != "" {
+		t.Errorf("the leaf = %+v, want story with no default_parent", lv)
 	}
 }
 
@@ -460,12 +456,12 @@ func TestAReaderTooOldSeesOnlyTheGate(t *testing.T) {
 }
 
 // TestTheSameNameOnTwoLevelsIsTwoFields: each level may declare a field of
-// one name with its own kind, and a test's value is held to every one.
+// one name with its own kind, and a test's value is declared to every one.
 func TestTheSameNameOnTwoLevelsIsTwoFields(t *testing.T) {
 	text := replace(`name = "story"`, "name = \"story\"\n[levels.1.fields.points]\nkind = \"number\"")(minimal)
-	text = replace(`home = "unfiled"`, "home = \"unfiled\"\n[levels.2.fields.points]\nkind = \"enum\"\nvalues = [\"1\", \"3\"]")(text)
-	held := replace("[columns.done]\nterminal = true", "[columns.done]\nterminal = true\nentry = [{ test = \"points=3\", severity = \"error\" }]")(text)
-	s, err := parseText(t, held)
+	text = replace(`default_parent = "unfiled"`, "default_parent = \"unfiled\"\n[levels.2.fields.points]\nkind = \"enum\"\nvalues = [\"1\", \"3\"]")(text)
+	declared := replace("[columns.done]\nterminal = true", "[columns.done]\nterminal = true\nentry = [{ test = \"points=3\", severity = \"error\" }]")(text)
+	s, err := parseText(t, declared)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -477,15 +473,15 @@ func TestTheSameNameOnTwoLevelsIsTwoFields(t *testing.T) {
 	if _, ok := feature.(FieldRow).Decl.Kind.(field.Enum); !ok {
 		t.Errorf("level 2's points = %#v, want an enum", feature)
 	}
-	refusals := refusalsOf(t, replace("points=3", "points=2")(held))
+	refusals := refusalsOf(t, replace("points=3", "points=2")(declared))
 	if len(refusals) != 1 || refusals[0].Reason != ReasonAtomValue {
 		t.Errorf("points=2 fits level 1's number and not level 2's enum: refusals = %v, want atom-value", refusals)
 	}
 }
 
-// TestALeafFieldBelowStatusIsOneAMoveCarries: a field declared below
+// TestLeafFieldBelowStatusIsOnTransition: a field declared below
 // status is a transition field, and a column's entry may test it.
-func TestALeafFieldBelowStatusIsOneAMoveCarries(t *testing.T) {
+func TestLeafFieldBelowStatusIsOnTransition(t *testing.T) {
 	text := replace(`name = "story"`, "name = \"story\"\n[levels.1.fields.\"status/resolution\"]\nkind = \"enum\"\nvalues = [\"declined\"]")(minimal)
 	text = replace("[columns.done]\nterminal = true", "[columns.done]\nterminal = true\nentry = [{ test = \"status/resolution=declined\", severity = \"error\" }]")(text)
 	s, err := parseText(t, text)
@@ -513,7 +509,7 @@ func TestAColumnCheckReferenceTakesNoScope(t *testing.T) {
 
 // TestAFaultInACheckIsNamedOnce: a check with a bad test is refused once, at
 // the test, however many checks and columns name it, and nothing that names
-// it is told it names no check.
+// it is recorded it names no check.
 func TestAFaultInACheckIsNamedOnce(t *testing.T) {
 	text := replace("[columns.done]\nterminal = true", "[checks.a]\ntests = [{ check = \"b\" }]\n\n[checks.b]\ntests = [{ test = \"nope\" }]\n\n[columns.done]\nterminal = true\nentry = [{ check = \"b\", severity = \"error\" }]")(minimal)
 	refusals := refusalsOf(t, text)
@@ -536,7 +532,7 @@ func TestATestIsAString(t *testing.T) {
 	}
 }
 
-// TestASectionHasOneKeyPath: every refusal in a home's section names the
+// TestASectionHasOneKeyPath: every refusal in a default_parent's section names the
 // section the way the file writes it.
 func TestASectionHasOneKeyPath(t *testing.T) {
 	text := replace("[columns.backlog]", "[nodes.unfiled.columns.Bad]\nterminal = true\n\n[nodes.unfiled.columns.audit]\nnext = [\"nowhere\"]\n\n[columns.backlog]")(minimal)
@@ -551,22 +547,22 @@ func TestASectionHasOneKeyPath(t *testing.T) {
 	}
 }
 
-// TestARefusedHomeNamesItsLevel: a level's refusal names it by its number,
+// TestRefusedDefaultParentNamesItsLevel: a level's refusal names it by its number,
 // whatever levels around it are missing.
-func TestARefusedHomeNamesItsLevel(t *testing.T) {
-	text := replace("[levels.2]\nname = \"feature\"", "[levels.3]\nname = \"epic\"\nhome = \"unfiled\"\n\n[levels.2]\nname = \"feature\"")(minimal)
-	text = replace("[levels.2]\nname = \"feature\"\nhome = \"unfiled\"\n", "")(text)
-	text = replace("[levels.3]\nname = \"epic\"\nhome = \"unfiled\"\n", "[levels.3]\nname = \"epic\"\nhome = \"story\"\n")(text)
+func TestRefusedDefaultParentNamesItsLevel(t *testing.T) {
+	text := replace("[levels.2]\nname = \"feature\"", "[levels.3]\nname = \"epic\"\ndefault_parent = \"unfiled\"\n\n[levels.2]\nname = \"feature\"")(minimal)
+	text = replace("[levels.2]\nname = \"feature\"\ndefault_parent = \"unfiled\"\n", "")(text)
+	text = replace("[levels.3]\nname = \"epic\"\ndefault_parent = \"unfiled\"\n", "[levels.3]\nname = \"epic\"\ndefault_parent = \"story\"\n")(text)
 	refusals := refusalsOf(t, text)
 	for _, r := range refusals {
-		if r.Reason == ReasonHomeCollides {
-			if r.Key != "levels.3.home" {
-				t.Errorf("home-collides at %s, want levels.3.home", r.Key)
+		if r.Reason == ReasonDefaultParentCollides {
+			if r.Key != "levels.3.default_parent" {
+				t.Errorf("default-parent-collides at %s, want levels.3.default_parent", r.Key)
 			}
 			return
 		}
 	}
-	t.Errorf("refusals = %v, want home-collides", refusals)
+	t.Errorf("refusals = %v, want default-parent-collides", refusals)
 }
 
 // TestFactsCountEveryRequirement: the count of requirements covers the
@@ -594,7 +590,7 @@ func TestTheRootIsAGraphAlone(t *testing.T) {
 }
 
 // TestEachFaultOnce: a key of the wrong type is refused for its type, and
-// nothing else is said about the value it does not have.
+// nothing else is reported about the value it does not have.
 func TestEachFaultOnce(t *testing.T) {
 	cases := map[string]string{
 		"a link kind that is not a string": replace("[columns.backlog]", "[links.x]\nkind = 5\nbetween = [[1, 1]]\n\n[columns.backlog]")(minimal),
@@ -624,26 +620,26 @@ func TestEachFaultOnce(t *testing.T) {
 	noColumns := minimal[:strings.Index(minimal, "[columns.backlog]")]
 	for _, r := range refusalsOf(t, noColumns) {
 		if r.Reason == ReasonMissingKey {
-			t.Errorf("a file with no columns says so as the graph's faults, not also as missing-key: %v", r)
+			t.Errorf("a file with no columns reports the graph's faults, not also as missing-key: %v", r)
 		}
 	}
 }
 
-// TestAHomeIsAHomeWhateverItsName: a section keyed by a declared home is that
-// home's, even when the name could also be read as an item id.
-func TestAHomeIsAHomeWhateverItsName(t *testing.T) {
-	text := replace(`home = "unfiled"`, `home = "`+anItem+`"`)(minimal)
+// TestDefaultParentAcceptsAnyValidName: a section keyed by a declared default_parent is that
+// default_parent's, even when the name could also be read as an item id.
+func TestDefaultParentAcceptsAnyValidName(t *testing.T) {
+	text := replace(`default_parent = "unfiled"`, `default_parent = "`+anItem+`"`)(minimal)
 	text = replace("[columns.backlog]", "[nodes."+anItem+"]\nclaim_ttl = \"1h\"\n\n[columns.backlog]")(text)
 	s, err := parseText(t, text)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := s.Sections()[HomeNode(anItem)]; !ok {
-		t.Errorf("sections = %v, want the home %s's", s.Sections(), anItem)
+	if _, ok := s.Sections()[DefaultParentNode(anItem)]; !ok {
+		t.Errorf("sections = %v, want the default_parent %s's", s.Sections(), anItem)
 	}
 }
 
-// anItem is an item's full id that is also a home's name.
+// anItem is an item's full id that is also a default_parent's name.
 const anItem = "k7k20000000000000000000000"
 
 // TestAnItemKeyIsItsFullID: a section names its item by the full id, its one

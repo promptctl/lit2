@@ -8,7 +8,7 @@ import (
 // The store's seams for its own tests alone: the handle DiskPorts made,
 // for the subtests that write a log's raw bytes, and a gate around it;
 // lit's repository behind the ports; and where both live on disk, for the
-// tests that ask git and the filesystem.
+// tests that query git and the filesystem.
 
 // FilesOf is the files handle p's store runs over.
 func FilesOf(p Ports) files.Files { return p.files }

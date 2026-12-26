@@ -78,7 +78,7 @@ func Replay(e Env, f Founding, scans []store.Scanned) Folded {
 	checked := check(e, located)
 	facts.Checked = len(checked)
 	for _, c := range checked {
-		facts.Verdicts.count(c.verdict)
+		facts.Signatures.count(c.sigResult)
 		var out Outcome
 		s, out = e.registry.step(s, c)
 		facts.count(out)
@@ -109,7 +109,7 @@ func rank(b events.Body) int {
 }
 
 // FoldFacts is what one fold did, for the command event: every scalar count
-// is present and zero when zero, and Carried and Unapplied list every reason,
+// is present and zero when zero, and Rejected and Unapplied list every reason,
 // so a fold of nothing reads records=0 and no fold leaves no facts
 // `[LAW:nothing-unseen]`. Unread is keyed by the kinds and reasons read.
 type FoldFacts struct {
@@ -118,13 +118,13 @@ type FoldFacts struct {
 	Records, Torn, Duplicates int
 	Decoded                   DecodeCounts
 	// Checked is the signatures verified.
-	Checked  int
-	Verdicts VerdictCounts
-	// Applied is the events whose rules applied; Carried and Unapplied
+	Checked    int
+	Signatures SignatureCounts
+	// Applied is the events whose rules applied; Rejected and Unapplied
 	// count the others by reason.
-	Applied            int
-	Carried, Unapplied map[string]int
-	Counts             StateCounts
+	Applied             int
+	Rejected, Unapplied map[string]int
+	Counts              StateCounts
 }
 
 // DecodeCounts is the records by what decoding made of them; Unread is
@@ -135,8 +135,8 @@ type DecodeCounts struct {
 	Erased, Uncommitted, Malformed int
 }
 
-// VerdictCounts is the signature verdicts of the events folded.
-type VerdictCounts struct{ Valid, Invalid, UnknownSuite int }
+// SignatureCounts is the signature check results of the events folded.
+type SignatureCounts struct{ Valid, Invalid, UnknownSuite int }
 
 // StateCounts is the folded state's size and its contradictions; Versions
 // is every apply folded, and Contending the live ones holding a blob
@@ -157,10 +157,10 @@ type PolicyCounts struct {
 }
 
 func newFacts() FoldFacts {
-	f := FoldFacts{Decoded: DecodeCounts{Unread: map[string]int{}}, Carried: map[string]int{}, Unapplied: map[string]int{}}
+	f := FoldFacts{Decoded: DecodeCounts{Unread: map[string]int{}}, Rejected: map[string]int{}, Unapplied: map[string]int{}}
 	for _, r := range []Reason{BadSignature{}, UnknownSuite{}, NoPolicyInForce{}, NotTheFounding{}, CitesFutureVersion{},
 		VersionRegressed{}, Unauthorized{}, NotAnApprover{}, UnknownProposal{}, Inadmissible{}, NotAMemberWrote{}} {
-		f.Carried[ReasonName(r)] = 0
+		f.Rejected[ReasonName(r)] = 0
 	}
 	for _, w := range []UnappliedWhy{Unread{}, Erased{}, Uncommitted{}, Misaddressed{}} {
 		f.Unapplied[WhyName(w)] = 0
@@ -181,8 +181,8 @@ func (d *DecodeCounts) count(e events.Event) {
 	}
 }
 
-func (v *VerdictCounts) count(verdict events.SignatureVerdict) {
-	switch verdict {
+func (v *SignatureCounts) count(res events.SignatureResult) {
+	switch res {
 	case events.Valid:
 		v.Valid++
 	case events.Invalid:
@@ -196,14 +196,14 @@ func (f *FoldFacts) count(o Outcome) {
 	switch o := o.(type) {
 	case Applied:
 		f.Applied++
-	case CarriedFor:
-		f.Carried[ReasonName(o.Why)]++
-	case LeftFor:
+	case RejectedFor:
+		f.Rejected[ReasonName(o.Why)]++
+	case UnappliedFor:
 		f.Unapplied[WhyName(o.Why)]++
 	}
 }
 
-// ReasonName is a carried reason's wire name.
+// ReasonName is a rejection reason's wire name.
 func ReasonName(r Reason) string {
 	switch r.(type) {
 	case BadSignature:
@@ -285,7 +285,7 @@ func countsOf(s State) StateCounts {
 		c.Versions, c.Contending = len(w.Applied), len(w.Contending)
 	}
 	switch p := s.Policy().(type) {
-	case Unenrolled, FoundingAbsent, FoundedUnread, FoundingCarried:
+	case Unenrolled, FoundingAbsent, FoundedUnread, FoundingRejected:
 	case Enrolled:
 		c.Policy = PolicyCounts{Enrolled: true, Version: p.Policy.Version(), Members: len(p.Policy.Members())}
 	}

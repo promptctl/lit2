@@ -15,8 +15,8 @@ import (
 	"github.com/promptctl/lit2/internal/store/storetest"
 )
 
-// An append that places no log says what its create left.
-func TestAnAppendThatPlacesNoLogSaysItsCreatesTemp(t *testing.T) {
+// An append that places no log msg what its create left.
+func TestFailedLogCreateReportsLeftoverTempFile(t *testing.T) {
 	logs := files.DirAt(t.TempDir(), files.MustName("log"))
 	if err := files.NewDurability().Make(logs); err != nil {
 		t.Fatal(err)
@@ -40,9 +40,9 @@ func TestAnAppendThatPlacesNoLogSaysItsCreatesTemp(t *testing.T) {
 	}
 }
 
-// A log create's temp that no create of its name reaped is said by the
+// A log create's temp that no create of its name reaped is reported by the
 // store, never dropped.
-func TestTheStoreSaysTheLogsTemps(t *testing.T) {
+func TestStoreTempsListsLeftoverLogTempFiles(t *testing.T) {
 	base := t.TempDir()
 	logs := files.DirAt(base, files.MustName("log"))
 	if err := files.NewDurability().Make(logs); err != nil {
@@ -54,6 +54,6 @@ func TestTheStoreSaysTheLogsTemps(t *testing.T) {
 	}
 	got, err := store.RepositoryInMemory(files.At(logs, files.NewDurability()), storetest.Entropy(3)).Temps()
 	if err != nil || !slices.Equal(got, []string{temp}) {
-		t.Errorf("Temps = %v, %v; want the temp %s said", got, err, temp)
+		t.Errorf("Temps = %v, %v; want the temp %s reported", got, err, temp)
 	}
 }

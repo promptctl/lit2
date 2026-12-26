@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-// KeyPath is where in a workspace file a fault is: `levels.2.home`,
+// KeyPath is where in a workspace file a fault is: `levels.2.default_parent`,
 // `columns.impl.entry[0].test`, `nodes.unfiled.columns.audit.next`.
 type KeyPath string
 
@@ -26,16 +26,16 @@ const (
 	ReasonBadPrefix    Reason = "bad-prefix"
 
 	// Levels.
-	ReasonNoLevels            Reason = "no-levels"
-	ReasonLevelOutOfRange     Reason = "level-out-of-range"
-	ReasonLevelsNotContiguous Reason = "levels-not-contiguous"
-	ReasonEmptyLevelName      Reason = "empty-level-name"
-	ReasonDuplicateLevelName  Reason = "duplicate-level-name"
-	ReasonHomeOnLeaf          Reason = "home-on-leaf"
-	ReasonMissingHome         Reason = "missing-home"
-	ReasonBadHome             Reason = "bad-home"
-	ReasonDuplicateHome       Reason = "duplicate-home"
-	ReasonHomeCollides        Reason = "home-collides"
+	ReasonNoLevels               Reason = "no-levels"
+	ReasonLevelOutOfRange        Reason = "level-out-of-range"
+	ReasonLevelsNotContiguous    Reason = "levels-not-contiguous"
+	ReasonEmptyLevelName         Reason = "empty-level-name"
+	ReasonDuplicateLevelName     Reason = "duplicate-level-name"
+	ReasonDefaultParentOnLeaf    Reason = "default-parent-on-leaf"
+	ReasonMissingDefaultParent   Reason = "missing-default-parent"
+	ReasonBadDefaultParent       Reason = "bad-default-parent"
+	ReasonDuplicateDefaultParent Reason = "duplicate-default-parent"
+	ReasonDefaultParentCollides  Reason = "default-parent-collides"
 
 	// Fields.
 	ReasonBadFieldName      Reason = "bad-field-name"
@@ -67,9 +67,9 @@ const (
 	ReasonNoInitial      Reason = "no-initial"
 	ReasonManyInitial    Reason = "many-initial"
 	ReasonNoTerminal     Reason = "no-terminal"
-	// A version that drops a column tickets are in, with no alias saying
+	// A version that drops a column tickets are in, with no alias reporting
 	// where they go (§3.5).
-	ReasonColumnHeld Reason = "column-held"
+	ReasonColumnInUse Reason = "column-in-use"
 
 	// Requirements and checks.
 	ReasonBadAtom         Reason = "bad-atom"

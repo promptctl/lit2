@@ -9,7 +9,7 @@ import (
 
 // Memory is lit's repository in process: every object under the id lit's
 // encoding computes, which gittest holds to the id git computes, and refs
-// in a map under git's rules. It is the twin of Repository, held to the
+// in a map under git's rules. It is the in-memory fake for Repository, verified against the
 // same contract suites, and safe for concurrent use as the repository on
 // disk is.
 type Memory struct{ repo }
@@ -59,7 +59,7 @@ func (m *memory) write(objs []object) ([]ObjectID, error) {
 	return ids, nil
 }
 
-// list never holds a broken ref: the twin's refs are a map, never a file.
+// list never holds a broken ref: the in-memory fake's refs are a map, never a file.
 func (m *memory) list(prefix RefName) (Listing, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -73,7 +73,7 @@ func (m *memory) list(prefix RefName) (Listing, error) {
 }
 
 // replace refuses as git update-ref does: a ref that no longer is what
-// from says, and a name that is a directory of another ref, or has one as
+// from reports, and a name that is a directory of another ref, or has one as
 // its directory, as git's refs, which are paths, cannot hold both.
 func (m *memory) replace(name RefName, from Was, to ObjectID) error {
 	m.mu.Lock()
@@ -86,7 +86,7 @@ func (m *memory) replace(name RefName, from Was, to ObjectID) error {
 	if now != from {
 		return Moved{Name: name, From: from, Now: now}
 	}
-	// untyped, as git's own refusal of it is, so the twin gives no
+	// untyped, as git's own refusal of it is, so the in-memory fake gives no
 	// identity the disk repository cannot
 	for n := range m.refs {
 		if n != name && (under(n, name) || under(name, n)) {

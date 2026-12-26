@@ -12,7 +12,7 @@ import (
 // shows by the path it now renders as, each arrival followed by its
 // judgment's warnings and counts. minted is nil under --dry-run, and
 // then a new item shows as (new N), the Nth the command creates, and a new
-// comment as (new), and the echo ends saying nothing was
+// comment as (new), and the echo ends reporting nothing was
 // written. It is the one renderer of a change `[LAW:single-enforcer]`.
 func Echo(w World, c Compiled, minted []events.Event) string {
 	about := drafted(c.Drafts, minted)
@@ -69,12 +69,12 @@ func Echo(w World, c Compiled, minted []events.Event) string {
 			fmt.Fprintf(&b, "+ %s/%s/%s\n", who(ch.Who), ch.Path, key)
 		case Proposed:
 			fmt.Fprintf(&b, "~ policy version %d proposed as %s: %s\n", ch.Base+1, shortDigest(ch.Digest), writes(w, ch.Writes))
-			// the approval the same command gives says what became of it
+			// the approval the same command gives reports what became of it
 			if i+1 == len(c.Changes) || c.Changes[i+1] != Change(Approved{Digest: ch.Digest, Base: ch.Base}) {
-				b.WriteString(w.standing(ch.Digest, ch.Base))
+				b.WriteString(w.proposalStatus(ch.Digest, ch.Base))
 			}
 		case Approved:
-			fmt.Fprintf(&b, "+ /%s/%s\n%s", approvalsPath, shortDigest(ch.Digest), w.standing(ch.Digest, ch.Base))
+			fmt.Fprintf(&b, "+ /%s/%s\n%s", approvalsPath, shortDigest(ch.Digest), w.proposalStatus(ch.Digest, ch.Base))
 		}
 	}
 	if minted == nil {

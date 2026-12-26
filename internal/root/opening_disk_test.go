@@ -49,15 +49,15 @@ func TestAMintedCheckoutOpensItsStoreUnderTheCommonDir(t *testing.T) {
 		if !located || !opens || in.Checkout.Format != want {
 			t.Fatalf("a minted checkout is %#v and opens %#v; want its store, format %s", p, command.OpeningAt(p), want)
 		}
-		if got := appendOne(t, disk.writerOf(o).store, twinID); !slices.Equal(got, []string{"an event"}) {
+		if got := appendOne(t, disk.writerOf(o).store, harnessID); !slices.Equal(got, []string{"an event"}) {
 			t.Errorf("the opened store reads back %v", got)
 		}
 		// the store is the common dir's: one opened from the common dir
 		// alone reads the append, from its log, since nothing is published
 		alone := git.Checkout{CommonDir: in.Checkout.CommonDir, Format: in.Checkout.Format}
 		h, err := store.Open(store.CheckoutID{0xff}, store.DiskPorts(gittest.Runner(t), alone, rand.Reader, files.NewDurability()), store.DefaultSegmentBound).Heads()
-		if err != nil || h.LogsRead != 1 || len(h.Streams) != 1 || h.Streams[0].Ref != (store.WriterRef{Checkout: twinID}) {
-			t.Errorf("the store of the common dir alone holds %+v, %v; want the append in twinID's log", h, err)
+		if err != nil || h.LogsRead != 1 || len(h.Streams) != 1 || h.Streams[0].Ref != (store.WriterRef{Checkout: harnessID}) {
+			t.Errorf("the store of the common dir alone holds %+v, %v; want the append in harnessID's log", h, err)
 		}
 	}
 }

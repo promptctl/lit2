@@ -64,7 +64,7 @@ func made(r Row) Command {
 }
 
 // Every row of lit2's command line parses, by its name, to the command
-// its own Make makes, asked under that name, and --help names it with its
+// its own Make makes, parsedSummary under that name, and --help names it with its
 // summary: a row added, renamed or regrouped is covered with no edit here.
 func TestEveryRowParsesToItsCommandUnderItsName(t *testing.T) {
 	c := Lit2()
@@ -72,8 +72,8 @@ func TestEveryRowParsesToItsCommandUnderItsName(t *testing.T) {
 	for _, r := range c.rows {
 		args := append(r.Name.Words(), operandsFor(r.Operands)...)
 		p, err := Parse(c, args)
-		if err != nil || p.Asked.Name != r.Name || !reflect.DeepEqual(p.Command, made(r)) {
-			t.Errorf("Parse(%q) = %#v, %v; want %#v asked as %s", args, p, err, made(r), r.Name)
+		if err != nil || p.Summary.Name != r.Name || !reflect.DeepEqual(p.Command, made(r)) {
+			t.Errorf("Parse(%q) = %#v, %v; want %#v summarized as %s", args, p, err, made(r), r.Name)
 		}
 		if !helpLine(help, r) {
 			t.Errorf("--help has no line of %s with its summary %q", r.Name, r.Summary)
@@ -109,7 +109,7 @@ func TestOperandsAndFlagsParseIntoTheCommand(t *testing.T) {
 	}
 }
 
-func TestHelpIsAskedForAnywhere(t *testing.T) {
+func TestHelpFlagOverridesAnywhere(t *testing.T) {
 	for _, args := range [][]string{{"--help"}, {"get", "x", "--help"}, {"--help", "frobnicate"}, {"admin", "--help"}, {"--bogus", "--help"}, {"get", "--bogus", "--help"}} {
 		if got, err := parse(args...); err != nil || got != (Help{}) {
 			t.Errorf("Parse(%q) = %#v, %v; want Help", args, got, err)
@@ -230,7 +230,7 @@ func TestHelpsFieldsAreTheTablesRows(t *testing.T) {
 
 // The table is the parser: one more row parses and is helped with no other
 // edit `[LAW:composability]`.
-func TestOneMoreRowIsParsedHelpedAndAskedUnderItsName(t *testing.T) {
+func TestAdditionalCommandRowParsesAndRendersHelp(t *testing.T) {
 	c := Lit2()
 	show := Row{Name: commandname.Verb("show"), Operands: TakesPaths{Make: func(p []PathText) Command { return Get{paths: p} }}, Summary: "read, by another name"}
 	// a command handed --dry-run, which it takes by its shape alone
@@ -242,19 +242,19 @@ func TestOneMoreRowIsParsedHelpedAndAskedUnderItsName(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := Parse(more, []string{"show", "x"})
-	if err != nil || got.Asked.Name != show.Name || !reflect.DeepEqual(got.Command, Get{paths: []PathText{"x"}}) {
-		t.Errorf("show x = %#v, %v; want a get asked as show", got, err)
+	if err != nil || got.Summary.Name != show.Name || !reflect.DeepEqual(got.Command, Get{paths: []PathText{"x"}}) {
+		t.Errorf("show x = %#v, %v; want a get summarized as show", got, err)
 	}
 	got, err = Parse(more, []string{"erase", "x", "--dry-run"})
-	if err != nil || got.Asked.Name != erase.Name || !reflect.DeepEqual(got.Command, Rm{paths: []PathText{"x"}, flags: Flags{DryRun: true}}) {
-		t.Errorf("erase x --dry-run = %#v, %v; want a dry rm asked as erase", got, err)
+	if err != nil || got.Summary.Name != erase.Name || !reflect.DeepEqual(got.Command, Rm{paths: []PathText{"x"}, flags: Flags{DryRun: true}}) {
+		t.Errorf("erase x --dry-run = %#v, %v; want a dry rm summarized as erase", got, err)
 	}
 	if _, err := Parse(more, []string{"show", "x", "--dry-run"}); !errors.Is(err, errNoDryRun) || !strings.Contains(err.Error(), "rm, erase") {
 		t.Errorf("show x --dry-run = %v; want errNoDryRun, listing the commands with a dry run, erase among them", err)
 	}
 	got, err = Parse(more, []string{"admin", "ping"})
-	if err != nil || got.Asked.Name != ping.Name || got.Command != (probe{}) {
-		t.Errorf("admin ping = %#v, %v; want the new kind asked as admin ping", got, err)
+	if err != nil || got.Summary.Name != ping.Name || got.Command != (probe{}) {
+		t.Errorf("admin ping = %#v, %v; want the new kind summarized as admin ping", got, err)
 	}
 	if help := HelpText(more, ActiveFields{Table: fields(t)}); !strings.Contains(help, show.Summary) || !strings.Contains(help, "admin ping") {
 		t.Errorf("--help does not name the new rows:\n%s", help)
@@ -326,8 +326,8 @@ func TestTheSummaryKeepsThePathsAsTyped(t *testing.T) {
 		if !takesPaths && !takesPairs {
 			continue
 		}
-		if !slices.Equal(p.Asked.Paths, []PathText{"x"}) {
-			t.Errorf("%s: the summary's paths are %v after the command's changed; want [x], as typed", r.Name, p.Asked.Paths)
+		if !slices.Equal(p.Summary.Paths, []PathText{"x"}) {
+			t.Errorf("%s: the summary's paths are %v after the command's changed; want [x], as typed", r.Name, p.Summary.Paths)
 		}
 		if !reflect.DeepEqual(p.Command, made(r)) {
 			t.Errorf("%s: the command is %#v after what it handed out changed; want %#v", r.Name, p.Command, made(r))
@@ -355,10 +355,10 @@ func TestTheProseAroundTheRowsFollowsThem(t *testing.T) {
 	help := HelpText(renamed, NoFields{Why: "none"})
 	for _, want := range []string{"lit2 admin <command>", "lit2 config <command>", "lit2 team <command>", "lit2 alone is read /: everything", helpFlag, dryRunFlag} {
 		if !strings.Contains(help, want) {
-			t.Errorf("--help does not say %q:\n%s", want, help)
+			t.Errorf("--help does not include %q:\n%s", want, help)
 		}
 	}
-	if p, err := Parse(renamed, nil); err != nil || p.Asked.Name != read {
+	if p, err := Parse(renamed, nil); err != nil || p.Summary.Name != read {
 		t.Errorf("a bare lit2 = %#v, %v; want the renamed row", p, err)
 	}
 	_, err = Parse(renamed, []string{"read", "x", "--frob"})
@@ -367,16 +367,16 @@ func TestTheProseAroundTheRowsFollowsThem(t *testing.T) {
 	}
 }
 
-// TestHelpWithNoVersionSaysWhy: with no version in force there is no field
-// table to print, and help says why in its place.
-func TestHelpWithNoVersionSaysWhy(t *testing.T) {
+// TestHelpWithoutActiveVersionExplainsWhy: with no version in force there is no field
+// table to print, and help out why in its place.
+func TestHelpWithoutActiveVersionExplainsWhy(t *testing.T) {
 	help := HelpText(Lit2(), NoFields{Why: "no version in force"})
 	if strings.Contains(help, "fields of ") || !strings.Contains(help, "fields: no version in force") {
 		t.Errorf("help with no version:\n%s", help)
 	}
 }
 
-// classed is a failure of one class, standing in for any layer's.
+// classed is a failure of one class, representing any layer's.
 type classed reason.Class
 
 func (c classed) Error() string       { return "a failure" }
@@ -394,12 +394,12 @@ func TestExitCodeIsTheClassContract(t *testing.T) {
 		reason.ClassEnvironment: 78,
 	} {
 		if got := ExitCode(Failed{Failure: classed(class)}); got != want || got == Unrecorded {
-			t.Errorf("a %s failure exits %d; want %d, never %d, which says the run is unrecorded", class, got, want, Unrecorded)
+			t.Errorf("a %s failure exits %d; want %d, never %d, which out the run is unrecorded", class, got, want, Unrecorded)
 		}
 	}
 }
 
-func TestReportSaysTheReasonAndTheError(t *testing.T) {
+func TestReportFormatsReasonAndError(t *testing.T) {
 	if got := Report(Done{}); got != "" {
 		t.Errorf("Done reports %q; want nothing", got)
 	}
@@ -418,19 +418,19 @@ func TestSummaryCountsValuesNeverHoldsThem(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := p.Asked; got.Name != commandname.Set() || !reflect.DeepEqual(got.Paths, []PathText{"x/status", "y/title"}) || got.Values != 2 {
-		t.Errorf("set is asked as %#v; want set, both paths, two values", got)
+	if got := p.Summary; got.Name != commandname.Set() || !reflect.DeepEqual(got.Paths, []PathText{"x/status", "y/title"}) || got.Values != 2 {
+		t.Errorf("set is summarized as %#v; want set, both paths, two values", got)
 	}
 }
 
-// Every flag scan takes is said by --help, with what it does, and listed
+// Every flag scan takes is reported by --help, with what it does, and listed
 // by the refusal of a flag it does not take.
-func TestHelpAndTheUnknownFlagSayEveryFlag(t *testing.T) {
+func TestHelpAndUnknownFlagListAllFlags(t *testing.T) {
 	help := HelpText(Lit2(), NoFields{Why: "none"})
 	_, err := parse("get", "x", "--frob")
 	for _, f := range theFlags() {
 		if !strings.Contains(help, f.name+" "+f.does) {
-			t.Errorf("--help does not say %s %s", f.name, f.does)
+			t.Errorf("--help does not include %s %s", f.name, f.does)
 		}
 		if !errors.Is(err, errUnknownFlag) || !strings.Contains(err.Error(), f.name) {
 			t.Errorf("an unknown flag is refused with %v; want it to list %s", err, f.name)
@@ -450,10 +450,10 @@ func TestACommandLineHoldsWhatItChecked(t *testing.T) {
 	rows[0].Name = commandname.Verb("admin")
 	bare.Operands[0] = "changed"
 	c.Bare().Operands[0] = "changed"
-	if p, err := Parse(c, []string{"admin", "init"}); err != nil || p.Asked.Name != commandname.Init() {
+	if p, err := Parse(c, []string{"admin", "init"}); err != nil || p.Summary.Name != commandname.Init() {
 		t.Errorf("admin init after its rows changed = %#v, %v; want admin init", p, err)
 	}
-	if p, err := Parse(c, nil); err != nil || !slices.Equal(p.Asked.Paths, []PathText{"/"}) {
+	if p, err := Parse(c, nil); err != nil || !slices.Equal(p.Summary.Paths, []PathText{"/"}) {
 		t.Errorf("a bare lit2 after its operands changed = %#v, %v; want get /", p, err)
 	}
 }

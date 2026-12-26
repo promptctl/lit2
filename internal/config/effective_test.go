@@ -8,7 +8,7 @@ import (
 )
 
 // layered is fullFile, parsed: the root alone, a section that adds review,
-// and a home whose claim lifetime is its own.
+// and a default_parent whose claim lifetime is its own.
 func layered(t *testing.T) Schema {
 	t.Helper()
 	s, err := parseText(t, fullFile)
@@ -28,7 +28,7 @@ func itemNode(t *testing.T, id string) NodeKey {
 }
 
 // TestEffectiveRootAlone: an item with no section reads the root's columns and
-// the root's claim lifetime, and every value says it came from the root.
+// the root's claim lifetime, and every value reports it came from the root.
 func TestEffectiveRootAlone(t *testing.T) {
 	e, err := layered(t).Effective(nil)
 	if err != nil {
@@ -49,8 +49,8 @@ func TestEffectiveRootAlone(t *testing.T) {
 // origin named, and a section's claim lifetime takes precedence over the root's.
 func TestEffectiveSectionAddsAColumn(t *testing.T) {
 	s := layered(t)
-	// review's next names audit, which the home declares, so the home is in the ancestry.
-	a := Ancestry{itemNode(t, anItem), HomeNode("unfiled")}
+	// review's next names audit, which the default_parent declares, so the default_parent is in the ancestry.
+	a := Ancestry{itemNode(t, anItem), DefaultParentNode("unfiled")}
 	e, err := s.Effective(a)
 	if err != nil {
 		t.Fatal(err)
@@ -65,30 +65,30 @@ func TestEffectiveSectionAddsAColumn(t *testing.T) {
 	if origin, ok := e.ColumnOrigin["review"].(SectionOrigin); !ok || origin.Key != a[0] {
 		t.Errorf("review's origin = %#v, want the item's section", e.ColumnOrigin["review"])
 	}
-	// The item's section declares no claim_ttl, so the home's 2h is the nearest one that does.
+	// The item's section declares no claim_ttl, so the default_parent's 2h is the nearest one that does.
 	if e.ClaimTTL.String() != "2h0m0s" {
-		t.Errorf("claim_ttl = %s, want the home's 2h", e.ClaimTTL)
+		t.Errorf("claim_ttl = %s, want the default_parent section's 2h", e.ClaimTTL)
 	}
 }
 
-// TestEffectiveHomeClaimLifetime: a declared home's section sets the claim
-// lifetime and says so.
-func TestEffectiveHomeClaimLifetime(t *testing.T) {
-	e, err := layered(t).Effective(Ancestry{HomeNode("unfiled")})
+// TestEffectiveDefaultParentClaimLifetime: a declared default_parent's section sets the claim
+// lifetime and reports so.
+func TestEffectiveDefaultParentClaimLifetime(t *testing.T) {
+	e, err := layered(t).Effective(Ancestry{DefaultParentNode("unfiled")})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if e.ClaimTTL.String() != "2h0m0s" {
-		t.Errorf("claim_ttl = %s, want the home's 2h", e.ClaimTTL)
+		t.Errorf("claim_ttl = %s, want the default_parent section's 2h", e.ClaimTTL)
 	}
-	if origin, ok := e.TTLOrigin.(SectionOrigin); !ok || origin.Key != HomeNode("unfiled") {
+	if origin, ok := e.TTLOrigin.(SectionOrigin); !ok || origin.Key != DefaultParentNode("unfiled") {
 		t.Errorf("TTLOrigin = %#v, want the unfiled section", e.TTLOrigin)
 	}
 }
 
 // TestEffectiveNextReachesAcrossAncestors: review's next names audit, which
-// only the home declares. The item resolves under the full ancestry and is
-// refused without the home on it.
+// only the default_parent declares. The item resolves under the full ancestry and is
+// refused without the default_parent on it.
 func TestEffectiveNextReachesAcrossAncestors(t *testing.T) {
 	s := layered(t)
 	item := itemNode(t, anItem)
@@ -100,7 +100,7 @@ func TestEffectiveNextReachesAcrossAncestors(t *testing.T) {
 	if refused.Refusals[0].Reason != ReasonNextUndeclared {
 		t.Errorf("reason = %s, want next-target-undeclared", refused.Refusals[0].Reason)
 	}
-	e, err := s.Effective(Ancestry{item, HomeNode("unfiled")})
+	e, err := s.Effective(Ancestry{item, DefaultParentNode("unfiled")})
 	if err != nil {
 		t.Fatalf("under the full ancestry it resolves: %v", err)
 	}
@@ -117,7 +117,7 @@ func TestEffectiveSecondInitialIsRefused(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a section's initial column parses: %v", err)
 	}
-	_, err = s.Effective(Ancestry{HomeNode("unfiled")})
+	_, err = s.Effective(Ancestry{DefaultParentNode("unfiled")})
 	var refused *ResolutionRefused
 	if !errors.As(err, &refused) {
 		t.Fatalf("want a refusal, got %v", err)

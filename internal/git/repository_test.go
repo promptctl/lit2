@@ -28,12 +28,12 @@ func TestTheNameGrammarIsASubsetOfGits(t *testing.T) {
 	gittest.Git(t, repo, "init", "-q", "--bare")
 	blob := gittest.Git(t, repo, "hash-object", "-w", "--stdin")
 	for _, n := range taken {
-		if _, err := gittest.Ask(t, repo, "check-ref-format", "refs/lit/"+n); err != nil {
+		if _, err := gittest.RunGit(t, repo, "check-ref-format", "refs/lit/"+n); err != nil {
 			t.Errorf("lit takes refs/lit/%s; git refuses it: %v", n, err)
 		}
 		tree := gittest.GitIn(t, repo, "100644 blob "+blob+"\t"+n+"\x00", "mktree", "-z")
 		gittest.Git(t, repo, "update-ref", "refs/t", gittest.GitIn(t, repo, "m", "commit-tree", tree))
-		if _, err := gittest.Ask(t, repo, "fsck", "--strict", "--no-dangling"); err != nil {
+		if _, err := gittest.RunGit(t, repo, "fsck", "--strict", "--no-dangling"); err != nil {
 			t.Errorf("lit takes the tree entry %q; git fsck --strict refuses it: %v", n, err)
 		}
 	}
@@ -170,7 +170,7 @@ func TestAGitMissingFromPathIsOneLoudError(t *testing.T) {
 		if !errors.Is(err, git.ErrNoGit) {
 			t.Errorf("a spawn with no git failed with %v; want ErrNoGit", err)
 		} else if !strings.Contains(err.Error(), "absolute directory on PATH") {
-			t.Errorf("a spawn with no git failed with %v; want it to say where git is looked for", err)
+			t.Errorf("a spawn with no git failed with %v; want it to report where git was searched", err)
 		}
 	}
 	spawns := g.Spawns()
@@ -321,7 +321,7 @@ func TestABrokenRefIsListedAndLeftByARead(t *testing.T) {
 		if err != nil || !slices.Equal(l.Heads, []git.RefHead{{Name: "refs/lit/log/good", Target: blob}}) || len(l.Broken) != 1 || l.Broken[0].Name != "refs/lit/log/torn" {
 			t.Errorf("with a ref file holding %q, List = %+v, %v; want refs/lit/log/good, and refs/lit/log/torn broken", text, l, err)
 		} else if !strings.Contains(l.Broken[0].Why, strings.TrimSpace(text)) {
-			t.Errorf("a ref file holding %q is broken because %q; want what it holds said", text, l.Broken[0].Why)
+			t.Errorf("a ref file holding %q is broken because %q; want what it holds errMsg", text, l.Broken[0].Why)
 		}
 		if got, err := os.ReadFile(torn); err != nil || string(got) != text {
 			t.Errorf("listing changed the broken ref holding %q: %q, %v", text, got, err)
@@ -400,7 +400,7 @@ func TestAWriteIsOneSpawnPerKind(t *testing.T) {
 		}
 	}
 	if versions != 1 {
-		t.Errorf("two writes asked git its version %d times; want once", versions)
+		t.Errorf("two writes ran git its version %d times; want once", versions)
 	}
 }
 
@@ -416,10 +416,10 @@ func TestTheCallersGitVariablesNeverRedirectAWrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := gittest.Ask(t, dir, "cat-file", "-e", id.String()); err != nil {
+	if _, err := gittest.RunGit(t, dir, "cat-file", "-e", id.String()); err != nil {
 		t.Errorf("the blob is not in lit's repository: %v", err)
 	}
-	// cat-file -e says an object is absent with status 1; in lit's
+	// cat-file -e reports an object is absent with status 1; in lit's
 	// repository above, the same question is the control
 	if code := gittest.Exit(t, elsewhere, "cat-file", "-e", id.String()); code != 1 {
 		t.Errorf("cat-file -e of the blob in the repository the caller's GIT_ variables name exits %d; want 1, absent", code)
@@ -454,9 +454,9 @@ func TestALockFileIsNoRef(t *testing.T) {
 // A replace git refuses is Moved only when the ref, read after the
 // refusal, has moved: a ref git cannot lock, its directory closed to
 // writes, is still what its writer read, so the refusal is git's own,
-// Refused; a ref that will not read after the refusal says that too,
+// Refused; a ref that will not read after the refusal reports that too,
 // beside git's.
-func TestAReplaceGitRefusesIsSaidByTheRefsStateAfter(t *testing.T) {
+func TestRefusedRefReplaceReportsCurrentRefState(t *testing.T) {
 	dir := filepath.Join(gittest.Physical(t), "repo")
 	repo := gittest.RepositoryAt(gittest.Runner(t), dir)
 	blob, err := gittest.Put(repo, []byte("x"))
@@ -545,7 +545,7 @@ func TestAnObjectLitDidNotWriteIsRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := gittest.Ask(t, dir, "fsck", "--strict"); err != nil {
+	if _, err := gittest.RunGit(t, dir, "fsck", "--strict"); err != nil {
 		t.Errorf("git fsck --strict refuses what lit wrote: %v", err)
 	}
 	foreign := gittest.GitIn(t, dir, "m\n", "commit-tree", tree.String())

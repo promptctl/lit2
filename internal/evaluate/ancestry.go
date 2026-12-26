@@ -12,7 +12,7 @@ import (
 // AncestryOf is the sections a thing placed in c is read through, nearest
 // first: the one mapping from where a thing sits to its configuration
 // `[LAW:one-source-of-truth]`. An item is read through itself and its
-// ancestors; a home through its section when its level declares one; no
+// ancestors; a default_parent through its section when its level declares one; no
 // container through nothing but the root. Structure is the fold's: each
 // step is State.Container, so a forged parent link is no step.
 func AncestryOf(s fold.State, schema config.Schema, c fold.Container) config.Ancestry {
@@ -22,9 +22,9 @@ func AncestryOf(s fold.State, schema config.Schema, c fold.Container) config.Anc
 		case fold.Under:
 			a = append(a, config.ItemNode(at.Parent))
 			c = s.Container(at.Parent)
-		case fold.Home:
-			if lv, ok := schema.Level(at.Holds.Int()); ok && lv.Home != "" {
-				a = append(a, config.HomeNode(lv.Home))
+		case fold.DefaultParent:
+			if lv, ok := schema.Level(at.Holds.Int()); ok && lv.DefaultParent != "" {
+				a = append(a, config.DefaultParentNode(lv.DefaultParent))
 			}
 			c = nil
 		default:

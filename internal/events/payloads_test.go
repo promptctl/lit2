@@ -39,7 +39,7 @@ func payloadBytes(p Payload) []byte {
 func TestTheFirstFactsReadBackAsMinted(t *testing.T) {
 	k := keyOf(1)
 	id := anItem
-	over := []EventID{{1}, {2}}
+	replaces := []EventID{{1}, {2}}
 	for _, c := range []struct {
 		draft Draft
 		same  func(Payload) bool
@@ -51,10 +51,10 @@ func TestTheFirstFactsReadBackAsMinted(t *testing.T) {
 			}},
 		{CreateItem{Payload: ItemCreate{Place: BelowParent{Parent: id}}},
 			func(p Payload) bool { below, ok := p.(ItemCreate).Place.(BelowParent); return ok && below.Parent == id }},
-		{Act{About: Item{ID: id}, Payload: Transition{From: MustName("backlog"), To: MustName("plan"), Over: over}},
+		{Act{About: Item{ID: id}, Payload: Transition{From: MustName("backlog"), To: MustName("plan"), Replaces: replaces}},
 			func(p Payload) bool {
 				m := p.(Transition)
-				return m.From == MustName("backlog") && m.To == MustName("plan") && slices.Equal(m.Over, over) && len(m.Fields) == 0
+				return m.From == MustName("backlog") && m.To == MustName("plan") && slices.Equal(m.Replaces, replaces) && len(m.Fields) == 0
 			}},
 		{Act{About: Item{ID: id}, Payload: Transition{From: MustName("plan"), To: MustName("dup"), Fields: []TransitionField{
 			{Field: MustName("of"), Value: Plain{Canonical: "lit-abc"}},
@@ -67,31 +67,31 @@ func TestTheFirstFactsReadBackAsMinted(t *testing.T) {
 				return len(f) == 2 && f[0].Field == MustName("of") && plain && of.Canonical == "lit-abc" &&
 					f[1].Field == MustName("reason") && prose && why.Body.Commitment() == text("same work").Commitment()
 			}},
-		{Act{About: Item{ID: id}, Payload: FieldSet{Field: MustName("title"), Value: Prose{Body: text("a title")}, Over: over}},
+		{Act{About: Item{ID: id}, Payload: FieldSet{Field: MustName("title"), Value: Prose{Body: text("a title")}, Replaces: replaces}},
 			func(p Payload) bool {
 				f := p.(FieldSet)
 				pr, ok := f.Value.(Prose)
-				return f.Field == MustName("title") && ok && pr.Body.Commitment() == text("a title").Commitment() && slices.Equal(f.Over, over)
+				return f.Field == MustName("title") && ok && pr.Body.Commitment() == text("a title").Commitment() && slices.Equal(f.Replaces, replaces)
 			}},
 		{Act{About: Item{ID: id}, Payload: FieldSet{Field: MustName("priority"), Value: Plain{Canonical: "high"}}},
 			func(p Payload) bool {
 				f := p.(FieldSet)
 				pl, ok := f.Value.(Plain)
-				return f.Field == MustName("priority") && ok && pl.Canonical == "high" && len(f.Over) == 0
+				return f.Field == MustName("priority") && ok && pl.Canonical == "high" && len(f.Replaces) == 0
 			}},
 		{Act{About: Item{ID: id}, Payload: MemberAdd{Field: labels, Member: MustName("urgent")}},
 			func(p Payload) bool { a := p.(MemberAdd); return a.Field == labels && a.Member == MustName("urgent") }},
-		{Act{About: Item{ID: id}, Payload: MemberRm{Field: labels, Member: MustName("urgent"), Observed: over}},
+		{Act{About: Item{ID: id}, Payload: MemberRm{Field: labels, Member: MustName("urgent"), Observed: replaces}},
 			func(p Payload) bool {
 				r := p.(MemberRm)
-				return r.Field == labels && r.Member == MustName("urgent") && slices.Equal(r.Observed, over)
+				return r.Field == labels && r.Member == MustName("urgent") && slices.Equal(r.Observed, replaces)
 			}},
 		{CreateElement{Of: id, Payload: CommentAdd{Body: text("a comment")}},
 			func(p Payload) bool { return p.(CommentAdd).Body.Commitment() == text("a comment").Commitment() }},
-		{Act{About: Root{}, Payload: NewWorkspaceApply(aVersion, git.SHA256, over)},
+		{Act{About: Root{}, Payload: NewWorkspaceApply(aVersion, git.SHA256, replaces)},
 			func(p Payload) bool {
 				a := p.(WorkspaceApply)
-				return bytes.Equal(a.Version(), aVersion) && a.Blob() == git.HashBlob(git.SHA256, aVersion) && slices.Equal(a.Over, over)
+				return bytes.Equal(a.Version(), aVersion) && a.Blob() == git.HashBlob(git.SHA256, aVersion) && slices.Equal(a.Replaces, replaces)
 			}},
 	} {
 		m := mint(t, context(1, Frontier{}, Known{}), k, 1, c.draft)
@@ -171,13 +171,13 @@ func TestNestedMessagesKeepTheFieldsTheyDoNotKnow(t *testing.T) {
 	if back := PlacementWire(p); !bytes.Equal(back, placement) {
 		t.Errorf("a placement writes back %x; want %x", back, placement)
 	}
-	carried := append(TransitionField{Field: MustName("reason"), Value: Plain{Canonical: "x"}}.wire(), future...)
-	f, err := readTransitionField(carried)
+	tfBytes := append(TransitionField{Field: MustName("reason"), Value: Plain{Canonical: "x"}}.wire(), future...)
+	f, err := readTransitionField(tfBytes)
 	if err != nil {
 		t.Fatalf("a transition's field with a newer field: %v", err)
 	}
-	if back := f.wire(); !bytes.Equal(back, carried) {
-		t.Errorf("a transition's field writes back %x; want %x", back, carried)
+	if back := f.wire(); !bytes.Equal(back, tfBytes) {
+		t.Errorf("a transition's field writes back %x; want %x", back, tfBytes)
 	}
 	for _, stored := range [][]byte{
 		append(Plain{Canonical: "high"}.wire(), future...),
@@ -242,20 +242,20 @@ func TestAPayloadMissingWhatItCannotBeWithoutIsRefused(t *testing.T) {
 		w.Bytes(1, b)
 		return w.Encoded()
 	}
-	// a move says one thing about each field it carries, in name order, and says it
+	// a move reports one thing about each field it carries, in name order, and reports it
 	reason := TransitionField{Field: MustName("reason"), Value: Plain{Canonical: "x"}}.wire()
 	of := TransitionField{Field: MustName("of"), Value: Plain{Canonical: "x"}}.wire()
-	var twiceCarried, outOfOrder, noCarriedValue, carriedNoValue wire.Writer
-	for _, w := range []*wire.Writer{&twiceCarried, &outOfOrder, &noCarriedValue} {
+	var duplicateTransitionField, outOfOrder, missingTransitionFieldValue, transitionFieldNoValue wire.Writer
+	for _, w := range []*wire.Writer{&duplicateTransitionField, &outOfOrder, &missingTransitionFieldValue} {
 		w.Bytes(1, []byte("plan"))
 		w.Bytes(2, []byte("obsolete"))
 	}
-	twiceCarried.Bytes(4, reason)
-	twiceCarried.Bytes(4, reason)
+	duplicateTransitionField.Bytes(4, reason)
+	duplicateTransitionField.Bytes(4, reason)
 	outOfOrder.Bytes(4, reason)
 	outOfOrder.Bytes(4, of)
-	carriedNoValue.Bytes(1, []byte("reason"))
-	noCarriedValue.Bytes(4, carriedNoValue.Encoded())
+	transitionFieldNoValue.Bytes(1, []byte("reason"))
+	missingTransitionFieldValue.Bytes(4, transitionFieldNoValue.Encoded())
 	// an apply's blob is git's id for the bytes it carries, or it is refused
 	var otherBlob, noBlob, noVersion wire.Writer
 	otherBlob.Bytes(1, aVersion)
@@ -289,9 +289,9 @@ func TestAPayloadMissingWhatItCannotBeWithoutIsRefused(t *testing.T) {
 		{"an item.create at a level and below its parent", ReadItemCreate, place(bothPlaces.Encoded()), notOneForm{What: partPlacement}},
 		{"an item.create below a parent whose id is short", ReadItemCreate, place(shortParent.Encoded()), wrongSize{What: partParent}},
 		{"a member.add of no member", ReadMemberAdd, place([]byte("labels")), missing{What: partMember}},
-		{"a transition carrying one field twice", ReadTransition, twiceCarried.Encoded(), errFieldOrder},
+		{"a transition carrying one field twice", ReadTransition, duplicateTransitionField.Encoded(), errFieldOrder},
 		{"a transition carrying its fields out of name order", ReadTransition, outOfOrder.Encoded(), errFieldOrder},
-		{"a transition carrying a field with no value", ReadTransition, noCarriedValue.Encoded(), missing{What: partValue}},
+		{"a transition carrying a field with no value", ReadTransition, missingTransitionFieldValue.Encoded(), missing{What: partValue}},
 		{"a comment.add with no body", ReadCommentAdd, nil, missing{What: partCommentBody}},
 		{"a workspace.apply whose blob names other bytes", ReadWorkspaceApply, otherBlob.Encoded(), errBlobNotVersion},
 		{"a workspace.apply with no blob", ReadWorkspaceApply, noBlob.Encoded(), missing{What: partBlob}},
@@ -311,7 +311,7 @@ func TestNamesAndLevelsParseOnlyTheirOwnShape(t *testing.T) {
 	}
 	for _, s := range []string{"", "Title", "1a", "-a", "a b", "a.b", "a/b"} {
 		if _, err := ParseName(s); !errors.Is(err, ErrNotAName) || !strings.Contains(err.Error(), "a lowercase letter, then lowercase letters, digits, _ or -") {
-			t.Errorf("ParseName(%q) reads with %v; want ErrNotAName, saying a name's grammar", s, err)
+			t.Errorf("ParseName(%q) reads with %v; want ErrNotAName, describing a name's grammar", s, err)
 		}
 	}
 	for n := range 5 {
@@ -321,7 +321,7 @@ func TestNamesAndLevelsParseOnlyTheirOwnShape(t *testing.T) {
 	}
 	for _, n := range []int{0, 6, -1} {
 		if _, err := ParseLevel(n); !errors.Is(err, ErrNotALevel) || !strings.Contains(err.Error(), "1 to 5") {
-			t.Errorf("ParseLevel(%d) reads with %v; want ErrNotALevel, saying the levels are 1 to 5", n, err)
+			t.Errorf("ParseLevel(%d) reads with %v; want ErrNotALevel, stating the levels are 1 to 5", n, err)
 		}
 	}
 	if _, ok := mustLevel(1).Below(); ok {

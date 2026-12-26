@@ -197,7 +197,7 @@ type Readable struct {
 }
 
 // Unread is a committed payload this binary cannot read; the header is
-// whole, so the event is carried and named, never dropped
+// whole, so the event is rejected and named, never dropped
 // (INV:preserve-unknown).
 type Unread struct{ Why UnreadWhy }
 
@@ -273,7 +273,7 @@ const (
 
 // Decode reads one record of the log `[LAW:parse-dont-validate]`. A record
 // whose header cannot be read is Malformed; every other record is an
-// Event, whose body says what this binary made of its payload.
+// Event, whose body reports what this binary made of its payload.
 func Decode(k Kinds, r store.Record) Decoded {
 	rec, err := readRecord(r)
 	if err != nil {
@@ -543,7 +543,7 @@ var readHeader = declare("the header", []field[Header]{
 // segment, which the root has none of.
 var errRootNamesPart = errors.New("a root subject naming an element or a segment, which the root has none of")
 
-// subject is a subject's fields as stored, each held or not.
+// subject is a subject's fields as stored, each stored or not.
 type subject struct {
 	item, element *[]byte
 	width         *uint64

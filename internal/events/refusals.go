@@ -5,7 +5,7 @@ import "fmt"
 // part is one field a decoder reads: the identity a refusal names, so a
 // test names a refusal by a constant and never by its prose, and a
 // field's one spelling is its constant's name `[LAW:one-source-of-truth]`.
-// Which member, which role or how many bytes is the wrap site's to say,
+// Which member, which role or how many bytes is the wrap site's to report,
 // never the identity's.
 type part uint8
 
@@ -88,9 +88,9 @@ const (
 	partThreshold
 	partVersion
 	partBlob
-	partOver
+	partReplaces
 	partObserved
-	partCarried
+	partTransitionField
 	partCommentBody
 	partOwnerRole
 	partRole
@@ -103,7 +103,7 @@ const (
 	parts // the count, past the last part
 )
 
-// partNames is each part as a refusal says it.
+// partNames is each part as a refusal reports it.
 var partNames = [parts]string{
 	partHeader: "header", partSignature: "signature", partBody: "body",
 	partSuite: "suite", partSignatureBytes: "signature bytes",
@@ -121,7 +121,7 @@ var partNames = [parts]string{
 	partPlacement: "placement", partLevel: "level", partParent: "parent",
 	partFrom: "from", partTo: "to", partField: "field", partValue: "value", partBase: "base policy",
 	partMember: "member", partThreshold: "threshold", partVersion: "version", partBlob: "blob",
-	partOver: "over", partObserved: "observed", partCarried: "carried field",
+	partReplaces: "replaces", partObserved: "observed", partTransitionField: "transition field",
 	partCommentBody: "comment's body", partOwnerRole: "owner role", partRole: "role", partRoleName: "role's name",
 	partCapability: "capability", partMajority: "majority", partFixed: "fixed number", partProposal: "proposal",
 }
@@ -150,7 +150,7 @@ func (z zeroField) Error() string  { return "a zero " + z.What.String() }
 func (f notOneForm) Error() string { return f.What.String() + " in more than one form" }
 
 // sized is b's refusal as what, a field of want bytes, when b is another
-// length: the one check of a fixed-length field, saying both lengths.
+// length: the one check of a fixed-length field, reporting both lengths.
 func sized(what part, b []byte, want int) error {
 	if len(b) == want {
 		return nil

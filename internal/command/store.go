@@ -30,10 +30,10 @@ type StoreFacts struct {
 
 // Leftovers is what one directory of the checkout's create-once files, or
 // its store's logs' directory, was found to hold of the temps creates
-// left, which no create of their name has reaped since: a crash's, said on
+// left, which no create of their name has reaped since: a crash's, recorded on
 // every command until a create reaps them `[LAW:no-silent-failure]`. A
 // directory is scanned, its temps none or some, or not scanned, and why,
-// so a directory with no temp is never said as one nobody looked in; a
+// so a directory with no temp is never reported as one nobody looked in; a
 // scan that panicked is TempsScanBroke.
 //
 //sumtype:decl
@@ -62,7 +62,7 @@ func (TempsNotScanned) leftovers() {}
 func (TempsScanBroke) leftovers()  {}
 
 // Creation is one create-once a command ran: the file's path, and what
-// the create did, which a durable write and one whose sync failed say
+// the create did, which a durable write and one whose sync failed report
 // apart `[LAW:no-silent-failure]`.
 type Creation struct {
 	Path    string
@@ -169,7 +169,7 @@ type (
 	}
 	// The store's opening: the writer it opened for, whose log the run's
 	// writes land in, or unopened. Why a store did not open is the place
-	// block's to say, so it is said once.
+	// block's to report, so it is defined once.
 	openedLine struct {
 		State  string `json:"state"`
 		Writer string `json:"writer"`
@@ -250,24 +250,24 @@ type (
 	}
 )
 
-// appendRow is one append as the line spells it; its outcome says which
+// appendRow is one append as the line spells it; its outcome reports which
 // `[LAW:types-are-the-program]`.
 //
 //sumtype:decl
 type appendRow interface{ appendRow() }
 
-// createRow is one create as the line spells it; its outcome says which.
+// createRow is one create as the line spells it; its outcome reports which.
 //
 //sumtype:decl
 type createRow interface{ createRow() }
 
-// tempsRow is one directory's temps as the line spells it; its scan says
+// tempsRow is one directory's temps as the line spells it; its scan reports
 // which.
 //
 //sumtype:decl
 type tempsRow interface{ tempsRow() }
 
-// openRow is the store's opening as the line spells it; its state says
+// openRow is the store's opening as the line spells it; its state reports
 // which.
 //
 //sumtype:decl
@@ -286,7 +286,7 @@ func (notScannedLine) tempsRow()          {}
 func (scanBrokeLine) tempsRow()           {}
 
 // storeBlock is the facts as the line's store block, its store opened as o
-// says.
+// reports.
 func storeBlock(o Opening, f StoreFacts) storeLine {
 	l := storeLine{Open: open(o)}
 	for _, h := range f.Heads {

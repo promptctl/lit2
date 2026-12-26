@@ -14,7 +14,7 @@ import (
 
 // lit is one run of tw, its streams read and then emptied, and the event
 // it recorded.
-func lit(tw root.Twin, args ...string) (out, errOut string, status int, event command.Event) {
+func lit(tw root.Harness, args ...string) (out, errOut string, status int, event command.Event) {
 	status = root.Run(tw.Process, args)
 	out, errOut = tw.Out.String(), tw.Err.String()
 	tw.Out.Reset()
@@ -22,8 +22,8 @@ func lit(tw root.Twin, args ...string) (out, errOut string, status int, event co
 	return out, errOut, status, tw.Commands.Events[len(tw.Commands.Events)-1]
 }
 
-func carriedUnauthorized(o fold.Outcome) bool {
-	c, ok := o.(fold.CarriedFor)
+func rejectedUnauthorized(o fold.Outcome) bool {
+	c, ok := o.(fold.RejectedFor)
 	return ok && isUnauthorized(c.Why)
 }
 
@@ -32,28 +32,28 @@ func isUnauthorized(why fold.Reason) bool {
 	return unauthorized
 }
 
-func principal(tw root.Twin) string {
+func principal(tw root.Harness) string {
 	return tw.Principal().String()
 }
 
 // TestScenario15AccessControlFromTheFirstEvent walks scenario 15's steps
 // 1 to 3 over two checkouts of one store, an owner's and a joiner's. The
 // tiers, the sync and the re-publishing are later work; every step here
-// is the fold's verdict, the one every replica reaches.
+// is the fold's decision, the one every replica reaches.
 func TestScenario15AccessControlFromTheFirstEvent(t *testing.T) {
-	owner := root.NewFreshTwin()
+	owner := root.NewFreshHarness()
 	// 1. the enrollment is the store's first event, its founder the owner
 	out, errOut, status, event := lit(owner, "admin", "init")
 	if status != 0 || !strings.Contains(out, "enrolled: policy v1, owner "+principal(owner)) {
 		t.Fatalf("the owner's admin init: status %d, out %q, stderr %q", status, out, errOut)
 	}
-	if p := event.Policy; p.Bootstrap != "enroll" || len(p.Verdicts) != 2 {
+	if p := event.Policy; p.Bootstrap != "enroll" || len(p.Outcomes) != 2 {
 		t.Errorf("the init's policy block is %+v; want the enrollment and version one judged", p)
 	}
 
 	// 2. the joiner's init requests membership; the solo owner admits them
 	// in one command, its proposal and its approval
-	joiner := root.NewTwinBeside(owner)
+	joiner := root.NewPeerHarness(owner)
 	if out, errOut, status, event := lit(joiner, "admin", "init"); status != 0 || !strings.Contains(out, "membership requested") || event.Policy.Bootstrap != "request" {
 		t.Fatalf("the joiner's admin init: status %d, out %q, stderr %q, bootstrap %q", status, out, errOut, event.Policy.Bootstrap)
 	}
@@ -75,15 +75,15 @@ func TestScenario15AccessControlFromTheFirstEvent(t *testing.T) {
 	// 3. the contributor's rm of the epic is refused at the write, naming
 	// the capability it needed, and nothing is written
 	out, errOut, status, event = lit(joiner, "rm", epic)
-	var carried verbs.CarriedEvent
-	if failed, ok := event.Outcome().(cli.Failed); !ok || !errors.As(failed.Failure, &carried) || !isUnauthorized(carried.Why) || failed.Failure.Reason() != "unauthorized" {
-		t.Errorf("the contributor's rm %s ended %#v; want the fold to carry it as unauthorized", epic, event.Outcome())
+	var rejected verbs.RejectedEvent
+	if failed, ok := event.Outcome().(cli.Failed); !ok || !errors.As(failed.Failure, &rejected) || !isUnauthorized(rejected.Why) || failed.Failure.Reason() != "unauthorized" {
+		t.Errorf("the contributor's rm %s ended %#v; want the fold to reject it as unauthorized", epic, event.Outcome())
 	}
 	if status == 0 || !strings.Contains(errOut, "rm own/* (level=1)") || len(event.Store.Appends) != 0 {
 		t.Errorf("the contributor's rm %s: status %d, out %q, stderr %q", epic, status, out, errOut)
 	}
-	if v := event.Policy.Verdicts; len(v) != 1 || !carriedUnauthorized(v[0].Outcome) {
-		t.Errorf("the refused rm's verdicts are %+v; want the one event carried as unauthorized", v)
+	if v := event.Policy.Outcomes; len(v) != 1 || !rejectedUnauthorized(v[0].Outcome) {
+		t.Errorf("the refused rm's outcomes are %+v; want the one event rejected as unauthorized", v)
 	}
 	// a modified client appends it anyway: every replica carries it, and
 	// the owner's /integrity names the event and its writer

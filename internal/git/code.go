@@ -53,9 +53,9 @@ func (r codeRepo) git(stdin []byte, args ...string) (string, error) {
 }
 
 // head is HEAD's commit, or false when HEAD names a branch with no commit.
-// git rev-parse --verify answers exit 1, saying nothing, both for that
+// git rev-parse --verify answers exit 1, reporting nothing, both for that
 // branch and for a HEAD whose object is missing, so only then is the
-// branch itself asked whether it names anything: a damaged repository is
+// branch itself given whether it names anything: a damaged repository is
 // git's error, never a branch with no commit `[LAW:no-silent-failure]`.
 func (r codeRepo) head() (string, bool, error) {
 	out, err := r.git(nil, "rev-parse", "-q", "--verify", "HEAD^{commit}")
@@ -152,7 +152,7 @@ func (r codeRepo) EverAt(path string, id ObjectID) (bool, error) {
 }
 
 // CodeMemory is the code repository in process, SHA-1, its history a list
-// of commits, each the whole tree as path to blob. It is Code's twin, held
+// of commits, each the whole tree as path to blob. It is Code's in-memory fake, stored
 // to the same contract suite.
 type CodeMemory struct {
 	mu      sync.Mutex

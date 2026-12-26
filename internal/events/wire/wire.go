@@ -91,7 +91,7 @@ func (w *Writer) Keep(u Unknown) {
 func (w *Writer) Encoded() []byte { return slices.Clone(w.b) }
 
 // Reader decodes one message, field by field. Its first error stops it:
-// Next answers false from then on and Err says what it was. A decoder
+// Next answers false from then on and Err reports what it was. A decoder
 // reads its fields with Each, which joins that error once.
 type Reader struct {
 	b       []byte

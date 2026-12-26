@@ -15,18 +15,18 @@ import (
 	"github.com/promptctl/lit2/internal/verbs"
 )
 
-// initOnDisk runs admin init in a fresh twin whose work tree is c's on
+// initOnDisk runs admin init in a fresh h whose work tree is c's on
 // disk, through the files Main gives it, and returns its status and its
 // event.
 func initOnDisk(t *testing.T, c git.Checkout) (int, command.Event) {
 	t.Helper()
-	twin := NewFreshTwin()
-	twin.Code.Commit(map[string][]byte{verbs.WorkspacePath(): assets.DefaultWorkspace.Bytes()})
-	twin.Process.Locate = func() command.Located { return command.AtCheckout{Checkout: c} }
-	// c's clone's store is the twin's, in memory
-	twin.Process.Stores = storesOf(c, twin.Process.Stores(twinCheckout))
-	twin.Process.WorkTree = workTree(files.NewDurability())
-	return run(t, twin, "admin", "init")
+	h := NewFreshHarness()
+	h.Code.Commit(map[string][]byte{verbs.WorkspacePath(): assets.DefaultWorkspace.Bytes()})
+	h.Process.Locate = func() command.Located { return command.AtCheckout{Checkout: c} }
+	// c's clone's store is the h's, in memory
+	h.Process.Stores = storesOf(c, h.Process.Stores(harnessCheckout))
+	h.Process.WorkTree = workTree(files.NewDurability())
+	return run(t, h, "admin", "init")
 }
 
 // treeOnDisk is a checkout whose work tree is a fresh directory.

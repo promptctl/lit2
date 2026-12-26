@@ -40,7 +40,7 @@ func (w PathWrite) String() string {
 	return fmt.Sprintf("%s %s", w.Verb, path)
 }
 
-// Subject is what an intent path starts from: the root, a level's home,
+// Subject is what an intent path starts from: the root, a level's default_parent,
 // an item, or an element of an item: the node an own binding reads.
 //
 //sumtype:decl
@@ -52,8 +52,8 @@ type Subject interface {
 // OfRoot is the root, /.
 type OfRoot struct{}
 
-// OfHome is the home of the parentless items at level Holds.
-type OfHome struct{ Holds events.Level }
+// OfDefaultParent is the default_parent of the parentless items at level Holds.
+type OfDefaultParent struct{ Holds events.Level }
 
 // OfItem is an item.
 type OfItem struct{ ID events.ItemID }
@@ -65,13 +65,15 @@ type OfElement struct {
 	ID events.ElementID
 }
 
-func (OfRoot) subject()    {}
-func (OfHome) subject()    {}
-func (OfItem) subject()    {}
-func (OfElement) subject() {}
+func (OfRoot) subject()          {}
+func (OfDefaultParent) subject() {}
+func (OfItem) subject()          {}
+func (OfElement) subject()       {}
 
-func (OfRoot) String() string   { return "/" }
-func (h OfHome) String() string { return fmt.Sprintf("(home of level %d)", h.Holds.Int()) }
+func (OfRoot) String() string { return "/" }
+func (h OfDefaultParent) String() string {
+	return fmt.Sprintf("(default_parent of level %d)", h.Holds.Int())
+}
 func (i OfItem) String() string { return i.ID.String() }
 func (e OfElement) String() string {
 	return e.Of.String() + "/" + comments.String() + "/" + e.ID.String()
@@ -86,7 +88,7 @@ func (w PathWrite) steps() []string {
 	return w.Field
 }
 
-// Authorization is the capability verdict on one path write.
+// Authorization is the authorization result on one path write.
 //
 //sumtype:decl
 type Authorization interface{ authorization() }
@@ -97,11 +99,11 @@ type Granted struct {
 	By   Grant
 }
 
-// Refused is a write no grant of the writer's standing allows. Misses is
+// Refused is a write no grant of the writer's membership status allows. Misses is
 // each capability of the write's verb the role holds, with what it failed,
-// so a refusal says what it tried `[LAW:nothing-unseen]`.
+// so a refusal reports what it tried `[LAW:nothing-unseen]`.
 type Refused struct {
-	As     Standing
+	As     MembershipStatus
 	Misses []Miss
 }
 
@@ -126,11 +128,11 @@ func (OwnerSurface) grant() {}
 func (ByCapability) grant() {}
 func (ByPolicyRule) grant() {}
 
-// Standing is who the writer is under the policy: a member in a role, or
+// MembershipStatus is who the writer is under the policy: a member in a role, or
 // no member.
 //
 //sumtype:decl
-type Standing interface{ standing() }
+type MembershipStatus interface{ membershipStatus() }
 
 // AsRole is a member holding Role.
 type AsRole struct{ Role events.Name }
@@ -138,8 +140,8 @@ type AsRole struct{ Role events.Name }
 // NotAMember is a principal the policy does not list.
 type NotAMember struct{}
 
-func (AsRole) standing()     {}
-func (NotAMember) standing() {}
+func (AsRole) membershipStatus()     {}
+func (NotAMember) membershipStatus() {}
 
 // Miss is one capability that did not allow a write, and every part of it
 // the write failed.
@@ -154,7 +156,7 @@ type Miss struct {
 type Failure interface{ failure() }
 
 // PathOutside is a path the capability's glob does not cover; a root path
-// is outside every capability, which matches items and homes alone.
+// is outside every capability, which matches items and default_parent containers alone.
 type PathOutside struct{}
 
 // BindingUnmet is a subject the capability's binding does not match: an
@@ -168,11 +170,11 @@ func (PathOutside) failure()    {}
 func (BindingUnmet) failure()   {}
 func (ConditionUnmet) failure() {}
 
-// authorize is p's verdict on who writing w over s, the state before the
+// authorize is p's authorization result on who writing w over s, the state before the
 // write: the owner role is granted every path; any other member, the first
 // capability of its role that covers the path, matches the subject and
 // holds its conditions. Every input is a fact the fold holds, so every
-// verifier reaches one verdict `[LAW:single-enforcer]`.
+// verifier reaches one decision `[LAW:single-enforcer]`.
 func (s State) authorize(p events.Policy, who events.PrincipalID, w PathWrite) Authorization {
 	role, ok := p.Role(who)
 	switch {
@@ -215,7 +217,7 @@ func (s State) fails(who events.PrincipalID, c events.Capability, w PathWrite) [
 	return out
 }
 
-// binds is whether b matches at for who: every item and home for all; a
+// binds is whether b matches at for who: every item and default_parent for all; a
 // node who created for own, so a comment is its author's whoever created
 // its item. No holder is folded yet, so assignee matches
 // nothing and own-or-assignee what own matches.
@@ -232,7 +234,7 @@ func (s State) binds(b events.Binding, who events.PrincipalID, at Subject) bool 
 	panic(fmt.Sprintf("fold: %d is not a Binding", uint8(b)))
 }
 
-// holds is whether at holds c: a home and an element have no level, so a
+// holds is whether at holds c: a default_parent and an element have no level, so a
 // level condition holds only on a leveled item.
 func (s State) holds(c events.Condition, at Subject) bool {
 	switch c := c.(type) {
@@ -248,11 +250,11 @@ func (s State) holds(c events.Condition, at Subject) bool {
 }
 
 // Creator is the principal whose create placed the node at, and false for
-// a home, the root, or a node nothing created.
+// a default_parent, the root, or a node nothing created.
 func (s State) Creator(at Subject) (events.PrincipalID, bool) {
 	var o Origin = Uncreated{}
 	switch at := at.(type) {
-	case OfRoot, OfHome:
+	case OfRoot, OfDefaultParent:
 	case OfItem:
 		if r, ok := s.items.get(at.ID); ok {
 			o = r.origin()

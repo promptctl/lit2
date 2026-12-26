@@ -26,7 +26,7 @@ func (FoundedBy) founding()  {}
 
 // PolicyInForce is the policy the fold reached: none with no founding
 // named; none while the founding is not in the store, is there and this
-// release cannot read it, or is there and carried; and after a founding
+// release cannot read it, or is there and rejected; and after a founding
 // it reads, the version whose approvals arrived last.
 //
 //sumtype:decl
@@ -44,10 +44,10 @@ type FoundingAbsent struct{ Enrollment events.EventID }
 // reads it does.
 type FoundedUnread struct{ Enrollment events.EventID }
 
-// FoundingCarried is a store founded by Enrollment, which it holds and the
-// fold carried, Why: a signature that does not verify, a suite this
+// FoundingRejected is a store founded by Enrollment, which it holds and the
+// fold rejected, Why: a signature that does not verify, a suite this
 // release lacks, or an event that is no enrollment.
-type FoundingCarried struct {
+type FoundingRejected struct {
 	Enrollment events.EventID
 	Why        Reason
 }
@@ -58,11 +58,11 @@ type Enrolled struct {
 	Since  Stamp
 }
 
-func (Unenrolled) policyInForce()      {}
-func (FoundingAbsent) policyInForce()  {}
-func (FoundedUnread) policyInForce()   {}
-func (FoundingCarried) policyInForce() {}
-func (Enrolled) policyInForce()        {}
+func (Unenrolled) policyInForce()       {}
+func (FoundingAbsent) policyInForce()   {}
+func (FoundedUnread) policyInForce()    {}
+func (FoundingRejected) policyInForce() {}
+func (Enrolled) policyInForce()         {}
 
 // policyState is the policy folded so far: the founding it was seeded
 // with, the version in force, every proposal with its approvals,
@@ -153,7 +153,7 @@ func (p policyState) cites(h events.Header) policyState {
 	return p
 }
 
-// judge is the policy rule's verdict on act, made by st, or nil when
+// judge is the policy rule's decision on act, made by st, or nil when
 // it applies: a proposal needs the version in force as its base, a policy
 // NewPolicy accepts that differs from it, a writer granted every path its
 // diff writes, and a requirement its approvers can meet; an approval, a
@@ -420,8 +420,8 @@ func (s State) Policy() PolicyInForce {
 	if _, unread := s.integrity.unapplied.get(f); unread {
 		return FoundedUnread{Enrollment: f}
 	}
-	if c, carried := s.integrity.carried.get(f); carried {
-		return FoundingCarried{Enrollment: f, Why: c.carried.Reason}
+	if c, rejected := s.integrity.rejected.get(f); rejected {
+		return FoundingRejected{Enrollment: f, Why: c.rejected.Reason}
 	}
 	return FoundingAbsent{Enrollment: f}
 }
@@ -467,7 +467,7 @@ func (s State) Proposals() []Proposal {
 	return out
 }
 
-// Request is a principal asking to be a member, and its request.
+// Request is a principal requesting to be a member, and its request.
 type Request struct {
 	Principal events.PrincipalID
 	Stamp     Stamp

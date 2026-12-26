@@ -65,11 +65,11 @@ func idOf(o object) ObjectID {
 }
 
 // backend is where a repository's objects and refs are kept: git, or the
-// twin's maps. Every rule of lit's own, its names, kinds and shapes, a
+// in-memory fake's maps. Every rule of lit's own, its names, kinds and shapes, a
 // repository checks above this, once for both
 // `[LAW:one-type-per-behavior]`; a rule of git's, that a ref cannot sit
 // beside its own directory or move from what it no longer names, git
-// enforces for the disk and the twin copies below.
+// enforces for the disk and the in-memory fake copies below.
 type backend interface {
 	// look is the kind and size of the object id names, or MissingObject.
 	look(id ObjectID) (kind, uint64, error)
@@ -80,7 +80,7 @@ type backend interface {
 	// processes does not grow with what it writes.
 	write(objs []object) ([]ObjectID, error)
 	list(prefix RefName) (Listing, error)
-	// replace points name at to if it still is what from says.
+	// replace points name at to if it still is what from reports.
 	replace(name RefName, from Was, to ObjectID) error
 }
 
@@ -181,12 +181,12 @@ func (r repo) List(prefix RefName) (Listing, error) {
 }
 
 // Replace points name at to, an object the repository holds, if name still
-// is what from says.
+// is what from reports.
 func (r repo) Replace(name RefName, from Was, to ObjectID) error {
 	switch from.(type) {
 	case Named, Absent:
 	default:
-		// a Was no writer read is a bug, refused before anything is asked
+		// a Was no writer read is a bug, refused before anything is queried
 		// of either repository `[LAW:single-enforcer]`
 		panic(fmt.Sprintf("git: %T is not what a ref was", from))
 	}

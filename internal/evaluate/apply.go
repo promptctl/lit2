@@ -13,7 +13,7 @@ import (
 // CheckApply is the check of §3.5 a version passes before it is applied:
 // every faulty column graph of next on an ancestry the state reaches, and
 // every column next drops that a ticket is in, under some version in force
-// now, with no alias saying where it goes. live is every live version, so a
+// now, with no alias reporting where it goes. live is every live version, so a
 // resolution cannot strand a ticket moved into a column only the version it
 // replaces declared. Faults come keyed and in a stable order; none is
 // overridable (§3.15). It is pure: the state and the versions are values.
@@ -22,7 +22,7 @@ func CheckApply(st fold.State, live []config.Schema, next config.Schema) []confi
 }
 
 // unresolved is every refusal next's Effective gives on an ancestry the
-// state reaches: the root's, each home section's, and each created item's,
+// state reaches: the root's, each default_parent section's, and each created item's,
 // a section layered over its ancestors as every read layers it. An item
 // section is judged on its item's ancestry, which an item this store has
 // not seen does not have here. Parse checks the root graph
@@ -53,17 +53,17 @@ func unresolved(st fold.State, next config.Schema) []config.Refusal {
 
 // stranded is one refusal per column a live version declares and next
 // reads nowhere for a ticket in it: the key path of the old declaration,
-// the tickets, and the aliases line that would say where they go. A
+// the tickets, and the aliases line that would report where they go. A
 // recorded name no live version reads is S-6's undeclared column already,
 // and blocks nothing; nor does a ticket rm removed, or one under a node it
 // removed, which is no work.
 func stranded(st fold.State, live []config.Schema, next config.Schema) []config.Refusal {
-	type held struct {
+	type inUseColumn struct {
 		key, scope config.KeyPath
 		name       string
 		tickets    []string
 	}
-	var found []*held
+	var found []*inUseColumn
 	for _, it := range st.Items() {
 		l, ok := it.Level.(fold.Leveled)
 		recorded, settled := it.Facts.Plain(fold.Status).(fold.Settled)
@@ -78,17 +78,17 @@ func stranded(st fold.State, live []config.Schema, next config.Schema) []config.
 		if !ok {
 			continue
 		}
-		i := slices.IndexFunc(found, func(h *held) bool { return h.key == key && h.name == recorded.Value })
+		i := slices.IndexFunc(found, func(h *inUseColumn) bool { return h.key == key && h.name == recorded.Value })
 		if i < 0 {
-			found = append(found, &held{key: key, scope: scope, name: recorded.Value})
+			found = append(found, &inUseColumn{key: key, scope: scope, name: recorded.Value})
 			i = len(found) - 1
 		}
 		found[i].tickets = append(found[i].tickets, events.Render(next.Prefix(), it.ID, st.Path(it.ID)))
 	}
 	out := make([]config.Refusal, 0, len(found))
 	for _, h := range found {
-		out = append(out, config.Refusal{Key: h.key, Reason: config.ReasonColumnHeld, Message: fmt.Sprintf(
-			"%s holds %s, and this version declares no column it reads as; say where they go: add `%s.aliases = [%q]` to the column that takes them",
+		out = append(out, config.Refusal{Key: h.key, Reason: config.ReasonColumnInUse, Message: fmt.Sprintf(
+			"%s contains %s, and this version declares no matching column; migrate them by adding `%s.aliases = [%q]` to the target column",
 			h.name, strings.Join(h.tickets, ", "), h.scope, h.name)})
 	}
 	return sorted(out)
@@ -96,7 +96,7 @@ func stranded(st fold.State, live []config.Schema, next config.Schema) []config.
 
 // declaredIn is where the first live version that reads recorded for id
 // declares it: the column's key path, and the scope's placeholder column a
-// person names the new home in.
+// person names the target column in.
 func declaredIn(st fold.State, live []config.Schema, id events.ItemID, recorded string) (key, scope config.KeyPath, ok bool) {
 	for _, s := range live {
 		eff, err := Effective(s, ItemAncestry(st, s, id))

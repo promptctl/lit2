@@ -13,11 +13,11 @@ name = "story"
 
 [levels.2]
 name = "feature"
-home = "unfiled"
+default_parent = "unfiled"
 
 [levels.3]
 name = "epic"
-home = "unassigned"
+default_parent = "unassigned"
 
 [checks.ready]
 tests = [
@@ -46,15 +46,12 @@ next = ["impl"]
 
 [columns.impl]
 next = ["review"]
-entry = [{ test = "plan/verdict=pass", severity = "error" }]
 
 [columns.review]
 next = ["merge"]
-entry = [{ test = "plan/verdict=pass", severity = "warning" }]
 
 [columns.merge]
 next = ["done"]
-entry = [{ test = "pr/verdict=pass", severity = "error" }]
 
 [columns.done]
 terminal = true

@@ -1,7 +1,7 @@
 // Package gittest is the contract suites of lit's repository's two ports,
 // Objects and Refs, and of the code repository, Code, each run over the
-// repository on disk and its twin in memory side by side, so a test over
-// the twin is a test over the repository: one contract is what both arms
+// repository on disk and its in-memory fake side by side, so a test over
+// the in-memory fake is a test over the repository: one contract is what both arms
 // are `[LAW:one-source-of-truth]`, written down as D2. The helpers it
 // exports to make a repository, run git or plant a directory are built
 // with the integration tag alone, so a fast test cannot call one by name;
@@ -83,7 +83,7 @@ func RefusedEntries() []string {
 	return []string{"", ".", "..", ".git", ".GIT", "a/b", "a\x00b", ".hidden", "a b"}
 }
 
-// Objects holds lit's repository on disk and its twin to the Objects
+// Objects holds lit's repository on disk and its in-memory fake to the Objects
 // contract.
 func Objects(t *testing.T) {
 	t.Run("repository", func(t *testing.T) {
@@ -124,9 +124,9 @@ func objects(t *testing.T, fresh func(*testing.T) git.Objects) {
 	})
 	t.Run("a batch is put in one call: each blob's id in order, and New only for the first of each the repository lacked", func(t *testing.T) {
 		db := fresh(t)
-		held := PutBlob(t, db, []byte("hello\n"))
+		existing := PutBlob(t, db, []byte("hello\n"))
 		ps, err := db.PutBlobs([][]byte{nil, []byte("hello\n"), nil, []byte("x")})
-		want := []git.Put{{ID: ID(t, emptyBlob), Stored: git.New}, {ID: held, Stored: git.Existing}, {ID: ID(t, emptyBlob), Stored: git.Existing}, {ID: git.HashBlob(git.SHA1, []byte("x")), Stored: git.New}}
+		want := []git.Put{{ID: ID(t, emptyBlob), Stored: git.New}, {ID: existing, Stored: git.Existing}, {ID: ID(t, emptyBlob), Stored: git.Existing}, {ID: git.HashBlob(git.SHA1, []byte("x")), Stored: git.New}}
 		if err != nil || !slices.Equal(ps, want) {
 			t.Errorf("PutBlobs = %v, %v; want %v", ps, err, want)
 		}
@@ -270,7 +270,7 @@ func objects(t *testing.T, fresh func(*testing.T) git.Objects) {
 }
 
 // repository is both of lit's repository's ports, as the disk repository
-// and its twin each are.
+// and its in-memory fake each are.
 type repository interface {
 	git.Objects
 	git.Refs
@@ -287,7 +287,7 @@ func Refused() []git.RefName {
 		"refs/lit/a@{b", "refs/lit/a.", "refs/lit/a\x00b"}
 }
 
-// Refs holds lit's repository on disk and its twin to the Refs contract.
+// Refs holds lit's repository on disk and its in-memory fake to the Refs contract.
 func Refs(t *testing.T) {
 	t.Run("repository", func(t *testing.T) {
 		refs(t, func(t *testing.T) repository { return freshRepository(t) })
@@ -333,7 +333,7 @@ func refs(t *testing.T, fresh func(*testing.T) repository) {
 			was = git.Named{Target: to}
 		}
 	})
-	t.Run("a replace from no Was is a bug, to a target held or not, and moves nothing", func(t *testing.T) {
+	t.Run("a replace from no Was is a bug, to a target existing or not, and moves nothing", func(t *testing.T) {
 		refs := fresh(t)
 		a, _ := objects(t, refs)
 		const name git.RefName = "refs/lit/log/w"
@@ -372,8 +372,8 @@ func refs(t *testing.T, fresh func(*testing.T) repository) {
 			if !errors.As(err, &moved) || moved != (git.Moved{Name: c.name, From: c.from, Now: c.now}) {
 				t.Errorf("Replace(%s) from %v, while it is %v, = %v; want Moved from %v, now %v", c.name, c.from, c.now, err, c.from, c.now)
 			}
-			if err != nil && err.Error() != fmt.Sprintf("%s is %s, not %s", c.name, said(c.now), said(c.from)) {
-				t.Errorf("Replace(%s) from %v, while it is %v, says %q; want each state in words", c.name, c.from, c.now, err)
+			if err != nil && err.Error() != fmt.Sprintf("%s is %s, not %s", c.name, describeRefState(c.now), describeRefState(c.from)) {
+				t.Errorf("Replace(%s) from %v, while it is %v, reported %q; want each state in words", c.name, c.from, c.now, err)
 			}
 		}
 		if heads := list(t, refs, "refs/lit/"); !slices.Equal(heads, []git.RefHead{{Name: name, Target: a}}) {
@@ -469,9 +469,9 @@ func refs(t *testing.T, fresh func(*testing.T) repository) {
 	})
 }
 
-// said is how a refusal reads a ref's state: the object it names, or
+// describeRefState formats how a refusal reads a ref's state: the object it names, or
 // "absent".
-func said(w git.Was) string {
+func describeRefState(w git.Was) string {
 	if n, ok := w.(git.Named); ok {
 		return n.Target.String()
 	}

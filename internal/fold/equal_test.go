@@ -10,7 +10,7 @@ import (
 )
 
 // base is a world holding one of each fact: an item with a title, a
-// label, a comment, a carried, an unapplied and a malformed record.
+// label, a comment, a rejected, an unapplied and a malformed record.
 func base(t *testing.T) (*world, events.ItemID, events.Event, events.Event) {
 	w, id := item(t)
 	named := w.mint(a, w.state(), set(id, title, prose("t")))[0]
@@ -88,7 +88,7 @@ func TestEqualitySeesEveryFact(t *testing.T) {
 	}
 }
 
-func TestAReplayIsStepsOverTheSortedEvents(t *testing.T) {
+func TestReplayMatchesSequentialStepsOnSortedEvents(t *testing.T) {
 	w := generate(t, 3, 30)
 	var located []events.Event
 	at := map[events.EventID]int{}

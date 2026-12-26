@@ -50,7 +50,7 @@ name = "story"
 
 [levels.2]
 name = "feature"
-home = "unfiled"
+default_parent = "unfiled"
 
 [columns.backlog]
 initial = true
@@ -213,10 +213,10 @@ func filed(t *testing.T, echo string) string {
 	return id
 }
 
-// TestOverReplacesOnlyWhatWasRead: two concurrent titles conflict; a
+// TestReplacesRetiresOnlyObservedWrites: two concurrent titles conflict; a
 // write that read one of them replaces that one and still conflicts with
 // the other; a write that read both settles it.
-func TestOverReplacesOnlyWhatWasRead(t *testing.T) {
+func TestReplacesRetiresOnlyObservedWrites(t *testing.T) {
 	b := newBook(t, profile(""))
 	id := filed(t, b.do(verbs.Add, op("unfiled/children", "{title: a}")))
 	s0 := b.st
@@ -312,25 +312,25 @@ func TestAGraphTheAncestryBreaksIsTheConfigurations(t *testing.T) {
 	}
 }
 
-// TestAHeldUndeclaredMemberIsRemovable: a label held but no longer
-// declared is removed by name; a name neither held nor declared is
-// refused as a value; a declared one not held is a no-op.
-func TestAHeldUndeclaredMemberIsRemovable(t *testing.T) {
+// TestExistingUndeclaredMemberIsRemovable: a label stored but no longer
+// declared is removed by name; a name neither stored nor declared is
+// refused as a value; a declared one not stored is a no-op.
+func TestExistingUndeclaredMemberIsRemovable(t *testing.T) {
 	b := newBook(t, profile(""))
 	id := filed(t, b.do(verbs.Add, op("unfiled/children", "{title: f}")))
 	b.mint(one, b.st, []events.Draft{events.Act{About: events.Item{ID: b.created},
 		Payload: events.MemberAdd{Field: events.MustName("labels"), Member: events.MustName("legacy")}}})
 	if got := b.get(id + "/labels"); got != "legacy\n" {
-		t.Fatalf("the held label reads %q", got)
+		t.Fatalf("the stored label reads %q", got)
 	}
 	if echo := b.do(verbs.Rm, op(id+"/labels/legacy", "")); echo != "- "+id+"/labels/legacy\n" {
-		t.Errorf("rm of a held undeclared label echoes %q; want %q", echo, "- "+id+"/labels/legacy\n")
+		t.Errorf("rm of a stored undeclared label echoes %q; want %q", echo, "- "+id+"/labels/legacy\n")
 	}
 	if r := b.refused(verbs.Rm, op(id+"/labels/legasy", "")); r != "value" {
 		t.Errorf("rm of a typo is refused as %s; want value", r)
 	}
 	if b.do(verbs.Rm, op(id+"/labels/ready", "")) != "" {
-		t.Error("rm of a declared label not held drafted")
+		t.Error("rm of a declared label not stored drafted")
 	}
 }
 

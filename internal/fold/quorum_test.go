@@ -27,10 +27,10 @@ func TestOneOwnerOfThreeCannotStripTheOtherTwoAtOnce(t *testing.T) {
 	alone := propose(w.base, map[events.PrincipalID]events.Name{keyA.Principal(): owner}, events.Majority{})
 	grab := w.mint(a, w.base, root(alone), root(events.Approve{Proposal: alone.Digest()}))[0]
 	s := w.state()
-	if why, ok := carried(s, grab); !ok {
+	if why, ok := rejected(s, grab); !ok {
 		t.Fatal("one owner's proposal stripping the other two applied")
 	} else if _, inadmissible := why.(fold.Inadmissible); !inadmissible {
-		t.Errorf("the proposal stripping two owners is carried for %#v, want Inadmissible", why)
+		t.Errorf("the proposal stripping two owners is rejected for %#v, want Inadmissible", why)
 	}
 	if v := version(t, s); v != 3 {
 		t.Fatalf("one owner of three stripped the other two: version %d is in force", v)
@@ -48,11 +48,11 @@ func TestOneOwnerOfThreeCannotStripTheOtherTwoAtOnce(t *testing.T) {
 	}
 }
 
-func TestAProposalOfAVersionNotInForceIsCarried(t *testing.T) {
+func TestProposalAgainstInactiveVersionIsRejected(t *testing.T) {
 	w := soloWorld(t)
 	ahead := events.Propose{Base: events.Digest{3}, Members: map[events.PrincipalID]events.Name{keyA.Principal(): owner, keyB.Principal(): owner}, Threshold: events.Majority{}}
 	e := w.mint(a, w.base, root(ahead))[0]
-	wantCarried(t, w.state(), e, fold.Inadmissible{Why: "it changes a policy other than version 2, the one in force"})
+	wantRejected(t, w.state(), e, fold.Inadmissible{Why: "it changes a policy other than version 2, the one in force"})
 	if ps := w.state().Proposals(); len(ps) != 0 {
 		t.Errorf("a proposal of a version not in force is pending: %#v", ps)
 	}
@@ -75,21 +75,21 @@ func TestACommentIsItsAuthorsWhoeverCreatedItsItem(t *testing.T) {
 	authorEdits, authorRemoves := edit(c), rm(c)
 	s := w.state()
 	for what, e := range map[string]events.Event{"edited": itemsCreatorEdits, "removed": itemsCreatorRemoves} {
-		if why, ok := carried(s, e); !ok {
+		if why, ok := rejected(s, e); !ok {
 			t.Errorf("the item's creator %s another's comment", what)
 		} else if _, unauthorized := why.(fold.Unauthorized); !unauthorized {
-			t.Errorf("the item's creator's write to another's comment is carried for %#v, want Unauthorized", why)
+			t.Errorf("the item's creator's write to another's comment is rejected for %#v, want Unauthorized", why)
 		}
 	}
 	wantApplied(t, s, authorEdits)
 	wantApplied(t, s, authorRemoves)
 }
 
-func TestAnEventNoRuleReadsByANonMemberIsCarried(t *testing.T) {
+func TestUnknownEventByNonMemberIsRejected(t *testing.T) {
 	w := newWorld(t)
 	e := w.mint(c, w.base, events.Act{About: events.NewItem{ID: ghost("v"), Width: 3}, Payload: unknown{}})[0]
 	s := w.state()
-	wantCarried(t, s, e, fold.NotAMemberWrote{})
+	wantRejected(t, s, e, fold.NotAMemberWrote{})
 	if s.Frontier() != w.base.Frontier() {
 		t.Error("a non-member's unread event moved the frontier")
 	}

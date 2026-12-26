@@ -31,7 +31,7 @@ func TestReadReaderVersion(t *testing.T) {
 	}
 }
 
-// TestReadReaderVersionRefusesWhatHasNoVersion: a build that cannot say which
+// TestReadReaderVersionRefusesWhatHasNoVersion: a build that cannot desc which
 // versions it reads does not run.
 func TestReadReaderVersionRefusesWhatHasNoVersion(t *testing.T) {
 	reader(t, "v0.4.0") // the control: a stamp Go writes for a tagged build
@@ -52,7 +52,7 @@ func TestReadReaderVersionRefusesWhatHasNoVersion(t *testing.T) {
 			continue
 		}
 		if !strings.Contains(err.Error(), why) || !strings.Contains(err.Error(), "go build ./cmd/lit2") {
-			t.Errorf("ReadReaderVersion(%q) = %v; want it to say %q and name the build instruction", stamp, err, why)
+			t.Errorf("ReadReaderVersion(%q) = %v; want it to desc %q and name the build instruction", stamp, err, why)
 		}
 	}
 }

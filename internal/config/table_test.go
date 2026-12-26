@@ -49,16 +49,16 @@ func TestFindIsTheOnePlaceRule(t *testing.T) {
 	}
 }
 
-// TestPlacesNameOnlyDeclaredHomes: a level without a home has no home
+// TestPlacesNameOnlyDeclaredDefaultParents: a level without a default_parent has no default_parent
 // place, so help never lists fields of a node that cannot exist; a member
 // of the policy is a place of every version.
-func TestPlacesNameOnlyDeclaredHomes(t *testing.T) {
+func TestPlacesNameOnlyDeclaredDefaultParents(t *testing.T) {
 	s, err := parseText(t, minimal)
 	if err != nil {
 		t.Fatal(err)
 	}
 	two := level(t, 2)
-	want := []field.Place{field.Root{}, field.Home{Level: two}, field.Node{Level: two}, field.Leaf{}, field.Comment{}, field.MemberEntry{}}
+	want := []field.Place{field.Root{}, field.DefaultParent{Level: two}, field.Node{Level: two}, field.Leaf{}, field.Comment{}, field.MemberEntry{}}
 	if got := s.Table().Places(); !slices.Equal(got, want) {
 		t.Errorf("places = %#v, want %#v", got, want)
 	}

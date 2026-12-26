@@ -12,8 +12,8 @@ import (
 )
 
 // apply is an apply of version over the applies over.
-func apply(version string, over ...events.EventID) events.Draft {
-	return events.Act{About: events.Root{}, Payload: events.NewWorkspaceApply([]byte(version), git.SHA1, over)}
+func apply(version string, replaces ...events.EventID) events.Draft {
+	return events.Act{About: events.Root{}, Payload: events.NewWorkspaceApply([]byte(version), git.SHA1, replaces)}
 }
 
 // inForce is the state's version in force, failing the test when it has none.
@@ -33,7 +33,7 @@ func TestAStoreWithNoApplyHasNoVersion(t *testing.T) {
 	}
 }
 
-func TestAnApplyOverTheActiveVersionReplacesIt(t *testing.T) {
+func TestApplyingNewWorkspaceVersionReplacesActiveVersion(t *testing.T) {
 	w := newWorld(t)
 	one := w.mint(a, w.base, apply("v1"))[0]
 	two := w.mint(a, w.state(), apply("v2", one.ID()))[0]
@@ -54,7 +54,7 @@ func TestAnApplyOverTheActiveVersionReplacesIt(t *testing.T) {
 
 // Two applies naming one parent contend: every replica runs the last in
 // total order, the other contends, and an apply naming both resolves it.
-func TestTwoAppliesOverOneParentContendUntilAnApplyNamesBoth(t *testing.T) {
+func TestConcurrentWorkspaceAppliesContendUntilResolved(t *testing.T) {
 	w := newWorld(t)
 	one := w.mint(a, w.base, apply("v1"))[0]
 	seen := w.state()
@@ -106,7 +106,7 @@ func TestAContendingBlobAppliedTwiceContendsOnce(t *testing.T) {
 	}
 }
 
-// An apply's Over retires an apply that arrives after it, as a field
+// An apply's Replaces retires an apply that arrives after it, as a field
 // write's does, so the order applies arrive in decides nothing.
 func TestAnApplyRetiresWhatItNamesInAnyArrivalOrder(t *testing.T) {
 	w := newWorld(t)

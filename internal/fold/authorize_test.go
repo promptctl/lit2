@@ -20,7 +20,7 @@ func TestAContributorIsGrantedByTheCapabilityThatMatches(t *testing.T) {
 		draft events.Draft
 		by    string
 	}{
-		{"a create at a level's home", create(events.AtLevel{Level: level(1)}), "add */children"},
+		{"a create at a level's default_parent", create(events.AtLevel{Level: level(1)}), "add */children"},
 		{"a child under another's item", createUnder(theirs), "add */children"},
 		{"a move of another's item", events.Act{About: events.Item{ID: theirs}, Payload: events.Transition{From: name("backlog"), To: name("done")}}, "set */status"},
 		{"a comment on another's item", comment(theirs, "c"), "add */comments"},
@@ -63,14 +63,14 @@ func TestAContributorsRefusalNamesEveryCapabilityOfTheVerbAndWhatItMissed(t *tes
 		t.Run(c.name, func(t *testing.T) {
 			seen := w.state()
 			e := w.mint(b, seen, c.draft)[0]
-			cf, ok := judged(seen, e).(fold.CarriedFor)
+			cf, ok := judged(seen, e).(fold.RejectedFor)
 			if !ok {
-				t.Fatalf("it is %#v, want carried", judged(seen, e))
+				t.Fatalf("it is %#v, want rejected", judged(seen, e))
 			}
 			u, ok := cf.Why.(fold.Unauthorized)
 			want := fold.Refused{As: fold.AsRole{Role: contributor}, Misses: c.misses}
 			if !ok || !fold.ReasonEqual(u, fold.Unauthorized{Intent: u.Intent, Refused: want}) {
-				t.Errorf("it is carried for %#v, want %#v", cf.Why, want)
+				t.Errorf("it is rejected for %#v, want %#v", cf.Why, want)
 			}
 		})
 	}
@@ -85,11 +85,11 @@ func TestAnAssigneeBindingMatchesNoItem(t *testing.T) {
 	theirs := idOf(w.mint(a, w.state(), create(events.AtLevel{Level: level(1)}))[0])
 	seen := w.state()
 	e := w.mint(b, seen, set(theirs, title, prose("t")))[0]
-	cf, ok := judged(seen, e).(fold.CarriedFor)
+	cf, ok := judged(seen, e).(fold.RejectedFor)
 	if !ok {
-		t.Fatalf("a helper's title is %#v, want carried", judged(seen, e))
+		t.Fatalf("a helper's title is %#v, want rejected", judged(seen, e))
 	}
 	if u, ok := cf.Why.(fold.Unauthorized); !ok || len(u.Refused.Misses) != 2 {
-		t.Errorf("a helper's title is carried for %#v, want both bindings unmet", cf.Why)
+		t.Errorf("a helper's title is rejected for %#v, want both bindings unmet", cf.Why)
 	}
 }

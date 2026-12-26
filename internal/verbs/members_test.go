@@ -14,25 +14,25 @@ import (
 
 var joiner = must(events.NewKey(bytes.NewReader(bytes.Repeat([]byte{2}, 32))))
 
-// TestBootstrapIsInitsStepOverTheLocalFold: a store with no enrollment is
-// founded; over one, a member is listed, a stranger asks, and a stranger
-// that asked is told so.
-func TestBootstrapIsInitsStepOverTheLocalFold(t *testing.T) {
+// TestBootstrapSelectsInitStepFromFoldedPolicy: a store with no enrollment is
+// founded; in a founded store, a member is Listed, a non-member gets RequestMembership,
+// and a non-member with a pending request gets MembershipRequested.
+func TestBootstrapSelectsInitStepFromFoldedPolicy(t *testing.T) {
 	if _, ok := verbs.Bootstrap(fold.State{}, key.Principal()).(verbs.Found); !ok {
 		t.Errorf("over no enrollment: want Found")
 	}
 	if l, ok := verbs.Bootstrap(founded, key.Principal()).(verbs.Listed); !ok || l.Role != verbs.Owner {
 		t.Errorf("the founder: %+v; want Listed as owner", l)
 	}
-	if _, ok := verbs.Bootstrap(founded, joiner.Principal()).(verbs.Ask); !ok {
-		t.Errorf("a stranger: want Ask")
+	if _, ok := verbs.Bootstrap(founded, joiner.Principal()).(verbs.RequestMembership); !ok {
+		t.Errorf("a stranger: want RequestMembership")
 	}
 	m := must(events.Mint(events.Context{Writer: two, Agent: events.Unlabeled{}, ConfigRef: ref, Policy: founded.Cites(),
 		Frontier: founded.Frontier(), Known: founded.Known(), Now: time.Date(2026, time.November, 17, 9, 0, 0, 0, time.UTC)},
 		events.NewDrafts(events.Act{About: events.Root{}, Payload: events.Request{}}), joiner.Signer(), rand.NewChaCha8([32]byte{'j'})))
-	asked := fold.Extend(env, founded, m.Events).State
-	if _, ok := verbs.Bootstrap(asked, joiner.Principal()).(verbs.Asked); !ok {
-		t.Errorf("a stranger that asked: want Asked")
+	requested := fold.Extend(env, founded, m.Events).State
+	if _, ok := verbs.Bootstrap(requested, joiner.Principal()).(verbs.MembershipRequested); !ok {
+		t.Errorf("a stranger that requested: want MembershipRequested")
 	}
 }
 

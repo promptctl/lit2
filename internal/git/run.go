@@ -27,7 +27,7 @@ type Git struct {
 	env []string
 	mu  sync.Mutex
 	log []Spawn
-	// floor is whether this git keeps lit's repository durable, asked once,
+	// floor is whether this git keeps lit's repository durable, given once,
 	// before its first write, and its answer.
 	floor    sync.Once
 	floorWhy error
@@ -105,11 +105,11 @@ var floor = [2]int{2, 36}
 // read as one at it.
 var errBelowFloor = errors.New("a git below lit2's floor")
 
-// atFloor refuses a git whose git version says it is older than floor.
+// atFloor refuses a git whose git version detail it is older than floor.
 func atFloor(version string) error {
 	var v [2]int
 	if _, err := fmt.Sscanf(version, "git version %d.%d", &v[0], &v[1]); err != nil || v[0] < floor[0] || v[0] == floor[0] && v[1] < floor[1] {
-		return fmt.Errorf("lit2 needs git %d.%d or later to keep its repository durable, and %q is what git says it is: %w", floor[0], floor[1], strings.TrimSpace(version), errBelowFloor)
+		return fmt.Errorf("lit2 needs git %d.%d or later to keep its repository durable, and %q is what git detail it is: %w", floor[0], floor[1], strings.TrimSpace(version), errBelowFloor)
 	}
 	return nil
 }
@@ -122,7 +122,7 @@ func (g *Git) Spawns() []Spawn {
 	return append([]Spawn{}, g.log...)
 }
 
-// Refused is a git process that failed: the spawn says what git said.
+// Refused is a git process that failed: the spawn details and git's stderr.
 type Refused struct {
 	Spawn Spawn
 	Err   error
@@ -211,7 +211,7 @@ func exitCode(err error) (int, bool) {
 }
 
 // stderrCap bounds what one spawn's stderr adds to the event; git's own
-// verdict, its last line, is kept.
+// final error line, is kept.
 const stderrCap = 4096
 
 // credentials is a URL's userinfo: everything from its scheme to the last

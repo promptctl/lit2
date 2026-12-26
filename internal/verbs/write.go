@@ -409,7 +409,7 @@ func expand(w World, verb Verb, op Operand, stdin func() (string, error), create
 }
 
 // fieldOf is the field a row is, which a write takes: a check is the
-// engine's verdict, which nothing writes.
+// engine's computed check result, which cannot be written.
 func fieldOf(r config.Row, path field.Path) (field.FieldDecl, *refusal) {
 	row, isField := r.(config.FieldRow)
 	if !isField {
@@ -467,7 +467,7 @@ func (x *expanded) rm(w World) *refusal {
 		}
 		r, err := w.Schema().Table().Find(x.addr.Place, field.Deleted)
 		if err != nil {
-			return refuse("not_removable", "%s has no deleted flag: the root and a home are the tree's, and %s removes an item, a comment or a member", x.addr, Rm)
+			return refuse("not_removable", "%s has no deleted flag: the root and a default_parent container belong to the tree, and %s removes an item, a comment or a member", x.addr, Rm)
 		}
 		x.writes = []write{{subject: existing(w, x.addr), path: field.Deleted, decl: r.(config.FieldRow).Decl, value: field.Scalar{Text: "true"}, source: FromOperand{}, shape: setOne}}
 		return nil
@@ -501,7 +501,7 @@ func existing(w World, a address.Address) Subject {
 	if m, ok := a.Node.(address.Principal); ok {
 		return Subject{At: Member(m), Place: a.Place}
 	}
-	at, in, facts := w.held(a.Node)
+	at, in, facts := w.storedNode(a.Node)
 	return Subject{At: at, Place: a.Place, In: in, Facts: facts}
 }
 
@@ -636,9 +636,9 @@ func (x *expanded) child(w World, o field.Object, n int) *refusal {
 			level = l
 			pairs = slices.Delete(slices.Clone(pairs), i, i+1)
 		}
-		placement, in = events.AtLevel{Level: level}, fold.Home{Holds: level}
-	case address.Home:
-		level, placement, in = node.Level, events.AtLevel{Level: node.Level}, fold.Home{Holds: node.Level}
+		placement, in = events.AtLevel{Level: level}, fold.DefaultParent{Holds: level}
+	case address.DefaultParent:
+		level, placement, in = node.Level, events.AtLevel{Level: node.Level}, fold.DefaultParent{Holds: node.Level}
 	case address.Item:
 		above := x.addr.Place.(field.Node).Level
 		level, _ = above.Below()

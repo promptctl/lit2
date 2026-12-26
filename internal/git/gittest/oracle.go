@@ -50,10 +50,10 @@ func lookGit() (string, error) {
 	return bin, nil
 }
 
-// ask runs the git binary in dir, under the isolation and a fixed
-// identity, and is its output, or its refusal with what it said. It fails
+// runGit runs the git binary in dir, under the isolation and a fixed
+// identity, and is its output, or its refusal with its output. It fails
 // t only when git is missing. It is the oracle lit's own code never calls.
-func ask(t testing.TB, dir, stdin string, args ...string) (string, error) {
+func runGit(t testing.TB, dir, stdin string, args ...string) (string, error) {
 	t.Helper()
 	cmd := exec.Command(binary(t), args...)
 	cmd.Dir, cmd.Stdin = dir, strings.NewReader(stdin)
@@ -65,16 +65,16 @@ func ask(t testing.TB, dir, stdin string, args ...string) (string, error) {
 	return strings.TrimRight(string(out), "\n"), nil
 }
 
-// oracle is ask with no stdin, failing t when git refuses.
+// oracle calls runGit with no stdin, failing t when git refuses.
 func oracle(t testing.TB, dir string, args ...string) string {
 	t.Helper()
 	return oracleIn(t, dir, "", args...)
 }
 
-// oracleIn is ask, failing t when git refuses.
+// oracleIn calls runGit, failing t when git refuses.
 func oracleIn(t testing.TB, dir, stdin string, args ...string) string {
 	t.Helper()
-	out, err := ask(t, dir, stdin, args...)
+	out, err := runGit(t, dir, stdin, args...)
 	if err != nil {
 		t.Fatal(err)
 	}

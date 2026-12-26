@@ -90,17 +90,17 @@ func NewSuites(ss ...Suite) Suites {
 	return Suites{by: by}
 }
 
-// SignatureVerdict is what a signature check found.
-type SignatureVerdict uint8
+// SignatureResult is what a signature check found.
+type SignatureResult uint8
 
-// The three verdicts of a signature check.
+// The three results of a signature check.
 const (
-	Valid SignatureVerdict = iota + 1
+	Valid SignatureResult = iota + 1
 	Invalid
 	UnknownSuite
 )
 
-func (v SignatureVerdict) String() string {
+func (v SignatureResult) String() string {
 	switch v {
 	case Valid:
 		return "valid"
@@ -109,12 +109,12 @@ func (v SignatureVerdict) String() string {
 	case UnknownSuite:
 		return "unknown_suite"
 	}
-	return fmt.Sprintf("no verdict (%d)", uint8(v))
+	return fmt.Sprintf("unknown signature result (%d)", uint8(v))
 }
 
 // Check judges s as p's signature of message: a suite this binary does not
 // have is UnknownSuite, never Invalid, since a newer binary may verify it.
-func (ss Suites) Check(p PrincipalID, message []byte, s Signature) SignatureVerdict {
+func (ss Suites) Check(p PrincipalID, message []byte, s Signature) SignatureResult {
 	suite, ok := ss.by[s.Suite]
 	switch {
 	case !ok:
