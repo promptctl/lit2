@@ -82,14 +82,14 @@ func TestCreateRecordsPlacedFilesAndDurability(t *testing.T) {
 	block := storeBlockOf(t, StoreFacts{Creates: []Creation{
 		{Path: "/w/.git/lit/id", Placing: files.Placed{Made: files.Created, Reap: files.Reap{Reaped: []string{".tmp-id-0"}}}},
 		{Path: "/w/.git/lit/key", Placing: files.PlacedNotDurable{Placed: files.Placed{Made: files.Existing, Reap: files.Reap{Left: []files.Leftover{{Name: ".tmp-key-1", Why: errors.New("busy")}}}}, Why: errors.New("fsync failed")}},
-		{Path: "/w/.lit/founding", Placing: files.NotPlaced{Why: errors.New("a directory"), Left: []files.Leftover{{Name: ".tmp-founding-0", Why: errors.New("busy")}}}},
+		{Path: "/w/.lit/initial-enrollment", Placing: files.NotPlaced{Why: errors.New("a directory"), Left: []files.Leftover{{Name: ".tmp-initial-enrollment-0", Why: errors.New("busy")}}}},
 		{Path: "/w/.git/lit/pin", Placing: files.Placed{Made: files.Created, Reap: files.Reap{Unlisted: errors.New("the directory would not read")}}},
 	}})
 	list, _ := block["create"].([]any)
 	if len(list) != 4 {
 		t.Fatalf("the block holds %v; want four creates", block["create"])
 	}
-	id, key, founding, pin := list[0].(map[string]any), list[1].(map[string]any), list[2].(map[string]any), list[3].(map[string]any)
+	id, key, enrollmentFile, pin := list[0].(map[string]any), list[1].(map[string]any), list[2].(map[string]any), list[3].(map[string]any)
 	if id["path"] != "/w/.git/lit/id" || id["outcome"] != "placed" || id["made"] != "created" || id["why"] != nil ||
 		len(id["temps_reaped"].([]any)) != 1 || len(id["temps_left"].([]any)) != 0 || id["unlisted"] != nil {
 		t.Errorf("a durable create is %v; want placed, created, its one temp reaped and none left", id)
@@ -99,10 +99,10 @@ func TestCreateRecordsPlacedFilesAndDurability(t *testing.T) {
 		left[0].(map[string]any)["name"] != ".tmp-key-1" || left[0].(map[string]any)["why"] != "busy" {
 		t.Errorf("a create whose sync failed is %v; want not_durable, existing, the sync's error, its temp left and why", key)
 	}
-	ownLeft, _ := founding["temps_left"].([]any)
-	if founding["outcome"] != "not_placed" || founding["why"] != "a directory" || founding["made"] != nil || len(ownLeft) != 1 ||
-		ownLeft[0].(map[string]any)["name"] != ".tmp-founding-0" {
-		t.Errorf("a create that placed nothing is %v; want not_placed and why, made by none, its own temp left", founding)
+	ownLeft, _ := enrollmentFile["temps_left"].([]any)
+	if enrollmentFile["outcome"] != "not_placed" || enrollmentFile["why"] != "a directory" || enrollmentFile["made"] != nil || len(ownLeft) != 1 ||
+		ownLeft[0].(map[string]any)["name"] != ".tmp-initial-enrollment-0" {
+		t.Errorf("a create that placed nothing is %v; want not_placed and why, made by none, its own temp left", enrollmentFile)
 	}
 	if pin["outcome"] != "placed" || pin["unlisted"] != "the directory would not read" {
 		t.Errorf("a create whose directory would not list is %v; want placed, and why the reap could not list it", pin)
@@ -145,7 +145,7 @@ func TestStoreBlockRecordsScannedTempDirectories(t *testing.T) {
 	if none := storeBlockOf(t, StoreFacts{}); none["temps"] != nil {
 		t.Errorf("a store block with no directory scanned want %v", none["temps"])
 	}
-	broken := storeBlockOf(t, StoreFacts{Temps: []Leftovers{TempsScanBroke{Broke: Panicked("the scan broke", []byte("goroutine 1"))}}})
+	broken := storeBlockOf(t, StoreFacts{Temps: []Leftovers{TempsScanPanicked{Cause: Panicked("the scan broke", []byte("goroutine 1"))}}})
 	if rows, _ := broken["temps"].([]any); len(rows) != 1 || !reflect.DeepEqual(rows[0], map[string]any{"scan": "broke", "error": "panic: the scan broke", "stack": "goroutine 1"}) {
 		t.Errorf("a scan that broke is %v; want it broke, with its panic and stack", broken["temps"])
 	}

@@ -20,19 +20,19 @@ go tool golangci-lint run
   `//sumtype:decl` and typed-integer enums make a missing case in a switch
   over them a lint failure.
 
-## Units, downhill
+## Package layers
 
-`cmd/lit2` is the program and imports only `root`; its tests may also import
-a unit's test kit, the unit's subdirectory named for the unit with `test`
-after. Every other unit is a directory under `internal/`, and a unit's
-subdirectories belong to it; `testdata` and names starting with `.` or `_`,
-which the go tool passes by, are no part of the tree. A unit's package
-comment says what it is.
+`cmd/lit2` is the binary entrypoint and imports only `root`; its integration
+tests may also import a package's `*test` helper subpackage. Every other
+package unit is a directory under `internal/` (including any private
+subdirectories); `testdata` and directories starting with `.` or `_` are
+ignored by the Go toolchain. Each package has a package doc comment stating
+its responsibility.
 
-The units stand in one order, and a unit imports only units below it
-`[LAW:one-way-deps]`. The order is declared once, in Go, each unit with the
-reason it stands where it does, and every directory under `internal/` has a
-place in it.
+Packages are arranged in a strict downward dependency order: a package may
+import only packages below it `[LAW:one-way-deps]`. That order is declared
+once in Go alongside each package's architectural role, covering every
+directory under `internal/`.
 
 Every file under `cmd/` and `internal/`, tests included, also keeps these:
 
@@ -43,9 +43,9 @@ Every file under `cmd/` and `internal/`, tests included, also keeps these:
 - **No network.** lit2 opens no connection and links no transport; the
   user's `git` does all transport (`specifications/events-and-store.md`,
   "Sync").
-- **An envelope is opened only where prose is handled in the clear**
-  (`INV:opaque-envelope`): where the envelope is defined, where the keys are
-  read, where a verb seals and opens prose, and where prose is rendered.
+- **An envelope is opened only where plaintext is handled**
+  (`INV:opaque-envelope`): where envelopes are defined, where keys are
+  loaded, where verbs encrypt and decrypt text fields, and where output is rendered.
 
 Each rule in this document that code can break has one check
 `[LAW:single-enforcer]`:
@@ -54,9 +54,9 @@ Each rule in this document that code can break has one check
   external module ownership, no network packages, single-unit file embedding,
   `cmd/lit2` imports, and no `os/exec` in the fast test loop.
 - **Identifier rules are enforced by the linter:** process termination, reading
-  ambient process state, and opening prose envelopes.
+  ambient process state, and opening text envelopes.
 
-Both judge what a name resolves to, never how it is spelled, so a renamed or
+Both checks inspect resolved Go symbols rather than import spelling, so a renamed or
 a dot import changes nothing. What a check needs to know (the order, each
 module's unit, the names a rule forbids, the units it lets through) is
 declared in the code beside the check.
@@ -65,7 +65,7 @@ declared in the code beside the check.
 
 Each module outside the standard library is imported by one unit, declared
 for it beside the units' order, so a module nobody declared fails the same
-test as an import uphill.
+test as an upward import violation.
 
 ## The composition root
 
@@ -94,7 +94,7 @@ random source.
 | per clone | `<git-common-dir>/lit/store/` | the store's root |
 | per clone | `<git-common-dir>/lit/`, beside `store/` | the key material (`specifications/access.md`, "Identity") |
 | per checkout | `<git-dir>/lit/checkout/id` | the checkout id (`specifications/events-and-store.md`, "Log, segments and refs") |
-| per work tree | `.lit/workspace.toml` | the workspace file, committed with the code |
+| per work tree | `.lit/workspace.toml`, `.lit/initial-enrollment` | the committed workspace configuration and initial enrollment event ID |
 | per machine | `$XDG_STATE_HOME/lit/commands/<UTC date>.jsonl` (`~/.local/state` when it is unset, empty or relative, each line recording which) | the command log: one line per invocation in one `O_APPEND` write; every write removes day files older than 30 days and reports, without removing, any entry there that is not a day file |
 
 **Ports.** Each directory above that lit2 itself writes, and the store's
@@ -116,34 +116,34 @@ the process's environment, so `GIT_DIR`, `GIT_WORK_TREE`,
 ## One command, start to finish
 
 Every verb runs this pipeline on every call; the verb and the paths are
-values `[LAW:dataflow-not-control-flow]`. Fold through Evaluate are pure
-functions of (events, clock, entropy, argv, writer); the rest is the edge
-`[LAW:effects-at-boundaries]`.
+values `[LAW:dataflow-not-control-flow]`. Replay through Evaluate are pure
+functions of `(events, clock, entropy, argv, writer)`; all I/O stays at the
+outer boundary `[LAW:effects-at-boundaries]`.
 
-1. **Open.** Read every writer ref head and every open log under the common
-   dir, this checkout's and its sibling worktrees'; load the snapshot keyed
-   by `(fold-version, ref heads, log lengths)`. A miss or a torn snapshot is
-   one refold; no lock.
-2. **Fold** the events newer than the snapshot, from the sealed segments and
-   the open log, verifying each and running enabled workspace rules under the
-   applied workspace version in force at each event's position.
-3. **Parse** the active workspace version the fold names into the schema
-   value. A store with no applied version refuses every verb, naming
-   `lit2 config commit`; nothing stands in for it.
-4. **Address.** Parse each path into a typed address; expand selectors and
+1. **Open.** Read every writer ref head and open log under the git common
+   directory (for this checkout and sibling worktrees); load the snapshot
+   keyed by `(replay-version, ref heads, log lengths)`. A cache miss or
+   corrupt snapshot triggers a full replay without locking.
+2. **Replay** events newer than the snapshot from sealed segments and open
+   logs, verifying each event and running enabled workspace rules under the
+   workspace version active at each event's position.
+3. **Parse** the active workspace version from replayed state into a typed
+   schema. A store with no active workspace version refuses every verb,
+   pointing to `lit2 config commit`.
+4. **Address.** Parse each path into a typed address and expand selectors and
    globs once.
-5. **Evaluate.** `get` computes its answer with evaluate, handed `now`. A
-   write computes a transaction description: the intents it mints, signed and
-   folded with any workspace rule moves they trigger, then the requirement and
-   capability checks evaluated against that state (so a path the same command
-   writes counts), the derivations, and the echo. Refusal of any path or a
-   rule cycle refuses the whole.
-6. **Perform.** Append the intents to this checkout's log, or decline
-   because `--dry-run` was given. Update the snapshot.
-7. **Render.** Print the output or write echo and run the handlers for the hook
-   events raised; under `--json`, emit one object keyed by path.
-8. **Record** the command event: paths, expansion, check results, events, rules
-   fired, handlers fired and suppressed, cache hit or refold, timings,
+5. **Evaluate.** `get` computes its result with `evaluate` at `now`. A write
+   builds a candidate transaction: it mints and signs the candidate events,
+   replays them (including any triggered workspace rule moves), and checks
+   permissions and transition requirements against the resulting state. Any
+   refused path or rule cycle aborts the entire transaction.
+6. **Perform.** Append the validated events to this checkout's log (unless
+   `--dry-run` was passed) and update the snapshot.
+7. **Render.** Print the read output or write diff and run matching workflow
+   handlers; with `--json`, emit one JSON object keyed by path.
+8. **Record** the command event: paths, expansion, check results, minted
+   events, rules fired, handlers fired and suppressed, cache hit or full
+   replay, timings,
    `dry_run`, `written`. One record per invocation, in the command log, local,
    never synced `[LAW:nothing-unseen]`.
 9. **Sync.** A write schedules a detached `lit2 admin sync` to seal this
@@ -156,7 +156,7 @@ functions of (events, clock, entropy, argv, writer); the rest is the edge
 How lit is tested is `strategy/code-structure.md`
 `[LAW:behavior-not-structure]`. Concretely:
 
-- Determinism is tested as `specifications/fold.md`, "The contract" says.
+- Replay determinism is tested as specified in `specifications/replay.md`, "The contract".
 - The acceptance scenarios are `internal/scenarios`.
 - The budgets in `specifications/budgets.md` run in the harness.
 - No test reads, parses or depends on a Markdown file.

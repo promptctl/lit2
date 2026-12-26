@@ -193,13 +193,13 @@ type Refs interface {
 	// still is what from reports; otherwise it refuses with Moved, whose Now
 	// is the ref's state as read after git refused. A refusal that reads
 	// the ref still naming from is git's own failure, Refused, not Moved.
-	Replace(name RefName, from Was, to ObjectID) error
+	Replace(name RefName, from RefState, to ObjectID) error
 }
 
-// Was is what a ref named when its writer read it: an object, or nothing.
+// RefState is what a ref named when its writer read it: an object, or nothing.
 //
 //sumtype:decl
-type Was interface{ was() }
+type RefState interface{ isRefState() }
 
 // Named is a ref naming Target.
 type Named struct{ Target ObjectID }
@@ -207,8 +207,8 @@ type Named struct{ Target ObjectID }
 // Absent is no ref.
 type Absent struct{}
 
-func (Named) was()  {}
-func (Absent) was() {}
+func (Named) isRefState()  {}
+func (Absent) isRefState() {}
 
 // String is the object the ref names.
 func (n Named) String() string { return n.Target.String() }
@@ -219,7 +219,7 @@ func (Absent) String() string { return "absent" }
 
 // name is the one grammar of a tree entry's name and of a refname's
 // component in lit's repository: a letter or digit, then letters, digits,
-// _ and -. It admits every name lit makes, hex ids and words, and nothing
+// _ and -. It allows every name lit makes, hex ids and words, and nothing
 // git refuses anywhere: no dot, so no ., .., .git or .lock, and none of
 // the characters git check-ref-format or fsck forbid
 // `[LAW:single-enforcer]`. gittest holds it to git itself.
@@ -269,8 +269,8 @@ func under(n, p RefName) bool {
 // a race or won it under another publish.
 type Moved struct {
 	Name RefName
-	From Was
-	Now  Was
+	From RefState
+	Now  RefState
 }
 
 func (m Moved) Error() string { return fmt.Sprintf("%s is %v, not %v", m.Name, m.Now, m.From) }
@@ -282,17 +282,17 @@ func (m MissingObject) Error() string {
 	return fmt.Sprintf("object %s is not in lit's repository", m.ID)
 }
 
-// NotLit is an object the repository holds that lit did not write: of
+// InvalidObject is an object the repository holds that lit did not write: of
 // another kind than requested, ErrWrongKind, or of a shape lit's encoding
 // never makes, errForeignShape.
-type NotLit struct {
+type InvalidObject struct {
 	ID  ObjectID
 	Why error
 }
 
-func (n NotLit) Error() string { return fmt.Sprintf("object %s is %v", n.ID, n.Why) }
+func (n InvalidObject) Error() string { return fmt.Sprintf("object %s is %v", n.ID, n.Why) }
 
-func (n NotLit) Unwrap() error { return n.Why }
+func (n InvalidObject) Unwrap() error { return n.Why }
 
 // ErrWrongKind is an object of another kind than the one requested.
 var ErrWrongKind = errors.New("an object of another kind")

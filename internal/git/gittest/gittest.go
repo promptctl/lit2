@@ -209,8 +209,8 @@ func objects(t *testing.T, fresh func(*testing.T) git.Objects) {
 			if err := read.own(); err != nil {
 				t.Errorf("%s of its own kind failed with %v", name, err)
 			}
-			if err := read.other(); !errors.Is(err, git.ErrWrongKind) || !errors.As(err, new(git.NotLit)) {
-				t.Errorf("%s of another kind failed with %v; want NotLit, ErrWrongKind", name, err)
+			if err := read.other(); !errors.Is(err, git.ErrWrongKind) || !errors.As(err, new(git.InvalidObject)) {
+				t.Errorf("%s of another kind failed with %v; want InvalidObject, ErrWrongKind", name, err)
 			}
 		}
 		_, _, errEntry := db.PutTree([]git.Entry{{Name: "a", Blob: tree}})
@@ -322,7 +322,7 @@ func refs(t *testing.T, fresh func(*testing.T) repository) {
 		refs := fresh(t)
 		a, b := objects(t, refs)
 		const name git.RefName = "refs/lit/log/w"
-		was := git.Was(git.Absent{})
+		was := git.RefState(git.Absent{})
 		for _, to := range []git.ObjectID{a, b} {
 			if err := refs.Replace(name, was, to); err != nil {
 				t.Fatal(err)
@@ -333,7 +333,7 @@ func refs(t *testing.T, fresh func(*testing.T) repository) {
 			was = git.Named{Target: to}
 		}
 	})
-	t.Run("a replace from no Was is a bug, to a target existing or not, and moves nothing", func(t *testing.T) {
+	t.Run("a replace from no RefState is a bug, to a target existing or not, and moves nothing", func(t *testing.T) {
 		refs := fresh(t)
 		a, _ := objects(t, refs)
 		const name git.RefName = "refs/lit/log/w"
@@ -348,7 +348,7 @@ func refs(t *testing.T, fresh func(*testing.T) repository) {
 			}()
 		}
 		if heads := list(t, refs, "refs/lit/"); len(heads) != 0 {
-			t.Errorf("after a replace from no Was the refs are %v; want none", heads)
+			t.Errorf("after a replace from no RefState the refs are %v; want none", heads)
 		}
 	})
 	t.Run("a replace from what the ref no longer is is refused, so a racing writer is never undone", func(t *testing.T) {
@@ -360,8 +360,8 @@ func refs(t *testing.T, fresh func(*testing.T) repository) {
 		}
 		for _, c := range []struct {
 			name git.RefName
-			from git.Was
-			now  git.Was
+			from git.RefState
+			now  git.RefState
 		}{
 			{name, git.Absent{}, git.Named{Target: a}},
 			{name, git.Named{Target: b}, git.Named{Target: a}},
@@ -471,7 +471,7 @@ func refs(t *testing.T, fresh func(*testing.T) repository) {
 
 // describeRefState formats how a refusal reads a ref's state: the object it names, or
 // "absent".
-func describeRefState(w git.Was) string {
+func describeRefState(w git.RefState) string {
 	if n, ok := w.(git.Named); ok {
 		return n.Target.String()
 	}

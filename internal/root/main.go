@@ -55,7 +55,7 @@ func Main(args []string) int {
 		WorkTree:      workTree(u),
 		Code:          g.CodeAt,
 		Git:           g.Spawns,
-		Fold:          foldEnv(runtime.GOMAXPROCS(0)),
+		Replay:        replayEnv(runtime.GOMAXPROCS(0)),
 		Reader:        reader,
 		Commands:      commandLog(),
 		IdentityFiles: identityFiles(u),

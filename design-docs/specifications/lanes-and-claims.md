@@ -25,10 +25,10 @@ requirement reads"). A lane says "these, in this order"; a dependency says
 "that thing, over there, first", and may connect two tickets in one epic.
 
 **Identity.** A lane is identified by its name on its node. Creating a lane
-at an existing `(node, name)` is idempotent. Two offline creations of one
-lane fold to one lane whose members from both creations are placed in total
+at an existing `(node, name)` is idempotent. Two concurrent offline creations of the same
+lane replay into a single lane merging members from both in causal total
 order, with an advisory naming both creators: `[dee, b64]` and `[dee, fw9]`
-fold to `[dee, b64, fw9]` on every machine.
+merge to `[dee, b64, fw9]` on every machine.
 
 **Head.** A lane's head is its first member whose stage is not `terminal`.
 A lane is unfinished while it has one.
@@ -36,7 +36,7 @@ A lane is unfinished while it has one.
 **Rank is on lanes, not tickets.** A ticket has a position in its lane, and
 the lane has a rank in one order over all lanes. Rank is written as a
 relation, `set /lanes/datetime/rank '{above: /lanes/help}'`, `'{below: …}'`,
-`top` or `bottom`; how the fold applies rank intents is
+`top` or `bottom`; how replay applies rank intents is defined in
 `specifications/events-and-store.md`, "Rank". A new lane ranks last. Reranking
 never changes which checkout claims a lane.
 
@@ -60,7 +60,7 @@ every event is attributed to `(checkout, principal, agent)`
 (`specifications/access.md`, "Identity"). Claims key on the checkout id.
 
 A **claim** assigns a lane to a checkout, recorded by claim events in the
-shared store. The fold computes the active claimant from them; evaluate applies
+shared store. Replay computes the latest claimant from those events; evaluate applies
 `claim_ttl` and liveness. A ticket's `claim` reads its lane's claim and is not
 settable.
 
@@ -82,10 +82,10 @@ checkout cannot capture a lane. The lane remains claimed when its head finishes.
 A claim by checkout S on lane L needs all of these:
 
 1. **L is unfinished.**
-2. **S wrote the latest claim event on L.** "Latest" is the fold's total
-   order, `(causal-position, writer, event id)`, so a takeover made on a
-   clock that runs behind still outranks the start it superseded. The fold
-   computes the claimant set in that order: `claim` is the latest, `contested`
+2. **S wrote the latest claim event on L.** "Latest" is replay's causal total
+   order, `(causal-position, writer, event-id)`, so a takeover written on a
+   machine with a slow clock still supersedes an earlier claim it observed. Replay
+   orders claimants by that total order: `claim` is the latest, `contested`
    the rest.
 3. **The claim is fresh.** Any event by S on L's members refreshes it, so
    working commentary keeps a claim alive through a long stretch on one

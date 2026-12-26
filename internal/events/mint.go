@@ -12,11 +12,11 @@ import (
 	"github.com/promptctl/lit2/internal/store"
 )
 
-// Frontier is the highest causal position among the events folded, the
+// Frontier is the highest causal position among the events replayed, the
 // writer's own included: Lamport's rule mints the next event past it.
 type Frontier struct{ highest uint64 }
 
-// Observe is the frontier after folding the event h heads. The fold
+// Observe is the frontier after replaying the event h heads. The replay
 // observes verified events only, so no forged position moves the clock.
 func (f Frontier) Observe(h Header) Frontier { return Frontier{highest: max(f.highest, h.position.n)} }
 
@@ -25,11 +25,11 @@ func (f Frontier) Observe(h Header) Frontier { return Frontier{highest: max(f.hi
 //sumtype:decl
 type Draft interface{ draft() }
 
-// Act is an event about something that exists. A create replayed from
-// another log is an Act about its NewItem or NewElement, so it keeps its
-// id and its segment (§3.2).
-type Act struct {
-	About   About
+// Action is an event targeting an existing node. A create replayed from
+// another log is an Action targeting its NewItem or NewElement, preserving
+// its id and segment (§3.2).
+type Action struct {
+	Target  Target
 	Payload Payload
 }
 
@@ -49,7 +49,7 @@ type CreateElement struct {
 	Payload Payload
 }
 
-func (Act) draft()           {}
+func (Action) draft()        {}
 func (CreateItem) draft()    {}
 func (CreateElement) draft() {}
 
@@ -64,7 +64,7 @@ func NewDrafts(first Draft, rest ...Draft) Drafts { return Drafts{first: first, 
 
 func (d Drafts) all() []Draft { return append([]Draft{d.first}, d.rest...) }
 
-// Context is what one command mints under: its writer, what it folded and
+// Context is what one command mints under: its writer, what it replayed and
 // read, and the root's one clock reading.
 type Context struct {
 	Writer    store.CheckoutID
@@ -130,7 +130,7 @@ func Mint(c Context, ds Drafts, s Signer, entropy io.Reader) (Minted, error) {
 	}
 	// sign is p about at as the next event: each event takes the next
 	// position, so a create's facts follow it in order
-	sign := func(p Payload, at About) error {
+	sign := func(p Payload, at Target) error {
 		position := CausalPosition{n: c.Frontier.highest + 1 + uint64(len(m.Events))}
 		body := payloadWire(p)
 		var salt Salt
@@ -138,7 +138,7 @@ func Mint(c Context, ds Drafts, s Signer, entropy io.Reader) (Minted, error) {
 			return fmt.Errorf("drawing a payload's salt: %w: %w", errEntropyFails, err)
 		}
 		h := Header{
-			kind: p.Kind(), schema: p.Schema(), about: at,
+			kind: p.Kind(), schema: p.Schema(), target: at,
 			by:        Attribution{Checkout: c.Writer, Principal: s.Principal(), Agent: c.Agent},
 			configRef: c.ConfigRef, policy: c.Policy, position: position,
 			recordedAt: c.Now, payload: payloadHash(salt, body),
@@ -146,7 +146,7 @@ func Mint(c Context, ds Drafts, s Signer, entropy io.Reader) (Minted, error) {
 		raw := h.wire()
 		read, err := readHeader(raw)
 		if err != nil {
-			// [LAW:single-enforcer] readHeader is the one judge of a header,
+			// [LAW:single-enforcer] readHeader is the one evaluate of a header,
 			// and its error names the field a caller left unset, its identity
 			// kept for the caller's test to name
 			panic(fmt.Errorf("events: Mint wrote a header that does not read: %w", err))
@@ -160,8 +160,8 @@ func Mint(c Context, ds Drafts, s Signer, entropy io.Reader) (Minted, error) {
 	for _, d := range ds.all() {
 		var err error
 		switch d := d.(type) {
-		case Act:
-			err = sign(d.Payload, d.About)
+		case Action:
+			err = sign(d.Payload, d.Target)
 		case CreateItem:
 			var id [16]byte
 			var w int
@@ -196,7 +196,7 @@ func Mint(c Context, ds Drafts, s Signer, entropy io.Reader) (Minted, error) {
 }
 
 // NamespaceOf is the namespace an item placed at p is named in: every level's
-// default_parent is the one top-level namespace. Mint widens by it and the fold counts
+// default_parent is the one top-level namespace. Mint widens by it and the replay counts
 // fill by it `[LAW:one-source-of-truth]`.
 func NamespaceOf(p Placement) Namespace {
 	switch p := p.(type) {

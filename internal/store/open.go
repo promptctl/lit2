@@ -256,9 +256,9 @@ func (s *Store) logID(n files.Name) (LogID, error) {
 	return id, nil
 }
 
-// Stream is one writer's or inbox's events as the fold reads them, up to
+// Stream is one writer's or inbox's events as the replay reads them, up to
 // its head. Where its bytes come from, a log file or a publication's
-// segments, is unexported, so the fold cannot branch on it
+// segments, is unexported, so the replay cannot branch on it
 // `[LAW:types-are-the-program]`.
 type Stream struct {
 	Ref   Ref
@@ -384,7 +384,7 @@ type Scanned struct {
 
 // ReadAll is Heads with every stream read whole from 0, in order. A stream
 // whose bytes will not read joins the heads' Unreadable, as one whose ref
-// or publication will not, so which streams read is judged here alone and
+// or publication will not, so which streams read is evaluated here alone and
 // one bad blob stops no other stream.
 func (s *Store) ReadAll() (Heads, []Scanned, error) {
 	h, err := s.Heads()
@@ -432,7 +432,7 @@ func (s *Store) publication(commit git.ObjectID) (published, LogID, error) {
 	// a missing object or one lit did not write is no publication; a
 	// failure to read is the repository's
 	none := func(err error) (published, LogID, error) {
-		if errors.As(err, new(git.MissingObject)) || errors.As(err, new(git.NotLit)) {
+		if errors.As(err, new(git.MissingObject)) || errors.As(err, new(git.InvalidObject)) {
 			err = NoPublication{Commit: commit, Why: err}
 		}
 		return published{}, LogID{}, err
@@ -498,7 +498,7 @@ type Range struct {
 var errPastHead = errors.New("a read past the stream's head")
 
 // Read reads a range of a stream, from From to the stream's head as Heads
-// saw it, so what a fold consumes matches the heads it read.
+// saw it, so what a replay consumes matches the heads it read.
 func (s *Store) Read(r Range) (Scan, error) {
 	if r.From > r.Stream.Until.At {
 		return Scan{}, fmt.Errorf("%s: reading from %d, after its head at %d: %w", r.Stream.Ref.Name(), r.From, r.Stream.Until.At, errPastHead)
@@ -610,7 +610,7 @@ var errOtherLog = errors.New("another log")
 // read, which the publish replaces from. A ref holding no publication of
 // this log is resealed from 0, and the publish that follows replaces it
 // (the store's decision 11).
-func (s *Store) prior(ref Ref, until Position) ([]Kept, Offset, Prior, git.Was, error) {
+func (s *Store) prior(ref Ref, until Position) ([]Kept, Offset, Prior, git.RefState, error) {
 	h, err := s.head(ref)
 	if err != nil {
 		return nil, 0, nil, nil, err
@@ -637,7 +637,7 @@ func (s *Store) prior(ref Ref, until Position) ([]Kept, Offset, Prior, git.Was, 
 }
 
 // head is what ref names now.
-func (s *Store) head(ref Ref) (git.Was, error) {
+func (s *Store) head(ref Ref) (git.RefState, error) {
 	l, err := s.ports.refs.List(ref.Name())
 	if err != nil {
 		return nil, err
@@ -760,7 +760,7 @@ func (s *Store) Publish(p Publication) (Published, error) {
 }
 
 // moved is what pointing a ref holding h at to does to it.
-func moved(h git.Was, to git.ObjectID) RefMove {
+func moved(h git.RefState, to git.ObjectID) RefMove {
 	switch h := h.(type) {
 	case git.Named:
 		if h.Target == to {

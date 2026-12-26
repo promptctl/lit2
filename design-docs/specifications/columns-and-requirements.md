@@ -19,10 +19,10 @@ from `impl` to `review`, by this writer, at this time. The write is accepted
 only if `review` is reachable from `impl` in the item's resolved column graph
 for its level and the requirements on that edge hold. Workspace rules
 (`specifications/workflows.md`, "Rules") can also move `schedule_state` during
-fold replay, such as moving an epic to `active` when a child starts or to
+event replay, such as moving an epic to `active` when a child starts or to
 `done` when its last child finishes. An item's `schedule_state` is the newest
 transition in its trail, whether by a person or by a rule
-(`specifications/fold.md`, "Order"); a rule's move does not block a later move
+(`specifications/replay.md`, "Order"); a rule's move does not block a later move
 by hand and needs no override. Every history line and echo names who or which
 rule made the move:
 
@@ -32,7 +32,7 @@ rin.dee/schedule_state  review → done    by dana
 ```
 
 Everything beyond `schedule_state` and rule moves is computed by `evaluate`
-(`specifications/fold.md`, "Two functions").
+(`specifications/replay.md`, "Two functions").
 
 Settling is expressed as derived fields. An item in `impl` whose blocker
 reopens stays in `impl`, and its `blockers` lists the blocker; `/next` skips
@@ -92,7 +92,7 @@ container column's `entry` list.
 
 **Closing with context.** `schedule_state` is always a bare column name, never
 a compound record. Where entering a terminal column needs structured context —
-a duplicate link on `dup`, or a prose explanation on `wontfix` — the column's
+a duplicate link on `dup`, or a text explanation on `wontfix` — the column's
 `entry` requirement names an ordinary link or declared field (`duplicates`,
 `resolution`), written in one atomic multi-path `set`:
 
@@ -102,7 +102,7 @@ set dee/resolution " superseded by native git hooks" dee/schedule_state wontfix
 ```
 
 Because requirement checks are evaluated against the state the whole command's
-intents fold onto (`specifications/code-layout.md`, "One command, start to
+events replay onto (`specifications/code-layout.md`, "One command, start to
 finish"), both paths land together and `4ou` sees the duplicate relationship
 in the link graph.
 
@@ -181,7 +181,7 @@ A requirement has three values:
 A path declared on some level but not on this item's level reads as absent;
 that is what makes `scope = "ancestors"` on a higher-level field work.
 
-### The atoms
+### Selector atoms
 
 The selector in `get '(schedule_state=backlog labels=bug)'`, a rule's or
 handler's `where`, a `check` field's `where` and a requirement's `test` are
@@ -218,10 +218,10 @@ parsed by one grammar. The atoms are:
   column's list are each a conjunction.
 
 **Evaluation result.** An atom evaluates to `met`, `unmet`, or `unknown (tier <name>)`:
-a test that matches a prose (`text`) field by content (`=` or `~`) cannot be
-evaluated by a reader without the tier's key, and reads as unknown, never as
-met or unmet. Presence (`p` and `!p`) on an envelope needs no key. Workspace
-rules in `fold` may test prose presence, never prose content.
+a test that matches a `text` field by content (`=` or `~`) cannot be
+evaluated by a reader without the tier's key, and evaluates to `unknown`, never
+`met` or `unmet`. Presence checks (`p` and `!p`) on an envelope require no decryption key. Workspace
+rules during replay may test `text` field presence, never `text` content.
 
 ### Derived fields a requirement reads
 
@@ -247,9 +247,9 @@ add /levels/1/columns/backlog/exit '{test:points severity:warning}'
 
 ## The requirement gate
 
-Requirements are evaluated by one pure function, from the item's folded
-state, the resolved column graph, the edge and the caller's `now`, to a list
-of requirement results, one per requirement ("The atoms"). It reads no clock of
+Requirements are evaluated by one pure function, from the item's replayed
+state, the resolved column graph, the edge, and the caller's `now`, returning one
+result per requirement ("Selector atoms"). It reads no clock of
 its own and performs no I/O.
 
 `unmet_requirements`, `--dry-run` and `/next` call the same function. An

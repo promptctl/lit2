@@ -24,7 +24,7 @@ type span struct {
 }
 
 // spans is b's fields, cut by protobuf's own key and length rule, so the
-// decoder under test is never the judge of where a field lies.
+// decoder under test is never the evaluate of where a field lies.
 func spans(t *testing.T, b []byte) []span {
 	t.Helper()
 	var out []span
@@ -118,7 +118,7 @@ func nested(t *testing.T, b []byte, tag uint32) []byte {
 // or, for a record a rewrite erased, the record as the format msg it is.
 func controls(t *testing.T) map[string][][]byte {
 	k := keyOf(1)
-	e := mint(t, context(1, Frontier{}, Known{}), k, 1, Act{About: Root{}, Payload: note{Text: text("x")}}).Events[0]
+	e := mint(t, context(1, Frontier{}, Known{}), k, 1, Action{Target: Root{}, Payload: note{Text: text("x")}}).Events[0]
 	a, b := keyOf(1).Principal(), keyOf(2).Principal()
 	owner, contributor, observer := MustName("owner"), MustName("contributor"), MustName("observer")
 	r := e.Body().(Readable)
@@ -141,7 +141,7 @@ func controls(t *testing.T) map[string][][]byte {
 		"the signature": {signatureWire(e.Signature())},
 		"the body":      {nested(t, record, recordBody)},
 		"the header":    {e.raw},
-		"the subject":   {aboutWire(NewElement{Of: anItem, ID: anElement, Width: 4}), aboutWire(Root{})},
+		"the subject":   {targetWire(NewElement{Of: anItem, ID: anElement, Width: 4}), targetWire(Root{})},
 		"the attribution": {
 			Attribution{Checkout: store.CheckoutID{1}, Principal: a, Agent: AgentFrom("x")}.wire(),
 			Attribution{Checkout: store.CheckoutID{1}, Principal: a, Agent: Unlabeled{}}.wire(),
@@ -151,7 +151,7 @@ func controls(t *testing.T) map[string][][]byte {
 		"an envelope":       {SealPlain("x").wire(), sealedEnvelope},
 		"a plaintext form":  {nested(t, SealPlain("x").wire(), envelopePlain)},
 		"a sealed form":     {nested(t, sealedEnvelope, envelopeSealed)},
-		"a value":           {Plain{Canonical: "b"}.wire(), Prose{Body: text("a")}.wire()},
+		"a value":           {Plain{Canonical: "b"}.wire(), EnvelopedText{Body: text("a")}.wire()},
 		"a placement":       {PlacementWire(AtLevel{Level: mustLevel(1)}), PlacementWire(BelowParent{Parent: anItem})},
 		"an item.create":    {payloadBytes(ItemCreate{Place: BelowParent{Parent: anItem}})},
 		"a field.set":       {payloadBytes(FieldSet{Field: MustName("title"), Value: Plain{Canonical: "x"}, Replaces: replaces})},
@@ -172,7 +172,7 @@ func controls(t *testing.T) map[string][][]byte {
 }
 
 // newerForms is each message whose writer writes back a form a newer binary
-// wrote, as it writes it: the oracle of which sums admit a form this
+// wrote, as it writes it: the oracle of which sums allow a form this
 // binary does not know. A message absent here is one every writer writes
 // in a form this binary knows, since its type has no other.
 func newerForms(t *testing.T) map[string][]byte {
@@ -192,7 +192,7 @@ func newerForms(t *testing.T) map[string][]byte {
 // no sum; and beside a field this binary does not know, it reads where a
 // writer writes a newer binary's form back, and is refused where none
 // does. The rows come from the declarations, so a sum added to one is stored
-// to its writers with no edit here, and a sum declared to admit what no
+// to its writers with no edit here, and a sum declared to allow what no
 // writer writes, or refuse what one does, fails a row.
 func TestEverySumHoldsOneFormOfIt(t *testing.T) {
 	cs, ns := controls(t), newerForms(t)
@@ -412,7 +412,7 @@ func isIdent(e ast.Expr, name string) bool {
 // whole is the control, which reads.
 func TestABodyThatDoesNotReadIsUncommitted(t *testing.T) {
 	k := keyOf(1)
-	e := mint(t, context(1, Frontier{}, Known{}), k, 1, Act{About: Root{}, Payload: note{Text: text("x")}}).Events[0]
+	e := mint(t, context(1, Frontier{}, Known{}), k, 1, Action{Target: Root{}, Payload: note{Text: text("x")}}).Events[0]
 	body := bodyWire(t, e)
 	if got, ok := decoded(t, here, recordOf(e.raw, e.Signature(), body)).Body().(Readable); !ok {
 		t.Fatalf("the body whole reads as %#v; the control must read", got)
@@ -436,7 +436,7 @@ func TestABodyThatDoesNotReadIsUncommitted(t *testing.T) {
 			continue
 		}
 		got := decoded(t, here, recordOf(e.raw, e.Signature(), c.body))
-		if got.Body() != (Uncommitted{}) || got.ID() != e.ID() || got.Header().About() != e.Header().About() {
+		if got.Body() != (Uncommitted{}) || got.ID() != e.ID() || got.Header().Target() != e.Header().Target() {
 			t.Errorf("a record whose body is %s decodes as %#v; want the event, its body uncommitted", name, got.Body())
 		}
 	}

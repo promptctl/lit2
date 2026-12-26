@@ -1,10 +1,8 @@
-// Package address is what can be named: the path grammar, and later
-// selectors and globs.
+// Package address parses CLI path strings into typed workspace addresses.
 //
-// Its layer in architecture.md §6: path grammar; selectors; globs (§3.1,
-// §5 step 4). A path parses once into a typed address and every verb
-// takes the address `[LAW:parse-dont-validate]`. Which fields a node has
-// is the field table's, config's: a path reads it and never keeps its own.
+// Each path string is parsed once into a typed Address consumed by every verb
+// `[LAW:parse-dont-validate]`. Field lookup delegates directly to config's
+// unified field table.
 package address
 
 import (
@@ -16,7 +14,7 @@ import (
 	"github.com/promptctl/lit2/internal/evaluate"
 	"github.com/promptctl/lit2/internal/events"
 	"github.com/promptctl/lit2/internal/field"
-	"github.com/promptctl/lit2/internal/fold"
+	"github.com/promptctl/lit2/internal/replay"
 )
 
 // Address is a path parsed against the state and the table: the node it
@@ -58,7 +56,7 @@ type Element struct {
 	Rendered string
 }
 
-// Principal is a member of the policy in force, by its principal: a node
+// Principal is a member of the policy active, by its principal: a node
 // of its own, whose role is its field. Rendered is its path.
 type Principal struct {
 	ID       events.PrincipalID
@@ -159,7 +157,7 @@ func Parse(v evaluate.View, text string) (Address, Refusal) {
 	}
 	head, steps, hasSteps := strings.Cut(text, "/")
 	var a Address
-	var it fold.Item
+	var it replay.Item
 	if head == "" {
 		a.Node, a.Place = Root{}, field.Root{}
 		hasSteps = steps != ""
@@ -178,30 +176,30 @@ func Parse(v evaluate.View, text string) (Address, Refusal) {
 
 // node reads a path's first step: a declared default_parent name, or an item's id
 // bare or under a known prefix.
-func node(st fold.State, schema config.Schema, known events.Prefixes, head string) (Node, field.Place, fold.Item, Refusal) {
+func node(st replay.State, schema config.Schema, known events.Prefixes, head string) (Node, field.Place, replay.Item, Refusal) {
 	for n := 2; n <= schema.Levels(); n++ {
 		if lv, _ := schema.Level(n); lv.DefaultParent == head {
 			l, _ := events.ParseLevel(n)
-			return DefaultParent{Level: l, Name: head}, field.DefaultParent{Level: l}, fold.Item{}, nil
+			return DefaultParent{Level: l, Name: head}, field.DefaultParent{Level: l}, replay.Item{}, nil
 		}
 	}
 	short, err := events.ParseShortID(head, known)
 	if err != nil {
-		return nil, nil, fold.Item{}, Syntax{Text: head, Why: fmt.Errorf("%w, nor a default_parent container", err)}
+		return nil, nil, replay.Item{}, Syntax{Text: head, Why: fmt.Errorf("%w, nor a default_parent container", err)}
 	}
 	id, err := Resolve(st, short)
 	if err != nil {
-		return nil, nil, fold.Item{}, lookup(err)
+		return nil, nil, replay.Item{}, lookup(err)
 	}
-	it := st.Item(id).(fold.Found).Item
+	it := st.Item(id).(replay.Found).Item
 	rendered := events.Render(schema.Prefix(), id, st.Path(id))
 	switch l := it.Level.(type) {
-	case fold.Leveled:
+	case replay.Leveled:
 		return Item{ID: id, Rendered: rendered}, field.ItemPlace(l.Level), it, nil
-	case fold.Orphaned:
-		return nil, nil, fold.Item{}, Unplaced{Item: rendered, Why: fmt.Sprintf("its parent chain reaches %s, which nothing created before it", l.Missing)}
-	case fold.UnderLeaf:
-		return nil, nil, fold.Item{}, Unplaced{Item: rendered, Why: fmt.Sprintf("its parent chain runs below %s, a leaf", l.Leaf)}
+	case replay.Orphaned:
+		return nil, nil, replay.Item{}, Unplaced{Item: rendered, Why: fmt.Sprintf("its parent chain reaches %s, which nothing created before it", l.Missing)}
+	case replay.UnderLeaf:
+		return nil, nil, replay.Item{}, Unplaced{Item: rendered, Why: fmt.Sprintf("its parent chain runs below %s, a leaf", l.Leaf)}
 	}
 	panic(fmt.Sprintf("address: %T is not a LevelOf", it.Level))
 }
@@ -209,7 +207,7 @@ func node(st fold.State, schema config.Schema, known events.Prefixes, head strin
 // target reads the steps after a's node against the table at its place.
 // When no run of the steps is a row here, the refusal is the longest run
 // that is a field at another place, or else the first step's.
-func target(st fold.State, t config.Table, a Address, it fold.Item, steps string) (Address, Refusal) {
+func target(st replay.State, t config.Table, a Address, it replay.Item, steps string) (Address, Refusal) {
 	r, refusal := t.Find(a.Place, field.Path(steps))
 	if refusal == nil {
 		a.Target = Field{Path: field.Path(steps), Row: r}
@@ -231,7 +229,7 @@ func target(st fold.State, t config.Table, a Address, it fold.Item, steps string
 // keyed reads the steps after row r of a's node: a member of a set, which
 // is the last step, or an element of a list or a member of the policy,
 // whose own steps follow it.
-func keyed(st fold.State, t config.Table, a Address, it fold.Item, path field.Path, r config.Row, steps string) (Address, Refusal) {
+func keyed(st replay.State, t config.Table, a Address, it replay.Item, path field.Path, r config.Row, steps string) (Address, Refusal) {
 	row, isField := r.(config.FieldRow)
 	if !isField {
 		return Address{}, NoElement{Path: path, Holds: "a check"}
@@ -287,9 +285,9 @@ func keyed(st fold.State, t config.Table, a Address, it fold.Item, path field.Pa
 	panic(fmt.Sprintf("address: %d is not a Multiplicity", row.Decl.Multi))
 }
 
-// member is whether id is a member of the policy in force.
-func member(st fold.State, id events.PrincipalID) bool {
-	p, ok := st.Policy().(fold.Enrolled)
+// member is whether id is a member of the policy active.
+func member(st replay.State, id events.PrincipalID) bool {
+	p, ok := st.Policy().(replay.ActivePolicy)
 	if !ok {
 		return false
 	}

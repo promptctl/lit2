@@ -1,11 +1,10 @@
-// Package command is the command event, the one record each invocation
-// leaves in this machine's command log.
+// Package command records one structured local command-log event per CLI
+// invocation.
 //
-// It sits beside the stack (architecture.md §6) and is §5 step 8, Record:
-// one wide event per invocation, local, never synced `[LAW:nothing-unseen]`.
-// Record runs every invocation's stages, so each ends Recorded, its event
-// made with every fact its stages gave before it ended, or Unrecorded, when
-// a read the event is made of broke and there is no event to make.
+// Record executes an invocation's stages in order and emits a local wide
+// event (never synced) `[LAW:nothing-unseen]`. Each invocation finishes either
+// as Recorded (capturing every fact gathered before termination) or Unrecorded
+// (when an initial or final required read failed).
 package command
 
 import (
@@ -88,14 +87,14 @@ type Recorded struct {
 	Status int
 }
 
-// Unrecorded is a run that made no event: a read the event is made of, at
-// its start or its end, broke, Broke. ErrorOutput holds any undelivered
+// Unrecorded is a run that recorded no command event because a required read
+// at the start or end failed (Cause). ErrorOutput holds any undelivered
 // outcome report when no event could be recorded: its error line, when WriteError
 // did not deliver it, and the stack of any panic that ended it; empty when it
 // broke before it had an outcome.
 type Unrecorded struct {
 	ErrorOutput string
-	Broke       Internal
+	Cause       Internal
 }
 
 func (Recorded) ended()   {}
@@ -133,15 +132,15 @@ type Delivered struct{}
 type Refused struct{ Why error }
 
 // ErrorWritePanicked indicates WriteError panicked.
-type ErrorWritePanicked struct{ Broke Internal }
+type ErrorWritePanicked struct{ Cause Internal }
 
 func (Delivered) delivery()          {}
 func (Refused) delivery()            {}
 func (ErrorWritePanicked) delivery() {}
 
-// ConfigFacts is the version in force a run read from its store's fold:
+// ConfigFacts is the version active a run read from its store's replay:
 // its config-ref and what it stored. How many versions the log holds, and
-// how many contend, are the fold's counts.
+// how many contend, are the replay's counts.
 type ConfigFacts struct {
 	Facts config.Facts
 	// Ref is the config-ref in hex.
@@ -157,7 +156,7 @@ type ConfigFacts struct {
 type Event struct {
 	Invocation
 	Command  cli.Summary
-	Place    Where
+	Place    LocationState
 	Duration time.Duration
 	Store    StoreFacts
 	Config   *ConfigFacts
@@ -209,7 +208,7 @@ type Run struct{ r *run }
 type run struct {
 	started time.Time
 	summary cli.Summary
-	where   func() Where
+	where   func() LocationState
 	at      Place
 	stored  StoreFacts
 	policy  PolicyFacts
@@ -233,29 +232,29 @@ func (r Run) Stored() *StoreFacts { return &r.r.stored }
 // Policy is the run's policy facts, which each step fills in place.
 func (r Run) Policy() *PolicyFacts { return &r.r.policy }
 
-// Configured is the version in force, once the fold has read it.
+// Configured is the version active, once the replay has read it.
 func (r Run) Configured(c ConfigFacts) { r.r.config = &c }
 
 // RecordVerbs records the verb execution facts; the latest call wins.
 func (r Run) RecordVerbs(v VerbsFacts) { r.r.did = &v }
 
-// Where records how far a run progressed in locating its checkout:
-// PlaceUnread; a Located, the checkout found but its identity unread; or
+// LocationState records how far a run progressed in locating its checkout:
+// LocationUnread; a Located, the checkout found but its identity unread; or
 // the Place it read. A run's stages after Identify see only a Place, and
-// only an event holds a Where `[LAW:types-are-the-program]`.
+// only an event holds a LocationState `[LAW:types-are-the-program]`.
 //
 //sumtype:decl
-type Where interface{ where() }
+type LocationState interface{ isLocationState() }
 
-// PlaceUnread indicates a run that panicked before git located the checkout
+// LocationUnread indicates a run that panicked before git located the checkout
 // is.
-type PlaceUnread struct{}
+type LocationUnread struct{}
 
 // Place is where an invocation ran.
 //
 //sumtype:decl
 type Place interface {
-	Where
+	LocationState
 	place()
 }
 
@@ -284,7 +283,7 @@ func (Unlocatable) place() {}
 //
 //sumtype:decl
 type Located interface {
-	Where
+	LocationState
 	located()
 }
 
@@ -295,22 +294,22 @@ func (AtCheckout) located()  {}
 func (NoCheckout) located()  {}
 func (Unlocatable) located() {}
 
-func (PlaceUnread) where() {}
-func (InCheckout) where()  {}
-func (AtCheckout) where()  {}
-func (NoCheckout) where()  {}
-func (Unlocatable) where() {}
+func (LocationUnread) isLocationState() {}
+func (InCheckout) isLocationState()     {}
+func (AtCheckout) isLocationState()     {}
+func (NoCheckout) isLocationState()     {}
+func (Unlocatable) isLocationState()    {}
 
-// Internal is lit2 failing: an error that answers no class, a panic, a row
-// whose body is not built. Outside this package it is built from its
-// cause by Broke.
+// Internal represents an internal lit2 failure: an unclassified error, a panic,
+// or an unimplemented command row. Outside this package it is constructed via
+// NewInternalError.
 type Internal struct {
 	err   error
 	stack []byte
 }
 
-// Broke is lit2 failing with err.
-func Broke(err error) Internal { return Internal{err: err} }
+// NewInternalError wraps err as an internal lit2 failure.
+func NewInternalError(err error) Internal { return Internal{err: err} }
 
 // Panicked is lit2 failing with a panic's value, recovered where stack was
 // taken. A value that is an error stays in the chain, so errors.As finds
@@ -352,7 +351,7 @@ func (Internal) Reason() string { return "internal" }
 func Record[A any](c Clock, spawns func() []git.Spawn, s Stages[A]) Ended {
 	return Caught(func() Ended {
 		inv := s.Begin()
-		r := &run{started: inv.Started, summary: cli.Unparsed(), where: func() Where { return PlaceUnread{} }}
+		r := &run{started: inv.Started, summary: cli.Unparsed(), where: func() LocationState { return LocationUnread{} }}
 		end := Caught(func() reportedOutcome { return formatOutcome(through(r, s)) }, func(broke Internal) reportedOutcome { return formatOutcome(failedFor(broke)) })
 		// write error output before reading the end timestamp so duration includes it
 		ended := ending(end, s.WriteError)
@@ -360,9 +359,9 @@ func Record[A any](c Clock, spawns func() []git.Spawn, s Stages[A]) Ended {
 			e := Event{Invocation: inv, Command: r.summary, Place: r.where(), Duration: c.Now().Sub(inv.Started), Store: r.stored, Config: r.config, Verbs: r.did, Policy: r.policy, Git: spawns(), Ending: ended}
 			return Recorded{Event: e, Status: end.status}
 		}, func(broke Internal) Ended {
-			return Unrecorded{ErrorOutput: undeliveredError(end, ended) + string(stackOf(end.outcome)), Broke: broke}
+			return Unrecorded{ErrorOutput: undeliveredError(end, ended) + string(stackOf(end.outcome)), Cause: broke}
 		})
-	}, func(broke Internal) Ended { return Unrecorded{Broke: broke} })
+	}, func(broke Internal) Ended { return Unrecorded{Cause: broke} })
 }
 
 // through executes s's stages from Parse onward, recording each into r: the
@@ -373,9 +372,9 @@ func through[A any](r *run, s Stages[A]) cli.Outcome {
 	summary, answer := s.Parse()
 	r.summary = summary
 	l := s.Locate()
-	r.where = func() Where { return l }
+	r.where = func() LocationState { return l }
 	r.at = s.Identify(l)
-	r.where = func() Where { return r.at }
+	r.where = func() LocationState { return r.at }
 	at := Run{r: r}
 	return s.End(at, Caught(func() cli.Outcome { return s.Answer(answer, at) }, failedFor))
 }
@@ -392,7 +391,7 @@ func ending(end reportedOutcome, writeError func(string) error) Ending {
 				return Refused{Why: err}
 			}
 			return Delivered{}
-		}, func(broke Internal) Delivery { return ErrorWritePanicked{Broke: broke} })}
+		}, func(broke Internal) Delivery { return ErrorWritePanicked{Cause: broke} })}
 	}
 	panic(fmt.Sprintf("command: %T is not an Outcome", end.outcome))
 }

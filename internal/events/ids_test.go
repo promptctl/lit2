@@ -73,7 +73,7 @@ func rangeTo(n int) []int {
 
 var topCreate = CreateItem{Payload: ItemCreate{Place: AtLevel{Level: mustLevel(1)}}}
 
-func newItemOf(e Event) NewItem { return e.Header().About().(NewItem) }
+func newItemOf(e Event) NewItem { return e.Header().Target().(NewItem) }
 
 func TestAnIDIsTheEntropysAndNothingElses(t *testing.T) {
 	at := Frontier{highest: 7}
@@ -209,9 +209,9 @@ func TestKnownIsAValueTheBuilderNoLongerChanges(t *testing.T) {
 }
 
 func TestEverySubjectRoundTripsAndNoOtherShapeReads(t *testing.T) {
-	for _, a := range []About{Root{}, Item{ID: anItem}, NewItem{ID: anItem, Width: 4}, Element{Of: anItem, ID: anElement},
+	for _, a := range []Target{Root{}, Item{ID: anItem}, NewItem{ID: anItem, Width: 4}, Element{Of: anItem, ID: anElement},
 		NewElement{Of: anItem, ID: anElement, Width: 26}} {
-		if got, err := readAbout(aboutWire(a)); err != nil || got != a {
+		if got, err := readTarget(targetWire(a)); err != nil || got != a {
 			t.Errorf("%#v reads back as %#v, %v", a, got, err)
 		}
 	}
@@ -231,7 +231,7 @@ func TestEverySubjectRoundTripsAndNoOtherShapeReads(t *testing.T) {
 		"a two-digit segment":    {subject(func(w *wire.Writer) { w.Bytes(subjectItem, anItem.b[:]); w.Uvarint(subjectWidth, 2) }), errWidth},
 		"a segment past the id":  {subject(func(w *wire.Writer) { w.Bytes(subjectItem, anItem.b[:]); w.Uvarint(subjectWidth, 27) }), errWidth},
 	} {
-		if got, err := readAbout(c.b); !errors.Is(err, c.want) {
+		if got, err := readTarget(c.b); !errors.Is(err, c.want) {
 			t.Errorf("%s reads as %#v, %v; want %v", name, got, err, c.want)
 		}
 	}
@@ -263,7 +263,7 @@ func TestAShortIDParsesBareOrUnderAKnownPrefixOnly(t *testing.T) {
 		t.Fatalf("the zero Prefixes refuses a bare id: %v; the control must read", err)
 	}
 	if _, err := ParseShortID("lit-1f9", Prefixes{}); !errors.Is(err, ErrForeignPrefix) {
-		t.Errorf("the zero Prefixes reads an id under a prefix, %v; it admits only a bare id", err)
+		t.Errorf("the zero Prefixes reads an id under a prefix, %v; it allows only a bare id", err)
 	}
 	for _, s := range []string{"", "1f", "1f9.", "1f9..zc7", "1fu", "lit-", "lit_1f9", "1f9/zc7", "unfiled", "\u212a12", "\u0130f9"} {
 		if got, err := ParseShortID(s, known); !errors.Is(err, errNotASegment) {
@@ -284,7 +284,7 @@ func TestAShortIDParsesBareOrUnderAKnownPrefixOnly(t *testing.T) {
 }
 
 func TestKDraftsTakeTheKPositionsPastTheFrontierAndAnObserverSortsAfter(t *testing.T) {
-	act := Act{About: Root{}, Payload: note{Text: text("x")}}
+	act := Action{Target: Root{}, Payload: note{Text: text("x")}}
 	m := mint(t, context(1, Frontier{highest: 99}, Known{}), keyOf(1), 1, act, act, act, act)
 	var got []uint64
 	for _, e := range m.Events {
@@ -311,7 +311,7 @@ func TestKDraftsTakeTheKPositionsPastTheFrontierAndAnObserverSortsAfter(t *testi
 }
 
 func TestAnEventIDReadsBackAndAShortOneIsRefused(t *testing.T) {
-	id := mint(t, context(3, Frontier{highest: 1 << 40}, Known{}), keyOf(1), 1, Act{About: Root{}, Payload: note{Text: text("x")}}).Events[0].ID()
+	id := mint(t, context(3, Frontier{highest: 1 << 40}, Known{}), keyOf(1), 1, Action{Target: Root{}, Payload: note{Text: text("x")}}).Events[0].ID()
 	if got, err := ReadEventID(id[:]); err != nil || got != id {
 		t.Errorf("an event id reads back as %v, %v", got, err)
 	}

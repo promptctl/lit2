@@ -13,14 +13,14 @@ check for itself. Two limits follow from that. No client-side scheme can stop
 a holder of push access from deleting history. And a key once given cannot be
 taken back for content it already covered, so a read grant is forward-only.
 Encryption also collides with convergence: two fresh encryptions of the same
-text differ, so a fold comparing bytes would see a conflict that is not there.
+text differ, so comparing raw ciphertext bytes during replay would report false conflicts.
 
 ## Guiding policy
 
 Two independent layers over the event store, each enforced by every verifier
 and trusted to no party. The **write layer** signs every event and keeps the
-policy in the store as events; every replica judges each event against the
-policy in force at its position. The **read layer** encrypts prose under keys
+policy in the store as events; every replica validates each event against the
+active policy at its causal position. The **read layer** encrypts text fields under keys
 shared within named tiers; ciphertext is the synced representation, and
 encryption and decryption happen only at the verb boundary. Prefer
 established patterns, for the crypto and for the role vocabulary. Where
@@ -35,9 +35,9 @@ every signature names its suite so a second suite can coexist with the first.
 Serves: Operations, Data.
 Spec: `specifications/access.md`.
 
-**Authorization is a fold rule.** For each event in total order, the fold
-checks the signature and the intent against the policy in force at that
-position; an event that fails verification is retained unapplied and counted
+**Authorization runs during event replay.** For each event in causal total order, replay
+verifies the signature and checks the operation against the active policy at that
+position; any event failing verification is recorded as rejected and counted
 with its writer. Every receiver runs the rule over a publication before
 accepting it,
 and a writer runs it over its own events before appending them, so a refusal
@@ -46,16 +46,16 @@ Serves: Operations, Data.
 Spec: `specifications/access.md`, "Verification".
 
 **Forgery is preventable; denial is only recoverable.** Honest replicas detect
-and refuse a forged or rolled-back history, and the local fold is the defense
+and refuse a forged or rolled-back history, and local replay verification is the defense
 against a remote serving an older or diverging history. Deletion of a ref by
 someone with push access is recovered by re-publishing, not prevented.
 Serves: Data.
 Spec: `specifications/access.md`.
 
-**Verification seeds at a pinned founding.** Any writer can mint a founding
-policy that sorts first, so the events cannot say which one founds a store.
-The clone says it, from a committed pin, and verification never walks before
-it.
+**Verification starts from a pinned initial enrollment.** Any writer could craft an
+enrollment event that sorts first, so the event stream itself cannot establish root
+trust. Instead, the repository commits `.lit/initial-enrollment` and each clone pins
+that event ID locally, ignoring any enrollment outside that pin.
 Serves: Data.
 Spec: `specifications/access.md`.
 
@@ -95,9 +95,9 @@ it names that trade.
 Serves: Operations, Data.
 Spec: `specifications/access.md`.
 
-**Every prose field is an envelope from its first event.** Layers below the
-verbs see opaque bytes, so tiers change what the verb layer does and not what
-the store, fold or sync do. Equality of content is decidable without
+**Every text field is encrypted in an envelope from creation.** Layers below the
+verbs see opaque bytes, so visibility tiers affect only the verb layer rather than
+the store, replay, or sync. Equality of content is decidable without
 decryption, so two writes of the same text converge.
 Serves: Data, Complexity.
 Spec: `specifications/access.md`.
@@ -108,9 +108,9 @@ the policy language is additive grants plus rotation.
 Serves: Operations, Data.
 Spec: `specifications/access.md`.
 
-## What the user carries
+## User responsibilities
 
-One recovery phrase to store; an approval step when someone joins; conflicts
-in restricted prose resolved only on machines holding the tier.
+Saving one recovery phrase; approving new members when they join; and resolving
+conflicts in restricted text fields on a machine that holds the required tier key.
 Serves: Operational.
 Spec: `specifications/access.md`, "Documented limits".

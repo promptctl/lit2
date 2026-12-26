@@ -30,7 +30,7 @@ type Event struct {
 
 // ID is the event's identity: a hash of its header bytes and its signature,
 // so a payload rewrite leaves it unchanged, and under strict Ed25519,
-// which admits no second valid signature, a valid event has one id.
+// which allows no second valid signature, a valid event has one id.
 func (e Event) ID() EventID { return e.id }
 
 // Header is what the event's signature covers.
@@ -70,14 +70,14 @@ type EventID [32]byte
 
 func (id EventID) String() string { return hex.EncodeToString(id[:]) }
 
-// FileText is the id in a founding file's form, which ReadEventIDFile
+// FileText is the id in an initial-enrollment file's form, which ReadEventIDFile
 // reads: its 64 lowercase hex digits and one newline.
 func (id EventID) FileText() []byte { return []byte(id.String() + "\n") }
 
-// errNotAnEventID is a founding file's text that is no event id.
+// errNotAnEventID is an initial-enrollment file's text that is no event id.
 var errNotAnEventID = errors.New("an event id file's text that is no event id")
 
-// ReadEventIDFile reads a founding file: its 64 lowercase hex digits, and
+// ReadEventIDFile reads an initial-enrollment file: its 64 lowercase hex digits, and
 // the one line ending, LF or CRLF, or none, that a git checkout or an
 // editor leaves on a committed file. It is FileText's inverse, and no
 // error carries the file's bytes.
@@ -110,7 +110,7 @@ func ReadEventID(b []byte) (EventID, error) {
 type CausalPosition struct{ n uint64 }
 
 // PolicyVersion is the policy version an event cites, 1 and up; the
-// enrollment cites 1, the version it founds.
+// enrollment cites 1, the version it initializes.
 type PolicyVersion uint64
 
 // PayloadHash commits the header to the payload: a hash of the salt and
@@ -143,7 +143,7 @@ type Attribution struct {
 type Header struct {
 	kind       Kind
 	schema     SchemaVersion
-	about      About
+	target     Target
 	by         Attribution
 	configRef  git.ObjectID
 	policy     PolicyVersion
@@ -158,17 +158,17 @@ func (h Header) Kind() Kind { return h.kind }
 // Schema is the payload's version of its kind.
 func (h Header) Schema() SchemaVersion { return h.schema }
 
-// About is what the event is about; a create's is what it creates.
-func (h Header) About() About { return h.about }
+// Target is what the event is about; a create's is what it creates.
+func (h Header) Target() Target { return h.target }
 
 // Subject is the node the event concerns.
-func (h Header) Subject() Subject { return subjectOf(h.about) }
+func (h Header) Subject() Subject { return subjectOf(h.target) }
 
 // Attribution is who wrote the event.
 func (h Header) Attribution() Attribution { return h.by }
 
 // ConfigRef is the code repository's blob of .lit/workspace.toml the writer
-// read: provenance, never read by the fold (decision H).
+// read: provenance, never read by the replay (decision H).
 func (h Header) ConfigRef() git.ObjectID { return h.configRef }
 
 // Policy is the policy version the event cites.
@@ -355,11 +355,11 @@ func bodyOf(k Kinds, h Header, rec record) Body {
 	return k.read(h.kind, h.schema, c.salt, c.payload)
 }
 
-// The writers' preconditions: an About, an Agent and a segment width are
+// The writers' preconditions: an Target, an Agent and a segment width are
 // sum types and a range Go lets a caller leave outside, and a Labeled agent a
 // label Go lets a caller leave empty.
 var (
-	errNotAnAbout = errors.New("a type that is no About")
+	errNotATarget = errors.New("a type that is not a Target")
 	errNotAnAgent = errors.New("a type that is no Agent")
 	errWidth      = errors.New("a segment width outside an id's")
 	errEmptyLabel = errors.New("a Labeled agent with no label")
@@ -370,7 +370,7 @@ func (h Header) wire() []byte {
 	var w wire.Writer
 	w.Bytes(headerKind, []byte(h.kind))
 	w.Uvarint(headerSchema, uint64(h.schema))
-	w.Bytes(headerSubject, aboutWire(h.about))
+	w.Bytes(headerSubject, targetWire(h.target))
 	w.Bytes(headerAttribution, h.by.wire())
 	w.Bytes(headerConfigRef, objectIDWire(h.configRef, "config-ref"))
 	w.Uvarint(headerPolicy, uint64(h.policy))
@@ -380,8 +380,8 @@ func (h Header) wire() []byte {
 	return w.Encoded()
 }
 
-// aboutWire is a subject as it is stored. readAbout reads it.
-func aboutWire(a About) []byte {
+// targetWire is a subject as it is stored. readTarget reads it.
+func targetWire(a Target) []byte {
 	var w wire.Writer
 	switch a := a.(type) {
 	case Root:
@@ -400,7 +400,7 @@ func aboutWire(a About) []byte {
 	default:
 		// [LAW:no-silent-failure] an empty subject reads as the root, so a
 		// draft naming nothing would mint a signed event about the root
-		panic(fmt.Errorf("events: %T: %w", a, errNotAnAbout))
+		panic(fmt.Errorf("events: %T: %w", a, errNotATarget))
 	}
 	return w.Encoded()
 }
@@ -497,7 +497,7 @@ var readHeader = declare("the header", []field[Header]{
 		return nil
 	}},
 	{headerSubject, partSubject, one, func(h *Header, r *wire.Reader) (err error) {
-		h.about, err = readAbout(r.Bytes())
+		h.target, err = readTarget(r.Bytes())
 		return err
 	}},
 	{headerAttribution, partAttribution, one, func(h *Header, r *wire.Reader) (err error) {
@@ -549,9 +549,9 @@ type subject struct {
 	width         *uint64
 }
 
-// readAbout reads a subject's stored form: nothing, an item, an item and
+// readTarget reads a subject's stored form: nothing, an item, an item and
 // an element, either with a segment width.
-var readAbout = declare("the subject", []field[subject]{
+var readTarget = declare("the subject", []field[subject]{
 	{subjectItem, partItem, optional, func(s *subject, r *wire.Reader) error {
 		s.item = new(r.Bytes())
 		return nil
@@ -564,7 +564,7 @@ var readAbout = declare("the subject", []field[subject]{
 		s.width = new(r.Uvarint())
 		return nil
 	}},
-}, func(s *subject, _ wire.Unknown) (About, error) {
+}, func(s *subject, _ wire.Unknown) (Target, error) {
 	if s.item == nil {
 		if s.element != nil || s.width != nil {
 			return nil, errRootNamesPart

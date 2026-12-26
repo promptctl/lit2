@@ -42,7 +42,7 @@ type UnknownField struct{ config.UnknownField }
 // NotOnLevel is a step that names a row, but not at the node's place.
 type NotOnLevel struct{ config.NotOnLevel }
 
-// Unplaced is an item the fold cannot place, so it has no fields: its
+// Unplaced is an item the replay cannot place, so it has no fields: its
 // chain is broken or runs below a leaf. Repairing it is integrity's.
 type Unplaced struct{ Item, Why string }
 

@@ -71,7 +71,7 @@ func TestAnUnmetWarningPrintsAndTheMoveLands(t *testing.T) {
 }
 
 // TestAFilingIsAnArrivalInTheInitialColumn: the initial column's entry
-// list judges a new leaf, and never a node, which is in no column.
+// list evaluates a new leaf, and never a node, which is in no column.
 func TestAFilingIsAnArrivalInTheInitialColumn(t *testing.T) {
 	b := newBook(t, strings.Replace(profile(""), "[columns.backlog]\n", "[columns.backlog]\nentry = [{ test = \"description\", severity = \"error\" }]\n", 1))
 	feature := filed(t, b.do(verbs.Add, op("unfiled/children", "{title: f}")))
@@ -85,7 +85,7 @@ func TestAFilingIsAnArrivalInTheInitialColumn(t *testing.T) {
 
 // TestANegativeAncestorsTestNamesTheAncestorThatBrokeIt: the line of an
 // unmet labels!= names the value found where it was found, not on the
-// item judged.
+// item evaluated.
 func TestANegativeAncestorsTestNamesTheAncestorThatBrokeIt(t *testing.T) {
 	b := newBook(t, string(assets.DefaultWorkspace.Bytes()))
 	feature, s := story(t, b)
@@ -132,7 +132,7 @@ func TestSettlingAConflictedStatusIsNoMove(t *testing.T) {
 func TestAnUndeclaredColumnStandsAndIsReported(t *testing.T) {
 	b := newBook(t, profile(""))
 	_, s := story(t, b)
-	b.mint(one, b.st, []events.Draft{events.Act{About: events.Item{ID: b.created},
+	b.mint(one, b.st, []events.Draft{events.Action{Target: events.Item{ID: b.created},
 		Payload: events.Transition{From: events.MustName("backlog"), To: events.MustName("audit")}}})
 	if got := b.get(s + "/status"); got != "audit (undeclared)\n" {
 		t.Errorf("an undeclared status reads %q", got)

@@ -243,7 +243,7 @@ func (d *onDisk) object(id ObjectID) (plumbing.EncodedObject, kind, error) {
 	}
 	k, ok := kinds[o.Type()]
 	if !ok {
-		return nil, "", NotLit{ID: id, Why: fmt.Errorf("a %s, which lit never writes: %w", o.Type(), ErrWrongKind)}
+		return nil, "", InvalidObject{ID: id, Why: fmt.Errorf("a %s, which lit never writes: %w", o.Type(), ErrWrongKind)}
 	}
 	return o, k, nil
 }
@@ -465,7 +465,7 @@ func broken(p string, n RefName, packed string) BrokenRef {
 // replace has git move name from what it named to to, refusing if it
 // names anything else by then; git's zero id as the old value is a ref
 // that must not exist yet.
-func (d *onDisk) replace(name RefName, from Was, to ObjectID) error {
+func (d *onDisk) replace(name RefName, from RefState, to ObjectID) error {
 	var old string
 	switch from := from.(type) {
 	case Named:
@@ -498,7 +498,7 @@ func (d *onDisk) replace(name RefName, from Was, to ObjectID) error {
 }
 
 // was is what the ref name names now, as go-git reads it.
-func (d *onDisk) was(name RefName) (Was, error) {
+func (d *onDisk) was(name RefName) (RefState, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	s, p, err := d.storage()

@@ -116,8 +116,8 @@ type BelowParent struct {
 func (AtLevel) placement()     {}
 func (BelowParent) placement() {}
 
-// Value is a field's value by its form, never a bare string: prose, which
-// concurrent writers may each hold, or a structural value the fold
+// Value is a field's value by its form, never a bare string: text, which
+// concurrent writers may each hold, or a structural value the replay
 // settles (charter #5).
 //
 //sumtype:decl
@@ -127,8 +127,8 @@ type Value interface {
 	wire() []byte
 }
 
-// Prose is a prose value, opaque below the verbs.
-type Prose struct {
+// EnvelopedText is a text value, opaque below the verbs.
+type EnvelopedText struct {
 	Body    Envelope
 	unknown wire.Unknown
 }
@@ -140,19 +140,19 @@ type Plain struct {
 	unknown   wire.Unknown
 }
 
-func (Prose) value() {}
-func (Plain) value() {}
+func (EnvelopedText) value() {}
+func (Plain) value()         {}
 
-// The value's wire fields: 1:prose (an envelope) | 2:plain (its text).
+// The value's wire fields: 1:text (an envelope) | 2:plain (its text).
 const (
-	valueProse = 1
-	valuePlain = 2
+	valueEnvelopedText = 1
+	valuePlain         = 2
 )
 
 // Wire is the value as it is stored: its envelope.
-func (p Prose) wire() []byte {
+func (p EnvelopedText) wire() []byte {
 	var w wire.Writer
-	w.Bytes(valueProse, p.Body.wire())
+	w.Bytes(valueEnvelopedText, p.Body.wire())
 	w.Keep(p.unknown)
 	return w.Encoded()
 }
@@ -165,15 +165,15 @@ func (p Plain) wire() []byte {
 	return w.Encoded()
 }
 
-// readValue reads a value's stored form: one of its two forms. The fold
+// readValue reads a value's stored form: one of its two forms. The replay
 // reads a value to apply it, so one in a form this binary does not know is
 // a payload it cannot read: refused, and its event Unread
 // (INV:preserve-unknown), never a value of no form. A form's constructor waits for the unknown
 // fields, which are only whole once the message is read.
 var readValue = declare("a value", []field[func(wire.Unknown) Value]{
-	{valueProse, partProse, alternative, func(made *func(wire.Unknown) Value, r *wire.Reader) error {
+	{valueEnvelopedText, partEnvelopedText, alternative, func(made *func(wire.Unknown) Value, r *wire.Reader) error {
 		e, err := readEnvelope(r.Bytes())
-		*made = func(u wire.Unknown) Value { return Prose{Body: e, unknown: u} }
+		*made = func(u wire.Unknown) Value { return EnvelopedText{Body: e, unknown: u} }
 		return err
 	}},
 	{valuePlain, partPlain, alternative, func(made *func(wire.Unknown) Value, r *wire.Reader) error {
@@ -185,14 +185,14 @@ var readValue = declare("a value", []field[func(wire.Unknown) Value]{
 	return (*made)(u), nil
 }, forms{what: partValue, card: one}).read
 
-// ItemCreate is item.create: About is the NewItem it creates, and Place
+// ItemCreate is item.create: Target is the NewItem it creates, and Place
 // is the one record of where the item sits.
 type ItemCreate struct {
 	Place   Placement
 	unknown wire.Unknown
 }
 
-// FieldSet is field.set: About is the item or element whose field is
+// FieldSet is field.set: Target is the item or element whose field is
 // written. Replaces is the writes the writer read for this field, which this
 // one replaces: a write that names none is concurrent with every other.
 type FieldSet struct {
@@ -202,7 +202,7 @@ type FieldSet struct {
 	unknown  wire.Unknown
 }
 
-// MemberAdd is member.add: About is the item, and Member joins its set
+// MemberAdd is member.add: Target is the item, and Member joins its set
 // Field, such as labels. Every many-valued field is a set of names, so one
 // kind serves them all.
 type MemberAdd struct {
@@ -211,7 +211,7 @@ type MemberAdd struct {
 	unknown wire.Unknown
 }
 
-// MemberRm is member.rm: About is the item; Observed is the member.add
+// MemberRm is member.rm: Target is the item; Observed is the member.add
 // events the writer saw, which it removes, so an add it did not see
 // survives.
 type MemberRm struct {
@@ -221,7 +221,7 @@ type MemberRm struct {
 	unknown  wire.Unknown
 }
 
-// Transition is transition: About is the item, which moves from column
+// Transition is transition: Target is the item, which moves from column
 // From to column To. Replaces is the writes of its status the writer read, as
 // a field.set's Replaces is; From is the column the writer saw it in, kept as
 // history (§3.2). Fields is what the move reports about its arrival, such as
@@ -244,18 +244,18 @@ type TransitionField struct {
 	unknown wire.Unknown
 }
 
-// CommentAdd is comment.add: About is the NewElement it creates.
+// CommentAdd is comment.add: Target is the NewElement it creates.
 type CommentAdd struct {
 	Body    Envelope
 	unknown wire.Unknown
 }
 
-// WorkspaceApply is workspace.apply: About is the root, and the version
+// WorkspaceApply is workspace.apply: Target is the root, and the version
 // it applies, the whole bytes of a `.lit/workspace.toml`, becomes the
-// model in force (§3.15). Replaces is the applies the writer saw in force,
+// model active (§3.15). Replaces is the applies the writer saw active,
 // which it replaces, as a field.set's Replaces is; an apply naming every live
 // one resolves a conflict. The blob is git's id for the bytes, so the log
-// alone reports what is in force; only NewWorkspaceApply and the reader make
+// alone reports what is active; only NewWorkspaceApply and the reader make
 // one, and both hash the bytes, so a blob that names other bytes is
 // unrepresentable `[LAW:one-source-of-truth]`.
 type WorkspaceApply struct {
@@ -340,7 +340,7 @@ var itemCreates = declare("an item.create", []field[ItemCreate]{
 func ReadItemCreate(r *wire.Reader) (Versioned, error) { return itemCreates.decode(r) }
 
 // placements is a placement's stored form: one of a level and below its
-// parent. The fold places an item by it, so one in a form this binary does
+// parent. The replay places an item by it, so one in a form this binary does
 // not know is a payload it cannot read: refused, and its event Unread
 // (INV:preserve-unknown), never an item placed nowhere. A form's constructor waits for the
 // unknown fields, which are only whole once the message is read.
@@ -362,7 +362,7 @@ var placements = declare("a placement", []field[func(wire.Unknown) Placement]{
 // ReadPlacement reads a placement's stored form.
 func ReadPlacement(b []byte) (Placement, error) { return placements.read(b) }
 
-// field.set = 1:field 2:value 3:over (an event id, repeated) · unknown….
+// field.set = 1:field 2:value 3:replaces (an event id, repeated) · unknown….
 func (p FieldSet) AppendTo(w *wire.Writer) {
 	w.Bytes(1, nameWire(p.Field))
 	w.Bytes(2, p.Value.wire())
@@ -426,7 +426,7 @@ var memberRms = declare("a member.rm", []field[MemberRm]{
 // ReadMemberRm reads member.rm at version 1.
 func ReadMemberRm(r *wire.Reader) (Versioned, error) { return memberRms.decode(r) }
 
-// transition = 1:from 2:to 3:over (an event id, repeated) 4:field
+// transition = 1:from 2:to 3:replaces (an event id, repeated) 4:field
 // (repeated) · unknown…. A transition with no fields is the bytes it was
 // before transitions included any.
 func (p Transition) AppendTo(w *wire.Writer) {
@@ -510,7 +510,7 @@ var commentAdds = declare("a comment.add", []field[CommentAdd]{
 // ReadCommentAdd reads comment.add at version 1.
 func ReadCommentAdd(r *wire.Reader) (Versioned, error) { return commentAdds.decode(r) }
 
-// workspace.apply = 1:version (the bytes) 2:blob 3:over (an event id,
+// workspace.apply = 1:version (the bytes) 2:blob 3:replaces (an event id,
 // repeated) · unknown….
 func (p WorkspaceApply) AppendTo(w *wire.Writer) {
 	w.Bytes(1, p.version)

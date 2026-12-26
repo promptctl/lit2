@@ -1,88 +1,90 @@
 # Derivation
 
-How every machine reads the same backlog from the same events, and where each
-derived value is computed.
+How every machine computes the same backlog from the same events, and where each
+derived value is calculated.
 
 ## Diagnosis
 
-No write is coordinated. Two machines write offline for a day and then meet;
-each must end with the same backlog as the other, with nothing lost and every
-disagreement visible. A value stored by a writer that some rule could also
-compute has two sources, and when they disagree nothing determines which is
-right. A
-write that records a result ("position 4") instead of an intent becomes false
-the moment a concurrent write lands. Wall clocks on different machines skew,
-so any order built on them differs between machines. And many answers depend
-on the present (has a claim lapsed, has a ticket gone untouched), which no
-stored value can keep current.
+Writes happen without central coordination. Two checkouts work offline and later
+sync; both must converge on the exact same backlog with no lost edits and every
+conflict surfaced explicitly. If a writer stores a value that a rule also
+computes, those two sources can diverge with no way to tell which is authoritative.
+A write that records a computed position ("index 4") instead of user intent
+becomes stale as soon as a concurrent write lands. Wall clocks skew across
+machines, so ordering events by wall-clock time produces different results on
+different machines. Meanwhile, time-sensitive state (whether a claim has expired
+or a ticket has gone stale) depends on the current time and cannot be stored
+statically.
 
 ## Guiding policy
 
-store only facts, as intents, and derive everything else with pure functions
-sorted into two stages: the **fold**, a deterministic function of events alone
-(including workspace rules evaluated under the applied workspace version in
-force at each event's position), and **evaluate**, a function of folded state,
-the active configuration and the reader's `now`. Every read is evaluate over
-the fold, and every write is judged against the same view.
+Store only append-only intent events, and derive current state with pure
+functions split into two stages: **replay**, a deterministic function of events
+alone (including workspace rules evaluated under the workspace configuration
+active at each event's position), and **evaluate**, a pure function of replayed
+state, the active configuration, and the reader's current timestamp `now`. Every
+read runs `evaluate` on replayed state, and every write is validated against
+that same view.
 
 ## Actions
 
-**One total order with no wall clock.** The fold applies events in an order
-every machine computes identically from the events themselves, so the same
-event set gives equal state in any arrival order, from genesis or from a
-snapshot. An event minted because its writer saw another always sorts after
-it, so a decision made in view of the state it changes is the one that
-stands. Between genuinely concurrent events the order is deterministic
-arbitration: lit promises convergence there, not recency.
+**Deterministic causal order without wall clocks.** Replay processes events in a
+total order computed solely from event headers, so the same event set produces
+identical state regardless of arrival order, whether replayed from scratch or
+resumed from a snapshot. An event created after observing an earlier event
+always sorts after it, so an update based on prior state supersedes that prior
+state everywhere. Truly concurrent events are ordered by deterministic
+tiebreaking: `lit2` guarantees convergence rather than wall-clock recency.
 Serves: Data.
-Spec: `specifications/fold.md`; the order's inputs are in
+Spec: `specifications/replay.md`; ordering fields are defined in
 `specifications/events-and-store.md`.
 
-**Events carry intent, not derived state.** A write records what the writer
-meant in terms that stay meaningful whatever happened concurrently: place
-this lane above that one, replace the values I saw with this one. The verb
-layer compiles each write into such intents.
+**Events record intent, not precomputed state.** A write records the requested
+change in terms that remain valid under concurrent edits: rank this lane above
+that lane, or replace these specific observed write IDs with a new value. The
+verb layer compiles CLI operations into intent events.
 Serves: Data.
 Spec: `specifications/events-and-store.md`, "Intent".
 
-**Wall time is data, never order.** Every event carries its writer's own
-clock reading. Durations read it; which event superseded which never does.
-When a question asks *when*, its answer is the largest recorded time among
-the events that qualify. A writer's clock running ahead or behind is
-surfaced as an advisory rather than trusted or hidden.
+**Wall time is metadata, never causal order.** Every event records its writer's
+wall-clock timestamp. Elapsed durations and TTL checks use `recorded-at`, while
+event ordering never does. Queries about when something last changed take the
+maximum `recorded-at` among matching events. Clock skew between writers is
+reported as an advisory rather than trusted for ordering or silently ignored.
 Serves: Data.
-Spec: `specifications/fold.md`.
+Spec: `specifications/replay.md`.
 
-**Time enters at the edges.** Expiry, staleness, `unmet_requirements`, `rollup`,
-`check` fields and computed labels are computed by `evaluate` on every read
-against the active configuration and `now`, so they update as facts change and
-the fold's output stays cacheable. Clock-free structural derivations (`stage`
-and `children_stage`) are pure functions of folded items and a workspace
-version, readable both by workspace rules during replay and by evaluate on
-read. A read writes no event.
+**Time-dependent values are computed on read.** Claim expiry, staleness,
+`unmet_requirements`, `rollup`, `check` fields, and computed labels are
+calculated by `evaluate` on read using the active configuration and `now`, so
+they stay accurate as time passes while replayed state remains cacheable.
+Clock-free structural derivations (`stage` and `children_stage`) are pure
+functions of replayed items and a workspace version, shared by workspace rules
+during replay and `evaluate` on read. Reads never write events.
 Serves: Data, Performance.
-Spec: `specifications/fold.md`.
+Spec: `specifications/replay.md`.
 
-**Contradictions are values.** The one class of contradiction only concurrent
-offline writers produce, two individually legal writes that are jointly
-contradictory, is settled by a deterministic rule for that structure and kept
-as a value on the thing it concerns, with an advisory. Concurrent rewrites of
-prose are not settled by any rule: both texts are kept and addressable, and
-the resolution is another write from whoever judges it. `/integrity` is the
-one list of what the fold could not settle silently.
+**Conflicts are represented explicitly in state.** When concurrent offline
+writes conflict, replay retains the competing candidates deterministically on
+the affected node alongside an advisory. Concurrent edits to encrypted text
+fields retain both candidates so a user with tier access can inspect and resolve
+them with an ordinary write. `/integrity` lists all unresolved conflicts and
+rejected or unapplied events in one place.
 Serves: Data.
-Spec: `specifications/fold.md`.
+Spec: `specifications/replay.md`.
 
-**The fold is total.** Every event in the readable set is applied or
-explicitly surfaced. An event a reader cannot interpret is retained byte for
-byte and counted, never dropped or guessed at, and mutations that would race
-it are refused; failure to decode is never treated as absence. A workspace can
-gate writers too old to read what its store contains.
+**Replay accounts for every event.** Every readable event is either applied or
+explicitly recorded as rejected or unapplied. An event from a newer schema or
+unknown kind is preserved byte-for-byte and counted, never dropped or guessed
+at, and writes that would overwrite unrecognized state on that item are refused.
+A workspace can set `min-reader-version` to prevent outdated binaries from
+writing to the store.
 Serves: Data.
-Spec: `specifications/events-and-store.md`; the gate is in
+Spec: `specifications/events-and-store.md`; version gating is in
 `specifications/workspace-file.md`.
 
-**Determinism has no exceptions.** A change to any fold rule is a new fold
-version, so no machine mixes two folds' outputs.
+**Strict replay determinism.** Any change to replay semantics increments the
+replay version constant so cached snapshots from older replay logic are never
+reused.
 Serves: Data.
-Spec: `specifications/fold.md`.
+Spec: `specifications/replay.md`.

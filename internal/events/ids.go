@@ -192,7 +192,7 @@ func (Top) namespace()       {}
 func (ChildOf) namespace()   {}
 func (ElementOf) namespace() {}
 
-// Known is what a writer has folded that a mint must not collide with:
+// Known is what a writer has replayed that a mint must not collide with:
 // every id, item or element, and each namespace's fill. Read-only to Mint.
 type Known struct {
 	ids  [][16]byte // sorted, so an id's nearest are its neighbours
@@ -222,13 +222,13 @@ func (k Known) shared(id [16]byte) int {
 
 func compareBits(a, b [16]byte) int { return bytes.Compare(a[:], b[:]) }
 
-// KnownBuilder is the fold's, fed with every id and create it folds.
+// KnownBuilder is the replay's, fed with every id and create it replays.
 type KnownBuilder struct {
 	ids  map[[16]byte]struct{}
 	fill map[Namespace]int
 }
 
-// Saw records an id the fold met, created or only named.
+// Saw records an id the replay met, created or only named.
 func (b *KnownBuilder) Saw(id ID) {
 	if b.ids == nil {
 		b.ids = map[[16]byte]struct{}{}
@@ -291,7 +291,7 @@ func (s Segments) String() string { return s.s }
 // Prefixes is every prefix an id of this project may be typed under: the
 // active version's, which ids render under, and each one a version in the
 // log has ever declared, so an id copied before a rename still reads
-// (§3.2). The zero Prefixes admits none, only a bare id.
+// (§3.2). The zero Prefixes allows none, only a bare id.
 type Prefixes struct {
 	active Prefix
 	former []Prefix
@@ -305,7 +305,7 @@ func KnownPrefixes(active Prefix, declared ...Prefix) Prefixes {
 // Active is the prefix ids render under.
 func (k Prefixes) Active() Prefix { return k.active }
 
-func (k Prefixes) admits(pre string) bool {
+func (k Prefixes) allows(pre string) bool {
 	return pre == k.active.s || slices.ContainsFunc(k.former, func(p Prefix) bool { return p.s == pre })
 }
 
@@ -323,7 +323,7 @@ func ParseShortID(s string, known Prefixes) (ShortID, error) {
 		if _, err := ParsePrefix(pre); err != nil {
 			return nil, fmt.Errorf("%q is not an item id: %w", s, err)
 		}
-		if !known.admits(pre) {
+		if !known.allows(pre) {
 			return nil, fmt.Errorf("%q is under the prefix %s; this one's is %s: %w", s, pre, known.active, ErrForeignPrefix)
 		}
 		body = rest
@@ -371,14 +371,14 @@ func Render(prefix Prefix, id ItemID, segs []Segment) string {
 	return prefix.s + "-" + strings.Join(parts, ".")
 }
 
-// About is what an event is about: the workspace's root, an item, an
+// Target is what an event is about: the workspace's root, an item, an
 // element of an item, or, for a create, the item or element it creates
 // with the width of the segment fixed at its mint. A root carries no
 // element, and a segment is a width of its own id, never text that could
 // disagree with it `[LAW:types-are-the-program]`.
 //
 //sumtype:decl
-type About interface{ about() }
+type Target interface{ isTarget() }
 
 // Root is the workspace's root node.
 type Root struct{}
@@ -407,11 +407,11 @@ type NewElement struct {
 	Width int
 }
 
-func (Root) about()       {}
-func (Item) about()       {}
-func (Element) about()    {}
-func (NewItem) about()    {}
-func (NewElement) about() {}
+func (Root) isTarget()       {}
+func (Item) isTarget()       {}
+func (Element) isTarget()    {}
+func (NewItem) isTarget()    {}
+func (NewElement) isTarget() {}
 
 // Segment is the segment the create fixed.
 func (n NewItem) Segment() Segment { return n.ID.Segment(n.Width) }
@@ -420,7 +420,7 @@ func (n NewItem) Segment() Segment { return n.ID.Segment(n.Width) }
 func (n NewElement) Segment() Segment { return n.ID.Segment(n.Width) }
 
 // Subject is the node an event concerns, an element's being its item: the
-// projection of About the policy reads.
+// projection of Target the policy reads.
 //
 //sumtype:decl
 type Subject interface{ subject() }
@@ -429,7 +429,7 @@ func (Root) subject() {}
 func (Item) subject() {}
 
 // subjectOf projects a onto the node it concerns.
-func subjectOf(a About) Subject {
+func subjectOf(a Target) Subject {
 	switch a := a.(type) {
 	case Root:
 		return a
@@ -442,5 +442,5 @@ func subjectOf(a About) Subject {
 	case NewElement:
 		return Item{ID: a.Of}
 	}
-	panic(fmt.Errorf("events: %T is %w", a, errNotAnAbout))
+	panic(fmt.Errorf("events: %T is %w", a, errNotATarget))
 }

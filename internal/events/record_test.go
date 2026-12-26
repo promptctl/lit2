@@ -64,7 +64,7 @@ func edited(header []byte, drop uint32, add func(*wire.Writer)) []byte {
 func none(*wire.Writer) {}
 
 // drafts is n generated drafts: creates of items and their elements, and
-// acts on the root, on items and on elements, with prose and tags.
+// acts on the root, on items and on elements, with text and tags.
 func drafts(r *rand.Rand, n int) []Draft {
 	item := anItem
 	var ds []Draft
@@ -80,11 +80,11 @@ func drafts(r *rand.Rand, n int) []Draft {
 		case 1:
 			ds = append(ds, CreateElement{Of: item, Payload: payload})
 		case 2:
-			ds = append(ds, Act{About: Root{}, Payload: payload})
+			ds = append(ds, Action{Target: Root{}, Payload: payload})
 		case 3:
-			ds = append(ds, Act{About: Item{ID: item}, Payload: payload})
+			ds = append(ds, Action{Target: Item{ID: item}, Payload: payload})
 		default:
-			ds = append(ds, Act{About: Element{Of: item, ID: anElement}, Payload: payload})
+			ds = append(ds, Action{Target: Element{Of: item, ID: anElement}, Payload: payload})
 		}
 	}
 	return ds
@@ -110,7 +110,7 @@ func TestGeneratedEventsDecodeAsMintedAndVerify(t *testing.T) {
 
 func TestAChangedHeaderPrincipalOrSuiteFailsTheSignature(t *testing.T) {
 	k := keyOf(1)
-	e := mint(t, context(1, Frontier{}, Known{}), k, 1, Act{About: Root{}, Payload: note{Text: text("the header is signed")}}).Events[0]
+	e := mint(t, context(1, Frontier{}, Known{}), k, 1, Action{Target: Root{}, Payload: note{Text: text("the header is signed")}}).Events[0]
 	// a flip that still decodes reaches the signature check; one that does
 	// not is malformed, with its reason. Some flips must decode, or the check
 	// below is never run and the test proves nothing about the signature
@@ -169,11 +169,11 @@ func TestANewerRecordKeepsTheFieldsThisBinaryDoesNotKnow(t *testing.T) {
 	// the newer binary writes a payload with a field this one lacks, an
 	// envelope with a field this one lacks, and a header field this one
 	// lacks, all signed
-	future, err := readEnvelope(append(text("prose").wire(), futureField(9, "envelope's")...))
+	future, err := readEnvelope(append(text("hello").wire(), futureField(9, "envelope's")...))
 	if err != nil {
 		t.Fatal(err)
 	}
-	theirs := mint(t, context(1, Frontier{}, Known{}), k, 1, Act{About: Item{ID: anItem},
+	theirs := mint(t, context(1, Frontier{}, Known{}), k, 1, Action{Target: Item{ID: anItem},
 		Payload: newerNote{Text: future, Tags: []string{"b", "a", "c"}, Mood: "keen"}}).Events[0]
 	header := edited(theirs.raw, 0, func(w *wire.Writer) { w.Bytes(20, []byte("header's")) })
 	rec := recordOf(header, k.Signer().Sign(signed(header)), bodyWire(t, theirs))
@@ -192,7 +192,7 @@ func TestANewerRecordKeepsTheFieldsThisBinaryDoesNotKnow(t *testing.T) {
 	}
 	// this binary changes the payload and writes it back
 	n.Tags = append(n.Tags, "d")
-	back := mint(t, context(1, Frontier{}.Observe(mine.Header()), Known{}), k, 2, Act{About: mine.Header().About(), Payload: n})
+	back := mint(t, context(1, Frontier{}.Observe(mine.Header()), Known{}), k, 2, Action{Target: mine.Header().Target(), Payload: n})
 	theirsAgain, ok := decoded(t, ahead, records(back)[0]).Body().(Readable)
 	if !ok {
 		t.Fatal("the payload written back does not read in the newer binary")
@@ -223,7 +223,7 @@ func TestAPayloadThisBinaryCannotReadIsUnreadWithItsHeaderWhole(t *testing.T) {
 		{"a newer schema", laterNote{Text: text("v2")}, NewerSchema{Have: 2, Max: 1}},
 		{"an undecodable committed payload", garbled{}, Undecodable{}},
 	} {
-		m := mint(t, context(1, Frontier{highest: 41}, Known{}), k, 1, Act{About: at, Payload: tc.p})
+		m := mint(t, context(1, Frontier{highest: 41}, Known{}), k, 1, Action{Target: at, Payload: tc.p})
 		e, got := m.Events[0], decoded(t, here, records(m)[0])
 		unread, ok := got.Body().(Unread)
 		if !ok || reflect.TypeOf(unread.Why) != reflect.TypeOf(tc.want) {
@@ -241,7 +241,7 @@ func TestAPayloadThisBinaryCannotReadIsUnreadWithItsHeaderWhole(t *testing.T) {
 }
 
 func TestALaterBinaryReadsAnEarlierVersionThroughItsUpcaster(t *testing.T) {
-	e := mint(t, context(1, Frontier{}, Known{}), keyOf(1), 1, Act{About: Root{}, Payload: note{Text: text("written at v1")}}).Events[0]
+	e := mint(t, context(1, Frontier{}, Known{}), keyOf(1), 1, Action{Target: Root{}, Payload: note{Text: text("written at v1")}}).Events[0]
 	read, ok := decoded(t, later, recordOf(e.raw, e.Signature(), bodyWire(t, e))).Body().(Readable)
 	if !ok || !reflect.DeepEqual(read.Payload, laterNote{Text: text("written at v1"), Pinned: false}) {
 		t.Errorf("the later binary reads a v1 note as %#v; want it upcast to v2", read)
@@ -252,7 +252,7 @@ func TestARewrittenPayloadKeepsTheSignatureTheIDAndTheName(t *testing.T) {
 	k := keyOf(1)
 	m := mint(t, context(1, Frontier{}, Known{}), k, 1, CreateElement{Of: anItem, Payload: made{Title: text("a secret title")}})
 	e := m.Events[0]
-	other := mint(t, context(1, Frontier{}, Known{}), k, 9, Act{About: Root{}, Payload: made{Title: text("something else")}}).Events[0]
+	other := mint(t, context(1, Frontier{}, Known{}), k, 9, Action{Target: Root{}, Payload: made{Title: text("something else")}}).Events[0]
 	for _, tc := range []struct {
 		name string
 		body []byte
@@ -263,8 +263,8 @@ func TestARewrittenPayloadKeepsTheSignatureTheIDAndTheName(t *testing.T) {
 		{"torn", []byte{0xff}, Uncommitted{}},
 	} {
 		got := decoded(t, here, recordOf(e.raw, e.Signature(), tc.body))
-		if got.Body() != tc.want || got.ID() != e.ID() || got.Header().About() != e.Header().About() {
-			t.Errorf("a %s body reads %#v, id %s, about %v; want %#v, id %s, about %v", tc.name, got.Body(), got.ID(), got.Header().About(), tc.want, e.ID(), e.Header().About())
+		if got.Body() != tc.want || got.ID() != e.ID() || got.Header().Target() != e.Header().Target() {
+			t.Errorf("a %s body reads %#v, id %s, about %v; want %#v, id %s, about %v", tc.name, got.Body(), got.ID(), got.Header().Target(), tc.want, e.ID(), e.Header().Target())
 		}
 		if v := suites.Check(k.Principal(), got.SignedBytes(), got.Signature()); v != Valid {
 			t.Errorf("a %s body leaves the signature %s; want valid", tc.name, v)
@@ -274,7 +274,7 @@ func TestARewrittenPayloadKeepsTheSignatureTheIDAndTheName(t *testing.T) {
 	if forged.ID() == e.ID() {
 		t.Error("another signature over one header is the same event id")
 	}
-	twice := mint(t, context(1, Frontier{}, Known{}), k, 3, Act{About: Root{}, Payload: note{Text: text("same")}}, Act{About: Root{}, Payload: note{Text: text("same")}})
+	twice := mint(t, context(1, Frontier{}, Known{}), k, 3, Action{Target: Root{}, Payload: note{Text: text("same")}}, Action{Target: Root{}, Payload: note{Text: text("same")}})
 	if twice.Events[0].Header().PayloadHash() == twice.Events[1].Header().PayloadHash() {
 		t.Error("two equal payloads hash alike; want the salt to set them apart")
 	}
@@ -282,7 +282,7 @@ func TestARewrittenPayloadKeepsTheSignatureTheIDAndTheName(t *testing.T) {
 
 func TestARecordMissingWhatAnEventCannotBeWithoutIsMalformed(t *testing.T) {
 	k := keyOf(1)
-	e := mint(t, context(1, Frontier{}, Known{}), k, 1, Act{About: Root{}, Payload: note{Text: text("x")}}).Events[0]
+	e := mint(t, context(1, Frontier{}, Known{}), k, 1, Action{Target: Root{}, Payload: note{Text: text("x")}}).Events[0]
 	// the control: the minted header, re-signed, decodes as its event
 	decoded(t, here, recordOf(e.raw, k.Signer().Sign(signed(e.raw)), bodyWire(t, e)))
 	noMessage := []byte{0xff, 0xff}
@@ -347,7 +347,7 @@ func TestARecordMissingWhatAnEventCannotBeWithoutIsMalformed(t *testing.T) {
 }
 
 // wireRefusal is the refusal the wire reader itself gives for b, the
-// independent judge of bytes that are no message: the sentinel at the end
+// independent evaluate of bytes that are no message: the sentinel at the end
 // of its error's chain, which a decoder over b must pass through.
 func wireRefusal(t *testing.T, b []byte) error {
 	t.Helper()
@@ -364,14 +364,14 @@ func wireRefusal(t *testing.T, b []byte) error {
 func TestARecordWithNewerRecordAndSignatureFieldsDecodesAsItsEvent(t *testing.T) {
 	k := keyOf(1)
 	at := Item{ID: anItem}
-	e := mint(t, context(1, Frontier{highest: 8}, Known{}), k, 1, Act{About: at, Payload: note{Text: text("x")}}).Events[0]
+	e := mint(t, context(1, Frontier{highest: 8}, Known{}), k, 1, Action{Target: at, Payload: note{Text: text("x")}}).Events[0]
 	var w wire.Writer
 	w.Bytes(recordHeader, e.raw)
 	w.Bytes(recordSignature, append(signatureWire(e.Signature()), futureField(3, "a newer signature field")...))
 	w.Bytes(recordBody, bodyWire(t, e))
 	w.Bytes(4, []byte("a newer record field"))
 	got := decoded(t, here, store.Record(w.Encoded()))
-	if got.Header() != e.Header() || got.Header().Position().n != 9 || got.Header().About() != at {
+	if got.Header() != e.Header() || got.Header().Position().n != 9 || got.Header().Target() != at {
 		t.Errorf("the header reads as %+v; want the minted one, at 9, about %v", got.Header(), at)
 	}
 	if v := suites.Check(k.Principal(), got.SignedBytes(), got.Signature()); v != Valid {
@@ -384,10 +384,10 @@ func TestARecordWithNewerRecordAndSignatureFieldsDecodesAsItsEvent(t *testing.T)
 
 func TestMintRefusesWhatACallerLeftUnset(t *testing.T) {
 	at := context(1, Frontier{}, Known{})
-	act := Act{About: Root{}, Payload: note{Text: text("x")}}
+	act := Action{Target: Root{}, Payload: note{Text: text("x")}}
 	// the control: each case below differs from it in the one respect named
 	mint(t, at, keyOf(1), 1, act)
-	mint(t, at, keyOf(1), 1, Act{About: NewItem{ID: anItem, Width: minWidth}, Payload: act.Payload})
+	mint(t, at, keyOf(1), 1, Action{Target: NewItem{ID: anItem, Width: minWidth}, Payload: act.Payload})
 	noClock := at
 	noClock.Now = time.Time{}
 	noAgent := at
@@ -399,11 +399,11 @@ func TestMintRefusesWhatACallerLeftUnset(t *testing.T) {
 		d    Draft
 		want error
 	}{
-		"an act about nothing":       {at, Act{Payload: act.Payload}, errNotAnAbout},
-		"a payload's unset envelope": {at, Act{About: Root{}, Payload: note{}}, errNoForm},
+		"an act about nothing":       {at, Action{Payload: act.Payload}, errNotATarget},
+		"a payload's unset envelope": {at, Action{Target: Root{}, Payload: note{}}, errNoForm},
 		"no clock reading":           {noClock, act, errNoClock},
 		"no agent":                   {noAgent, act, errNotAnAgent},
-		"a two-digit segment":        {at, Act{About: NewItem{ID: anItem, Width: 2}, Payload: act.Payload}, errWidth},
+		"a two-digit segment":        {at, Action{Target: NewItem{ID: anItem, Width: 2}, Payload: act.Payload}, errWidth},
 		"no policy version":          {noPolicy, act, zeroField{What: partPolicy}},
 	} {
 		t.Run(name, func(t *testing.T) {

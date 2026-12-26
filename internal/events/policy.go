@@ -107,7 +107,7 @@ const (
 )
 
 // Condition is a fact a capability's subject must hold. Every condition is
-// judged from facts the fold holds, so every verifier reaches the writer's
+// evaluated from facts the replay holds, so every verifier reaches the writer's
 // result; a column stage, which only the writer's file knows, is never
 // one (D3) `[LAW:single-enforcer]`.
 //
@@ -321,7 +321,7 @@ func ParseThreshold(s string) (Threshold, error) {
 // errThresholdRange is a number of owners outside a byte's 1 to 255.
 var errThresholdRange = errors.New("a number of owners outside a threshold's range")
 
-// fixedOf is the threshold of n owners, from 1 to 255: the one judge the
+// fixedOf is the threshold of n owners, from 1 to 255: the one evaluate the
 // text and the wire readers share, so no two spellings read as one
 // threshold `[LAW:single-enforcer]`.
 func fixedOf(n uint64) (Threshold, error) {
@@ -354,7 +354,7 @@ var (
 	errThresholdOverOwners = errors.New("a threshold beyond the owners")
 )
 
-// NewPolicy is the policy at version v, the one judge of a policy: at
+// NewPolicy is the policy at version v, the one evaluate of a policy: at
 // least one member holds the owner role, every member's role is the owner
 // or one of roles, roles never names the owner, and a fixed threshold is
 // within the owners.
@@ -440,7 +440,7 @@ func (p Policy) Owners() []PrincipalID {
 }
 
 // Next is the policy a proposal over p makes: its roles, with members and
-// t, at version p's plus one; NewPolicy judges it.
+// t, at version p's plus one; NewPolicy evaluates it.
 func (p Policy) Next(members map[PrincipalID]Name, t Threshold) (Policy, error) {
 	return NewPolicy(p.version+1, p.owner, p.roles, members, t)
 }
@@ -473,20 +473,20 @@ func ComparePrincipals(a, b PrincipalID) int {
 	return strings.Compare(a.key, b.key)
 }
 
-// Enroll is policy.enroll, the first event of a workspace: the founding
+// Enroll is policy.enroll, the first event of a workspace: the initial enrollment
 // owner, its signer, enrolls itself as the one owner of the version-one
 // policy, under the owner role Owner, with the other roles Roles and a
-// majority threshold (§3.17). The signer is the founder, so an enrollment
-// naming another founder is unrepresentable.
+// majority threshold (§3.17). The signer is the initial owner, so an enrollment
+// naming another initial owner is unrepresentable.
 type Enroll struct {
 	Owner   Name
 	Roles   map[Name][]Capability
 	unknown wire.Unknown
 }
 
-// Policy is the version-one policy an enrollment signed by founder makes.
-func (p Enroll) Policy(founder PrincipalID) Policy {
-	pol, err := NewPolicy(1, p.Owner, p.Roles, map[PrincipalID]Name{founder: p.Owner}, Majority{})
+// Policy is the version-one policy an enrollment signed by initial owner makes.
+func (p Enroll) Policy(initialOwner PrincipalID) Policy {
+	pol, err := NewPolicy(1, p.Owner, p.Roles, map[PrincipalID]Name{initialOwner: p.Owner}, Majority{})
 	if err != nil {
 		// ReadEnroll refuses the only enrollment NewPolicy could
 		panic(fmt.Sprintf("events: an enrollment that read makes no policy: %v", err))
@@ -693,7 +693,7 @@ var readMembership = declare("a member", []field[membership]{
 }, whole).read
 
 // readThreshold reads a threshold's stored form: one of a majority, which
-// carries nothing, and a fixed number. The fold activates a policy by it,
+// carries nothing, and a fixed number. The replay activates a policy by it,
 // so one in a form this binary does not know is a payload it cannot read:
 // refused, and its event Unread (INV:preserve-unknown), never a policy
 // with no threshold.

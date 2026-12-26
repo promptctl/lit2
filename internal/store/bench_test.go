@@ -14,13 +14,13 @@ import (
 	"github.com/promptctl/lit2/internal/store/storetest"
 )
 
-// BenchmarkAFoldReadsEveryPublishedStream is the store's part of a fold
+// BenchmarkReplayReadsEveryPublishedStream is the store's part of a replay
 // over a store past budgets.md's 10x depth: ten writers of twenty thousand
 // events each, an event a few hundred bytes, read by a clone that fetched
 // lit's repository and holds no log. Heads is the staleness check, every
 // writer's ref head; Read is every stream read whole after it, as a full
-// refold reads. Each run is one invocation's, with its own git.
-func BenchmarkAFoldReadsEveryPublishedStream(b *testing.B) {
+// full replay reads. Each run is one invocation's, with its own git.
+func BenchmarkReplayReadsEveryPublishedStream(b *testing.B) {
 	const writers, batches, perBatch = 10, 2000, 10
 	c := gittest.Clone(b)
 	setup := gittest.Runner(b)
@@ -74,7 +74,7 @@ func BenchmarkAFoldReadsEveryPublishedStream(b *testing.B) {
 				frames += len(scan.Frames)
 			}
 			if frames != writers*batches {
-				b.Fatalf("a fold read %d frames; want %d", frames, writers*batches)
+				b.Fatalf("a replay read %d frames; want %d", frames, writers*batches)
 			}
 		}
 	})

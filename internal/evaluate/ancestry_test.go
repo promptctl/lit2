@@ -9,9 +9,9 @@ import (
 	"github.com/promptctl/lit2/internal/assets"
 	"github.com/promptctl/lit2/internal/config"
 	"github.com/promptctl/lit2/internal/events"
-	"github.com/promptctl/lit2/internal/fold"
-	"github.com/promptctl/lit2/internal/fold/foldtest"
 	"github.com/promptctl/lit2/internal/git"
+	"github.com/promptctl/lit2/internal/replay"
+	"github.com/promptctl/lit2/internal/replay/replaytest"
 	"github.com/promptctl/lit2/internal/store"
 )
 
@@ -23,18 +23,18 @@ func must[T any](v T, err error) T {
 }
 
 var (
-	registry = fold.NewRegistry(fold.FirstFacts()...)
-	env      = must(fold.NewEnv(registry, events.NewSuites(events.Ed25519()), 1))
+	registry = replay.NewRegistry(replay.BuiltinKinds()...)
+	env      = must(replay.NewEnv(registry, events.NewSuites(events.Ed25519()), 1))
 	key      = must(events.NewKey(bytes.NewReader(bytes.Repeat([]byte{1}, 32))))
-	// founded is a store key founded, the state every test writes onto
-	founded = foldtest.Enrolled(env, key.Signer())
-	running = must(config.ReadReaderVersion("v0.4.0"))
-	schema  = must(config.Load(assets.DefaultWorkspace.Bytes(), running))
+	// baseState is a store key baseState, the state every test writes onto
+	baseState = replaytest.ActivePolicy(env, key.Signer())
+	running   = must(config.ReadReaderVersion("v0.4.0"))
+	schema    = must(config.Load(assets.DefaultWorkspace.Bytes(), running))
 )
 
-// mint folds d onto s as a writer that has folded s but knows only known,
+// mint replays d onto s as a writer that has replayed s but knows only known,
 // its create's id drawn as id.
-func mint(t *testing.T, s fold.State, known events.Known, d events.Draft, id [16]byte) (fold.State, events.ItemID) {
+func mint(t *testing.T, s replay.State, known events.Known, d events.Draft, id [16]byte) (replay.State, events.ItemID) {
 	t.Helper()
 	entropy := bytes.NewReader(append(id[:], make([]byte, 64)...))
 	m, err := events.Mint(events.Context{Writer: store.CheckoutID{1}, Agent: events.Unlabeled{},
@@ -44,8 +44,8 @@ func mint(t *testing.T, s fold.State, known events.Known, d events.Draft, id [16
 	if err != nil {
 		t.Fatal(err)
 	}
-	s = fold.Extend(env, s, m.Events).State
-	switch a := m.Events[0].Header().About().(type) {
+	s = replay.Extend(env, s, m.Events).State
+	switch a := m.Events[0].Header().Target().(type) {
 	case events.NewItem:
 		return s, a.ID
 	case events.Item:
@@ -62,7 +62,7 @@ func create(p events.Placement) events.Draft {
 // TestAncestryIsTheItemThenWhatItSitsIn: a story under a feature filed in
 // unfiled reads through itself, the feature, and the default_parent.
 func TestAncestryIsTheItemThenWhatItSitsIn(t *testing.T) {
-	s := founded
+	s := baseState
 	s, feature := mint(t, s, s.Known(), create(events.AtLevel{Level: must(events.ParseLevel(2))}), [16]byte{0x10})
 	s, story := mint(t, s, s.Known(), create(events.BelowParent{Parent: feature}), [16]byte{0x20})
 	got := ItemAncestry(s, schema, story)
@@ -76,12 +76,12 @@ func TestAncestryIsTheItemThenWhatItSitsIn(t *testing.T) {
 }
 
 // TestAForgedCycleEnds: a parent link counts only when the parent's create
-// sorts first, as the fold reads it, so a cycle two creates forge is no
+// sorts first, as the replay reads it, so a cycle two creates forge is no
 // cycle and every ancestry ends.
 func TestAForgedCycleEnds(t *testing.T) {
 	a, b := [16]byte{0x10}, [16]byte{0x20}
-	_, later := mint(t, fold.State{}, events.Known{}, create(events.AtLevel{Level: must(events.ParseLevel(2))}), b) // b's id, learned
-	s := founded
+	_, later := mint(t, replay.State{}, events.Known{}, create(events.AtLevel{Level: must(events.ParseLevel(2))}), b) // b's id, learned
+	s := baseState
 	s, idA := mint(t, s, s.Known(), create(events.BelowParent{Parent: later}), a)
 	s, idB := mint(t, s, events.Known{}, create(events.BelowParent{Parent: idA}), b)
 	if idB != later {
@@ -98,7 +98,7 @@ func TestAForgedCycleEnds(t *testing.T) {
 // a new item's zero facts included.
 func TestStatusReadsThroughTheGraph(t *testing.T) {
 	eff := must(schema.Effective(nil))
-	if got := StatusIn(eff, fold.Facts{}); got != "backlog" {
+	if got := StatusIn(eff, replay.Facts{}); got != "backlog" {
 		t.Errorf("an unwritten status reads %s; want backlog", got)
 	}
 }

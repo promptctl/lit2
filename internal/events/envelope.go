@@ -9,7 +9,7 @@ import (
 	"github.com/promptctl/lit2/internal/events/wire"
 )
 
-// Envelope is one prose value, opaque below the verbs (INV:opaque-envelope):
+// Envelope is one text value, opaque below the verbs (INV:opaque-envelope):
 // a layer below them compares two envelopes by Commitment and never reads
 // one. Open is the only reader, and the architecture test refuses it
 // outside root, verbs and cli `[LAW:single-enforcer]`.
@@ -69,7 +69,7 @@ func plainCommitment(text []byte) Commitment {
 }
 
 // Commitment is the content's commitment: two envelopes holding one text
-// commit equal, so the fold can tell two writes agree without opening
+// commit equal, so the replay can tell two writes agree without opening
 // either.
 func (e Envelope) Commitment() Commitment { return e.commitment }
 
@@ -186,7 +186,7 @@ var readEnvelope = declare("an envelope", []field[envelopeFields]{
 		return Envelope{}, errCommitmentNotText
 	}
 	if e.form == nil {
-		// the sum's declaration admitted no form this binary knows only
+		// the sum's declaration accepted no form this binary knows only
 		// beside a field it does not know: a newer binary's form
 		e.form = unknownForm{}
 	}

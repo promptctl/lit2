@@ -42,7 +42,7 @@ callsite can tell the cases apart.
 Serves: Complexity.
 Spec: `specifications/work-items.md`, `specifications/events-and-store.md`.
 
-**Units downhill.** The import order is declared once, and no unit imports
+**Strict package layering.** The import order is declared once, and no unit imports
 one above it, including by an edge that closes no cycle.
 Serves: Complexity.
 Spec: `specifications/code-layout.md`.
@@ -54,7 +54,7 @@ code beside it. No check reads a document: when one does, a failing check is
 cured by rewording the document or by rewriting the check, and neither is a
 decision about the design.
 Serves: Data, Complexity.
-Spec: `specifications/code-layout.md`, "Units, downhill".
+Spec: `specifications/code-layout.md`, "Package layers".
 
 **One composition root.** The store is opened, and the clock, the writer
 identity, the keys and the agent label are read, in one place, and handed down
@@ -68,9 +68,9 @@ that must handle it.
 Serves: Complexity.
 Spec: `specifications/code-layout.md`.
 
-**How lit grows.** A new ticket fact that no event kind records is an event
-kind plus a fold rule and, if it needs the clock, an
-evaluate rule. What a new verb or a new prose field owes access control is in
+**How lit grows.** A new ticket fact that no event kind records requires an event
+kind, a replay rule, and (if clock-dependent) an
+`evaluate` derivation. Access-control requirements for new verbs or encrypted text fields are defined in
 `strategy/authority-and-visibility.md`.
 Serves: Complexity; project-intent.md, "Flexibility is structural, not
 anticipatory".
@@ -87,7 +87,7 @@ Spec: `specifications/code-layout.md`.
 are pure and are tested over the in-memory stack: given these events and this
 command, this is refused for this reason, or these intents are minted and
 this state results. Printed output is asserted where an agent relies on it.
-Determinism is tested as agreement between independent folds, through the
+Determinism is tested as equality across independent event replays, through the
 state's own equality. Acceptance tests exercise real agent workflows against
 `root`'s in-process test harness, verifying the output and available next
 steps. One

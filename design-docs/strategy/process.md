@@ -84,7 +84,7 @@ a rule's move carries the workspace rule's authority rather than the
 triggering person's.
 Serves: Operations, Data.
 Spec: `specifications/columns-and-requirements.md`, `specifications/workflows.md`,
-`specifications/fold.md`.
+`specifications/replay.md`.
 
 **A process change is data on one node.** Any container node may carry its own
 per-level columns, rules and workflows, and descendants resolve by nearest
@@ -106,10 +106,10 @@ deterministic fixed-value field writes during event replay, so every replica
 reaches the same state across offline merges and cycles are caught by
 construction. A workflow is a named set of advisory handlers a project adopts
 or declines as one thing; each handler binds hook events, filtered by the same
-selector grammar, to guidance prose printed at the CLI boundary. A column's
+selector grammar, to guidance text printed at the CLI boundary. A column's
 guidance, the orientation on a bare `lit`, and help topics are all handlers.
 Serves: Operations, Complexity.
-Spec: `specifications/workflows.md`, `specifications/fold.md`.
+Spec: `specifications/workflows.md`, `specifications/replay.md`.
 
 **Override without breaking what is built on it.** Workflows come in layers,
 shipped, a person's own, and the project's, and the nearest record that

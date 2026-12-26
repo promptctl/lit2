@@ -66,7 +66,7 @@ Spec: `specifications/command-line.md`.
 
 **Names are display; ids are identity.** An id is opaque, and its rendering
 adds the project prefix and the item's topic so a reader can tell items apart.
-Renaming either rewrites nothing, and a reference in prose is stored by id so
+Renaming either rewrites nothing, and an `@` reference in text is stored by ID so
 it follows the rename.
 Serves: Operations, Data.
 Spec: `specifications/events-and-store.md`, "Ids".
@@ -77,7 +77,7 @@ Serves: Operations.
 Spec: `specifications/command-line.md`, "The table is the schema".
 
 **Every invocation leaves a record.** Each command writes one local record of
-what it expanded, judged, wrote, fired and how long it took, kept on the
+what it expanded, validated, wrote, triggered, and how long it took, kept on the
 machine and never synced, so what a command did can always be seen
 afterwards.
 Serves: Operations.

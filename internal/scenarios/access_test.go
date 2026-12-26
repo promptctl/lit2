@@ -7,7 +7,7 @@ import (
 
 	"github.com/promptctl/lit2/internal/cli"
 	"github.com/promptctl/lit2/internal/command"
-	"github.com/promptctl/lit2/internal/fold"
+	"github.com/promptctl/lit2/internal/replay"
 	"github.com/promptctl/lit2/internal/root"
 	"github.com/promptctl/lit2/internal/verbs"
 )
@@ -22,13 +22,13 @@ func lit(tw root.Harness, args ...string) (out, errOut string, status int, event
 	return out, errOut, status, tw.Commands.Events[len(tw.Commands.Events)-1]
 }
 
-func rejectedUnauthorized(o fold.Outcome) bool {
-	c, ok := o.(fold.RejectedFor)
+func rejectedUnauthorized(o replay.Outcome) bool {
+	c, ok := o.(replay.RejectedFor)
 	return ok && isUnauthorized(c.Why)
 }
 
-func isUnauthorized(why fold.Reason) bool {
-	_, unauthorized := why.(fold.Unauthorized)
+func isUnauthorized(why replay.Reason) bool {
+	_, unauthorized := why.(replay.Unauthorized)
 	return unauthorized
 }
 
@@ -39,19 +39,19 @@ func principal(tw root.Harness) string {
 // TestScenario15AccessControlFromTheFirstEvent walks scenario 15's steps
 // 1 to 3 over two checkouts of one store, an owner's and a joiner's. The
 // tiers, the sync and the re-publishing are later work; every step here
-// is the fold's decision, the one every replica reaches.
+// is the replay's decision, the one every replica reaches.
 func TestScenario15AccessControlFromTheFirstEvent(t *testing.T) {
 	owner := root.NewFreshHarness()
-	// 1. the enrollment is the store's first event, its founder the owner
+	// 1. the enrollment is the store's first event, its initial owner the owner
 	out, errOut, status, event := lit(owner, "admin", "init")
 	if status != 0 || !strings.Contains(out, "enrolled: policy v1, owner "+principal(owner)) {
 		t.Fatalf("the owner's admin init: status %d, out %q, stderr %q", status, out, errOut)
 	}
 	if p := event.Policy; p.Bootstrap != "enroll" || len(p.Outcomes) != 2 {
-		t.Errorf("the init's policy block is %+v; want the enrollment and version one judged", p)
+		t.Errorf("the init's policy block is %+v; want the enrollment and version one evaluated", p)
 	}
 
-	// 2. the joiner's init requests membership; the solo owner admits them
+	// 2. the joiner's init requests membership; the solo owner allows them
 	// in one command, its proposal and its approval
 	joiner := root.NewPeerHarness(owner)
 	if out, errOut, status, event := lit(joiner, "admin", "init"); status != 0 || !strings.Contains(out, "membership requested") || event.Policy.Bootstrap != "request" {
@@ -60,7 +60,7 @@ func TestScenario15AccessControlFromTheFirstEvent(t *testing.T) {
 	if out, _, _, _ := lit(owner, "get", "/members/requests"); !strings.Contains(out, principal(joiner)) {
 		t.Errorf("get /members/requests is %q; want the joiner", out)
 	}
-	if out, errOut, status, _ := lit(owner, "add", "/members", "{principal: \""+principal(joiner)+"\", role: contributor}"); status != 0 || !strings.Contains(out, "policy version 2 in force") {
+	if out, errOut, status, _ := lit(owner, "add", "/members", "{principal: \""+principal(joiner)+"\", role: contributor}"); status != 0 || !strings.Contains(out, "policy version 2 active") {
 		t.Fatalf("admitting the joiner: status %d, out %q, stderr %q", status, out, errOut)
 	}
 	if out, _, _, _ := lit(owner, "get", "/members"); !strings.Contains(out, principal(joiner)+" contributor") {
@@ -77,7 +77,7 @@ func TestScenario15AccessControlFromTheFirstEvent(t *testing.T) {
 	out, errOut, status, event = lit(joiner, "rm", epic)
 	var rejected verbs.RejectedEvent
 	if failed, ok := event.Outcome().(cli.Failed); !ok || !errors.As(failed.Failure, &rejected) || !isUnauthorized(rejected.Why) || failed.Failure.Reason() != "unauthorized" {
-		t.Errorf("the contributor's rm %s ended %#v; want the fold to reject it as unauthorized", epic, event.Outcome())
+		t.Errorf("the contributor's rm %s ended %#v; want the replay to reject it as unauthorized", epic, event.Outcome())
 	}
 	if status == 0 || !strings.Contains(errOut, "rm own/* (level=1)") || len(event.Store.Appends) != 0 {
 		t.Errorf("the contributor's rm %s: status %d, out %q, stderr %q", epic, status, out, errOut)

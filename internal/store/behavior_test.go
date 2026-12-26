@@ -278,8 +278,8 @@ func TestTheStoresBehavior(t *testing.T) {
 		out := storetest.PublishOwn(t, s)
 		resealed, ok := out.Prior.(store.Resealed)
 		var none store.NoPublication
-		var notLit git.NotLit
-		if !ok || !errors.As(resealed.Why, &none) || none.Commit != target || !errors.As(resealed.Why, &notLit) || notLit.ID != target ||
+		var invalidObj git.InvalidObject
+		if !ok || !errors.As(resealed.Why, &none) || none.Commit != target || !errors.As(resealed.Why, &invalidObj) || invalidObj.ID != target ||
 			out.Kept != 0 || out.Move != (store.RefReplaced{Previous: target}) {
 			t.Errorf("over a ref holding %s the publish was %+v; want it resealed from 0 for NoPublication of %s, not lit's, the ref replaced", target, out, target)
 		}
@@ -318,7 +318,7 @@ func TestTheStoresBehavior(t *testing.T) {
 		p := fresh()
 		s := store.Open(ida, p.ports, store.DefaultSegmentBound)
 		inbox := store.InboxRef{Inbox: store.InboxID{1}}
-		publish := func(from git.Was, log store.LogID, records ...string) store.Published {
+		publish := func(from git.RefState, log store.LogID, records ...string) store.Published {
 			t.Helper()
 			pub, err := store.NewPublication(inbox, from, log, []store.Segment{store.Fresh{Start: 0, Bytes: store.Encode(storetest.Batch(t, records...))}})
 			if err != nil {

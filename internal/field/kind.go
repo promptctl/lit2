@@ -78,7 +78,7 @@ type Role struct{}
 type Threshold struct{}
 
 // Digest is a proposal's digest, or a prefix of its hex that names one.
-// Which proposals exist is the fold's to report, at the write.
+// Which proposals exist is the replay's to report, at the write.
 type Digest struct{}
 
 func (Text) isKind()      {}

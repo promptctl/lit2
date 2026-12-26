@@ -8,7 +8,7 @@ import (
 	"github.com/promptctl/lit2/internal/config"
 	"github.com/promptctl/lit2/internal/events"
 	"github.com/promptctl/lit2/internal/field"
-	"github.com/promptctl/lit2/internal/fold"
+	"github.com/promptctl/lit2/internal/replay"
 )
 
 // Column is where a leaf's status puts it under its graph: the column the
@@ -21,7 +21,7 @@ type Column struct {
 }
 
 // ColumnIn is the column facts are in under eff, read through StatusIn.
-func ColumnIn(eff config.Effective, facts fold.Facts) Column {
+func ColumnIn(eff config.Effective, facts replay.Facts) Column {
 	name := StatusIn(eff, facts)
 	if c, ok := eff.Columns.Resolve(name); ok {
 		return Column{Name: name, Stage: c.Stage(), Declared: true}
@@ -31,8 +31,8 @@ func ColumnIn(eff config.Effective, facts fold.Facts) Column {
 
 // Removed is whether facts hold the deleted flag rm sets: the one reading
 // of the tombstone `[LAW:one-source-of-truth]`.
-func Removed(f fold.Facts) bool {
-	s, ok := f.Plain(events.MustName(string(field.Deleted))).(fold.Settled)
+func Removed(f replay.Facts) bool {
+	s, ok := f.Plain(events.MustName(string(field.Deleted))).(replay.Settled)
 	return ok && s.Value == "true"
 }
 
@@ -106,7 +106,7 @@ func (v View) Rollup(id events.ItemID) ([]Count, error) {
 	return out, nil
 }
 
-// Column is leaf id's column under the graph it is judged under.
+// Column is leaf id's column under the graph it is evaluated under.
 func (v View) Column(id events.ItemID) (Column, error) {
 	eff, err := Effective(v.schema, ItemAncestry(v.state, v.schema, id))
 	if err != nil {
@@ -115,9 +115,9 @@ func (v View) Column(id events.ItemID) (Column, error) {
 	return ColumnIn(eff, v.item(id).Facts), nil
 }
 
-// Leaf is whether item id is a leaf, as fold.Leveled reads it.
+// Leaf is whether item id is a leaf, as replay.Leveled reads it.
 func (v View) Leaf(id events.ItemID) bool {
-	l, ok := v.item(id).Level.(fold.Leveled)
+	l, ok := v.item(id).Level.(replay.Leveled)
 	if !ok {
 		panic(fmt.Sprintf("evaluate: %s is placed at no level", id))
 	}
@@ -127,7 +127,7 @@ func (v View) Leaf(id events.ItemID) bool {
 // live is the children of id rm has not removed.
 func (v View) live(id events.ItemID) []events.ItemID {
 	var out []events.ItemID
-	for _, c := range v.state.Children(fold.Under{Parent: id}) {
+	for _, c := range v.state.Children(replay.Under{Parent: id}) {
 		if !Removed(v.item(c).Facts) {
 			out = append(out, c)
 		}
@@ -135,7 +135,7 @@ func (v View) live(id events.ItemID) []events.ItemID {
 	return out
 }
 
-// item is the folded item id, which exists.
-func (v View) item(id events.ItemID) fold.Item {
-	return v.state.Item(id).(fold.Found).Item
+// item is the replayed item id, which exists.
+func (v View) item(id events.ItemID) replay.Item {
+	return v.state.Item(id).(replay.Found).Item
 }

@@ -267,7 +267,7 @@ type line struct {
 	Counts            counts        `json:"counts"`
 	Config            *configLine   `json:"config,omitempty"`
 	Store             storeLine     `json:"store"`
-	Fold              []foldLine    `json:"fold,omitempty"`
+	Replay            []replayLine  `json:"replay,omitempty"`
 	Verbs             *verbsLine    `json:"verbs,omitempty"`
 	Policy            *policyLine   `json:"policy,omitempty"`
 	Git               []spawnLine   `json:"git"`
@@ -312,7 +312,7 @@ type counts struct {
 	Values int `json:"values"`
 }
 
-// configLine is the config block: the version in force a run read and what
+// configLine is the config block: the version active a run read and what
 // it stored. Every count is written, zeros included, so an absent block and an
 // empty version are different facts.
 type configLine struct {
@@ -361,7 +361,7 @@ func encode(e Event, chose stateHome) ([]byte, error) {
 		Counts:     counts{Paths: len(e.Command.Paths), Values: e.Command.Values},
 		Config:     configBlock(e.Config),
 		Store:      storeBlock(openingOf(e.Place), e.Store),
-		Fold:       foldBlock(e.Store.Folds),
+		Replay:     replayBlock(e.Store.Replays),
 		Verbs:      verbsBlock(e.Verbs, e.Store.Landed()),
 		Policy:     policyBlock(e.Policy),
 		Git:        gitBlock(e.Git),
@@ -392,9 +392,9 @@ func encode(e Event, chose stateHome) ([]byte, error) {
 
 // placeLine is how far a run got in reading its place, as the line spells
 // it: unread; a checkout found, its identity unread; or the place it read.
-func placeLine(w Where) any {
+func placeLine(w LocationState) any {
 	switch w := w.(type) {
-	case PlaceUnread:
+	case LocationUnread:
 		return unreadLine{}
 	case AtCheckout:
 		return inCheckoutLine{checkoutLineOf(w.Checkout, unreadLine{})}
@@ -405,7 +405,7 @@ func placeLine(w Where) any {
 	case Unlocatable:
 		return unlocatableLine{dirErrorLine{w.Dir, w.Err.Error()}}
 	}
-	panic(fmt.Sprintf("command: %T is not a Where", w))
+	panic(fmt.Sprintf("command: %T is not a LocationState", w))
 }
 
 func checkoutLineOf(c git.Checkout, identity any) checkoutLine {
@@ -414,9 +414,9 @@ func checkoutLineOf(c git.Checkout, identity any) checkoutLine {
 
 // openingOf is what a run that got as far as w opened: what a place it
 // read opens, and no store where it ended before reading one.
-func openingOf(w Where) Opening {
+func openingOf(w LocationState) Opening {
 	switch w := w.(type) {
-	case PlaceUnread:
+	case LocationUnread:
 		return NoStore{Why: errors.New("the run ended before git located the checkout")}
 	case AtCheckout:
 		return NoStore{Why: errors.New("the run ended before its checkout's identity was read")}
@@ -427,7 +427,7 @@ func openingOf(w Where) Opening {
 	case Unlocatable:
 		return OpeningAt(w)
 	}
-	panic(fmt.Sprintf("command: %T is not a Where", w))
+	panic(fmt.Sprintf("command: %T is not a LocationState", w))
 }
 
 // identityLine is the writer and its principal as did:key, or the paths
@@ -502,7 +502,7 @@ func delivery(d Delivery) (status, why, stack string) {
 	case Refused:
 		return "refused", d.Why.Error(), ""
 	case ErrorWritePanicked:
-		return "error_write_panicked", d.Broke.Error(), string(d.Broke.Stack())
+		return "error_write_panicked", d.Cause.Error(), string(d.Cause.Stack())
 	}
 	panic(fmt.Sprintf("command: %T is not a Delivery", d))
 }

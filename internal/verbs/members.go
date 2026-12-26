@@ -9,7 +9,7 @@ import (
 	"github.com/promptctl/lit2/internal/address"
 	"github.com/promptctl/lit2/internal/events"
 	"github.com/promptctl/lit2/internal/field"
-	"github.com/promptctl/lit2/internal/fold"
+	"github.com/promptctl/lit2/internal/replay"
 )
 
 // The governed paths: the policy's members, a member's role, the owner
@@ -29,14 +29,14 @@ type Member struct {
 	Rendered string
 }
 
-func (Member) who() {}
+func (Member) isTargetNode() {}
 
 // Proposed is the policy's next version proposed: its digest, the version
 // it is based on, and each path it writes.
 type Proposed struct {
 	Digest events.Digest
 	Base   events.PolicyVersion
-	Writes []fold.PathWrite
+	Writes []replay.PathWrite
 }
 
 // Approved is the writer's approval of a proposal, by its digest.
@@ -52,29 +52,29 @@ func (Approved) change() {}
 // which one command proposes once.
 var policyClaim = claim{who: events.Root{}, path: "policy"}
 
-// inForce is the policy in force in w. A verb runs only over an enrolled
+// activeVersion is the policy active in w. A verb runs only over an enrolled
 // store, which the root refuses to open otherwise.
-func (w World) inForce() events.Policy { return w.State().Policy().(fold.Enrolled).Policy }
+func (w Context) activePolicy() events.Policy { return w.State().Policy().(replay.ActivePolicy).Policy }
 
 // governedReads is every governed field's reading, from the policy in
 // force: each member and its role, a member's role, the threshold, and
-// each approval of a proposal not yet in force.
-var governedReads = map[field.Path]func(World, address.Node) []string{
-	membersPath: func(w World, _ address.Node) []string {
+// each approval of a proposal not yet active.
+var governedReads = map[field.Path]func(Context, address.Node) []string{
+	membersPath: func(w Context, _ address.Node) []string {
 		var out []string
-		for _, m := range w.inForce().Members() {
+		for _, m := range w.activePolicy().Members() {
 			out = append(out, fmt.Sprintf("%s %s", m.Principal, m.Role))
 		}
 		return out
 	},
-	rolePath: func(w World, n address.Node) []string {
-		role, _ := w.inForce().Role(n.(address.Principal).ID) // a path names a member only
+	rolePath: func(w Context, n address.Node) []string {
+		role, _ := w.activePolicy().Role(n.(address.Principal).ID) // a path names a member only
 		return []string{role.String()}
 	},
-	thresholdPath: func(w World, _ address.Node) []string {
-		return []string{events.ThresholdText(w.inForce().Threshold())}
+	thresholdPath: func(w Context, _ address.Node) []string {
+		return []string{events.ThresholdText(w.activePolicy().Threshold())}
 	},
-	approvalsPath: func(w World, _ address.Node) []string {
+	approvalsPath: func(w Context, _ address.Node) []string {
 		var out []string
 		for _, pr := range w.State().Proposals() {
 			for _, a := range pr.Approvals {
@@ -89,7 +89,7 @@ var governedReads = map[field.Path]func(World, address.Node) []string{
 func shortDigest(d events.Digest) string { return d.String()[:12] }
 
 // requestsRow formats /members/requests: each principal with a pending membership request.
-func requestsRow(w World, _ address.Node) ([]string, error) {
+func requestsRow(w Context, _ address.Node) ([]string, error) {
 	var out []string
 	for _, r := range w.State().Requests() {
 		out = append(out, r.Principal.String())
@@ -97,30 +97,30 @@ func requestsRow(w World, _ address.Node) ([]string, error) {
 	return out, nil
 }
 
-// policyRow is /policy: the version in force and its members.
-func policyRow(w World, _ address.Node) ([]string, error) {
-	p := w.inForce()
+// policyRow is /policy: the version active and its members.
+func policyRow(w Context, _ address.Node) ([]string, error) {
+	p := w.activePolicy()
 	return []string{fmt.Sprintf("version %d · %d members", p.Version(), len(p.Members()))}, nil
 }
 
 // proposalsRow is /policy/proposals: each pending proposal, what it
 // writes and what it lacks.
-func proposalsRow(w World, _ address.Node) ([]string, error) {
+func proposalsRow(w Context, _ address.Node) ([]string, error) {
 	var out []string
 	for _, pr := range w.State().Proposals() {
-		out = append(out, fmt.Sprintf("%s · %s · %s", shortDigest(pr.Digest), writes(w, fold.Diff(pr.Base, pr.Next)), lacks(pr)))
+		out = append(out, fmt.Sprintf("%s · %s · %s", shortDigest(pr.Digest), writes(w, replay.Diff(pr.Base, pr.Next)), lacks(pr)))
 	}
 	return out, nil
 }
 
-// integrityRow formats /integrity: each event rejected by the fold, and a count per
+// integrityRow formats /integrity: each event rejected by the replay, and a count per
 // reason.
-func integrityRow(w World, _ address.Node) ([]string, error) {
+func integrityRow(w Context, _ address.Node) ([]string, error) {
 	rejected := w.State().Integrity().Rejected
 	var out []string
 	count := map[string]int{}
 	for _, c := range rejected {
-		reason := fold.ReasonName(c.Reason)
+		reason := replay.ReasonName(c.Reason)
 		count[reason]++
 		out = append(out, fmt.Sprintf("%s by %s (checkout %s) at %s: %s", c.Event, c.Principal, c.Writer, c.RecordedAt.Format("2006-01-02T15:04:05Z07:00"), reason))
 	}
@@ -134,7 +134,7 @@ func integrityRow(w World, _ address.Node) ([]string, error) {
 }
 
 // writes is each path a proposal writes, as its operands are typed.
-func writes(w World, ws []fold.PathWrite) string {
+func writes(w Context, ws []replay.PathWrite) string {
 	out := make([]string, len(ws))
 	for i, pw := range ws {
 		out[i] = fmt.Sprintf("%s %s", pw.Verb, w.pathOf(pw))
@@ -144,12 +144,12 @@ func writes(w World, ws []fold.PathWrite) string {
 
 // lacks is what a proposal waits on: a base another version passed, or the
 // approvals its requirement still needs.
-func lacks(pr fold.Proposal) string {
+func lacks(pr replay.Proposal) string {
 	if pr.Stale {
-		return fmt.Sprintf("stale: version %d is no longer in force", pr.Base.Version())
+		return fmt.Sprintf("stale: version %d is no longer active", pr.Base.Version())
 	}
 	switch need := pr.Need.(type) {
-	case fold.OwnerQuorum:
+	case replay.OwnerQuorum:
 		have, incoming := need.Tally(pr.Approvals)
 		text := fmt.Sprintf("waits on %d of the owners, has %d", need.Need, have)
 		if len(incoming) > 0 {
@@ -160,19 +160,19 @@ func lacks(pr fold.Proposal) string {
 			text += ", and on each incoming owner: " + strings.Join(missing, ", ")
 		}
 		return text
-	case fold.OneHolder:
+	case replay.OneHolder:
 		return "waits on one member granted every path it writes"
 	}
 	panic(fmt.Sprintf("verbs: %T is not a Requirement", pr.Need))
 }
 
-// govern compiles a governed write: the policy in force with the one change
+// govern compiles a governed write: the policy active with the one change
 // it names, proposed as the next version, and approved in the same command
 // when the writer's approval counts toward it; or an approval of a
-// proposal. The fold judges both, as every replica does, so govern only
+// proposal. The replay evaluates both, as every replica does, so govern only
 // shapes them.
-func govern(w World, wr write) ([]piece, []Change, []claim, *refusal) {
-	in := w.inForce()
+func govern(w Context, wr write) ([]piece, []Change, []claim, *refusal) {
+	in := w.activePolicy()
 	members, threshold := in.MemberMap(), in.Threshold()
 	switch {
 	case wr.path == membersPath && wr.shape == governAdd:
@@ -208,7 +208,7 @@ func govern(w World, wr write) ([]piece, []Change, []claim, *refusal) {
 	if err != nil {
 		return nil, nil, nil, refuse("value", "%s: %v", wr.path, err)
 	}
-	diff := fold.Diff(in, next)
+	diff := replay.Diff(in, next)
 	if len(diff) == 0 {
 		return nil, nil, []claim{policyClaim}, nil // the policy already reads so
 	}
@@ -282,8 +282,8 @@ func roleOf(in events.Policy, v field.Literal) (events.Name, *refusal) {
 }
 
 // approve is an approval of the proposal a digest prefix names, among
-// those not yet in force.
-func approve(w World, wr write) ([]piece, []Change, []claim, *refusal) {
+// those not yet active.
+func approve(w Context, wr write) ([]piece, []Change, []claim, *refusal) {
 	s, ok := wr.value.(field.Scalar)
 	if !ok {
 		return nil, nil, nil, refuse("value", "an approval names one proposal")
@@ -306,11 +306,11 @@ func approve(w World, wr write) ([]piece, []Change, []claim, *refusal) {
 		[]claim{{who: events.Root{}, path: approvalsPath, member: d.String()}}, nil
 }
 
-// proposalStatus formats the status of a proposal after the command's events folded
-// into w: the next version in force, or what it still waits on.
-func (w World) proposalStatus(d events.Digest, base events.PolicyVersion) string {
-	if v := w.inForce().Version(); v > base {
-		return fmt.Sprintf("⇒ policy version %d in force\n", v)
+// proposalStatus formats the status of a proposal after the command's events replayed
+// into w: the next version active, or what it still waits on.
+func (w Context) proposalStatus(d events.Digest, base events.PolicyVersion) string {
+	if v := w.activePolicy().Version(); v > base {
+		return fmt.Sprintf("⇒ policy version %d active\n", v)
 	}
 	for _, pr := range w.State().Proposals() {
 		if pr.Digest == d {

@@ -75,11 +75,11 @@ func (m *memory) list(prefix RefName) (Listing, error) {
 // replace refuses as git update-ref does: a ref that no longer is what
 // from reports, and a name that is a directory of another ref, or has one as
 // its directory, as git's refs, which are paths, cannot hold both.
-func (m *memory) replace(name RefName, from Was, to ObjectID) error {
+func (m *memory) replace(name RefName, from RefState, to ObjectID) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	target, ok := m.refs[name]
-	now := Was(Absent{})
+	now := RefState(Absent{})
 	if ok {
 		now = Named{Target: target}
 	}

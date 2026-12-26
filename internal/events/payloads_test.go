@@ -36,7 +36,7 @@ func payloadBytes(p Payload) []byte {
 	return w.Encoded()
 }
 
-func TestTheFirstFactsReadBackAsMinted(t *testing.T) {
+func TestBuiltinPayloadsReadBackAsMinted(t *testing.T) {
 	k := keyOf(1)
 	id := anItem
 	replaces := []EventID{{1}, {2}}
@@ -51,44 +51,44 @@ func TestTheFirstFactsReadBackAsMinted(t *testing.T) {
 			}},
 		{CreateItem{Payload: ItemCreate{Place: BelowParent{Parent: id}}},
 			func(p Payload) bool { below, ok := p.(ItemCreate).Place.(BelowParent); return ok && below.Parent == id }},
-		{Act{About: Item{ID: id}, Payload: Transition{From: MustName("backlog"), To: MustName("plan"), Replaces: replaces}},
+		{Action{Target: Item{ID: id}, Payload: Transition{From: MustName("backlog"), To: MustName("plan"), Replaces: replaces}},
 			func(p Payload) bool {
 				m := p.(Transition)
 				return m.From == MustName("backlog") && m.To == MustName("plan") && slices.Equal(m.Replaces, replaces) && len(m.Fields) == 0
 			}},
-		{Act{About: Item{ID: id}, Payload: Transition{From: MustName("plan"), To: MustName("dup"), Fields: []TransitionField{
+		{Action{Target: Item{ID: id}, Payload: Transition{From: MustName("plan"), To: MustName("dup"), Fields: []TransitionField{
 			{Field: MustName("of"), Value: Plain{Canonical: "lit-abc"}},
-			{Field: MustName("reason"), Value: Prose{Body: text("same work")}},
+			{Field: MustName("reason"), Value: EnvelopedText{Body: text("same work")}},
 		}}},
 			func(p Payload) bool {
 				f := p.(Transition).Fields
 				of, plain := f[0].Value.(Plain)
-				why, prose := f[1].Value.(Prose)
+				why, isText := f[1].Value.(EnvelopedText)
 				return len(f) == 2 && f[0].Field == MustName("of") && plain && of.Canonical == "lit-abc" &&
-					f[1].Field == MustName("reason") && prose && why.Body.Commitment() == text("same work").Commitment()
+					f[1].Field == MustName("reason") && isText && why.Body.Commitment() == text("same work").Commitment()
 			}},
-		{Act{About: Item{ID: id}, Payload: FieldSet{Field: MustName("title"), Value: Prose{Body: text("a title")}, Replaces: replaces}},
+		{Action{Target: Item{ID: id}, Payload: FieldSet{Field: MustName("title"), Value: EnvelopedText{Body: text("a title")}, Replaces: replaces}},
 			func(p Payload) bool {
 				f := p.(FieldSet)
-				pr, ok := f.Value.(Prose)
+				pr, ok := f.Value.(EnvelopedText)
 				return f.Field == MustName("title") && ok && pr.Body.Commitment() == text("a title").Commitment() && slices.Equal(f.Replaces, replaces)
 			}},
-		{Act{About: Item{ID: id}, Payload: FieldSet{Field: MustName("priority"), Value: Plain{Canonical: "high"}}},
+		{Action{Target: Item{ID: id}, Payload: FieldSet{Field: MustName("priority"), Value: Plain{Canonical: "high"}}},
 			func(p Payload) bool {
 				f := p.(FieldSet)
 				pl, ok := f.Value.(Plain)
 				return f.Field == MustName("priority") && ok && pl.Canonical == "high" && len(f.Replaces) == 0
 			}},
-		{Act{About: Item{ID: id}, Payload: MemberAdd{Field: labels, Member: MustName("urgent")}},
+		{Action{Target: Item{ID: id}, Payload: MemberAdd{Field: labels, Member: MustName("urgent")}},
 			func(p Payload) bool { a := p.(MemberAdd); return a.Field == labels && a.Member == MustName("urgent") }},
-		{Act{About: Item{ID: id}, Payload: MemberRm{Field: labels, Member: MustName("urgent"), Observed: replaces}},
+		{Action{Target: Item{ID: id}, Payload: MemberRm{Field: labels, Member: MustName("urgent"), Observed: replaces}},
 			func(p Payload) bool {
 				r := p.(MemberRm)
 				return r.Field == labels && r.Member == MustName("urgent") && slices.Equal(r.Observed, replaces)
 			}},
 		{CreateElement{Of: id, Payload: CommentAdd{Body: text("a comment")}},
 			func(p Payload) bool { return p.(CommentAdd).Body.Commitment() == text("a comment").Commitment() }},
-		{Act{About: Root{}, Payload: NewWorkspaceApply(aVersion, git.SHA256, replaces)},
+		{Action{Target: Root{}, Payload: NewWorkspaceApply(aVersion, git.SHA256, replaces)},
 			func(p Payload) bool {
 				a := p.(WorkspaceApply)
 				return bytes.Equal(a.Version(), aVersion) && a.Blob() == git.HashBlob(git.SHA256, aVersion) && slices.Equal(a.Replaces, replaces)
@@ -113,27 +113,27 @@ func TestACreatesFactsFollowItAboutTheItemItNames(t *testing.T) {
 	title := FieldSet{Field: MustName("title"), Value: Plain{Canonical: "t"}}
 	m := mint(t, context(1, Frontier{}, Known{}), keyOf(1), 1,
 		CreateItem{Payload: ItemCreate{Place: AtLevel{Level: mustLevel(1)}}, Then: []Payload{title, title}},
-		Act{About: Item{ID: anItem}, Payload: title})
+		Action{Target: Item{ID: anItem}, Payload: title})
 	if len(m.Events) != 4 {
 		t.Fatalf("a create with two facts and an act minted %d events; want 4", len(m.Events))
 	}
-	made := m.Events[0].Header().About().(NewItem)
+	made := m.Events[0].Header().Target().(NewItem)
 	for i, e := range m.Events {
 		if e.Header().Position().n != m.Events[0].Header().Position().n+uint64(i) {
 			t.Errorf("event %d is at %v; want %d after the create", i, e.Header().Position(), i)
 		}
 	}
 	for _, e := range m.Events[1:3] {
-		if e.Header().About() != (Item{ID: made.ID}) {
-			t.Errorf("a create's fact is about %#v; want the item it created, %s", e.Header().About(), made.ID)
+		if e.Header().Target() != (Item{ID: made.ID}) {
+			t.Errorf("a create's fact is about %#v; want the item it created, %s", e.Header().Target(), made.ID)
 		}
 	}
-	if m.Events[3].Header().About() != (Item{ID: anItem}) {
-		t.Errorf("the act after a create is about %#v; want its own item", m.Events[3].Header().About())
+	if m.Events[3].Header().Target() != (Item{ID: anItem}) {
+		t.Errorf("the act after a create is about %#v; want its own item", m.Events[3].Header().Target())
 	}
 }
 
-func TestTheFirstFactsKeepTheFieldsTheyDoNotKnow(t *testing.T) {
+func TestBuiltinPayloadsPreserveUnknownFields(t *testing.T) {
 	future := futureField(15, "newer")
 	for _, c := range []struct {
 		p    Payload
@@ -181,7 +181,7 @@ func TestNestedMessagesKeepTheFieldsTheyDoNotKnow(t *testing.T) {
 	}
 	for _, stored := range [][]byte{
 		append(Plain{Canonical: "high"}.wire(), future...),
-		append(Prose{Body: text("a title")}.wire(), future...),
+		append(EnvelopedText{Body: text("a title")}.wire(), future...),
 	} {
 		v, err := readValue(stored)
 		if err != nil {
@@ -216,7 +216,7 @@ func TestAZeroLevelOrNameIsRefusedByItsWriter(t *testing.T) {
 // A zero Labeled agent reads back as Unlabeled, so the writer refuses it. A
 // labeled agent is the control that must be written.
 func TestAZeroAgentLabelIsRefusedByItsWriter(t *testing.T) {
-	act := Act{About: Item{ID: anItem}, Payload: MemberAdd{Field: labels, Member: MustName("a")}}
+	act := Action{Target: Item{ID: anItem}, Payload: MemberAdd{Field: labels, Member: MustName("a")}}
 	signedWith := func(a Agent) Context {
 		c := context(1, Frontier{}, Known{})
 		c.Agent = a

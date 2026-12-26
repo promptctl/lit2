@@ -4,17 +4,17 @@ import (
 	"fmt"
 
 	"github.com/promptctl/lit2/internal/events"
-	"github.com/promptctl/lit2/internal/fold"
+	"github.com/promptctl/lit2/internal/replay"
 )
 
-// Owner is the role that founds a store and holds every path.
+// Owner is the role that initializes a store and holds every path.
 var Owner = events.MustName("owner")
 
 // DefaultRoles is the default profile's roles below owner, spelled as path
 // globs (access-control/design.md, Roles): observer writes nothing;
 // contributor files work, moves any ticket, comments, and edits and
 // removes what it created, removing only a leaf of its items; editor writes and removes every path of every item. A
-// column condition the fold cannot judge from its own facts is no
+// column condition the replay cannot evaluate from its own facts is no
 // capability's, so contributor's status moves are bound all, and a move
 // carries the fields its column's entry needs, so moving any ticket
 // covers closing it.
@@ -37,16 +37,16 @@ func capabilities(texts ...string) []events.Capability {
 }
 
 // InitStep is what admin init does with this checkout's principal, by the
-// policy the store's fold holds.
+// policy the store's replay holds.
 //
 //sumtype:decl
 type InitStep interface{ initStep() }
 
-// Found is a store no enrollment founded: this principal enrolls it, its
+// InitializeStore is a store no enrollment baseState: this principal enrolls it, its
 // one owner.
-type Found struct{ Enroll events.Enroll }
+type InitializeStore struct{ Enroll events.Enroll }
 
-// Listed is a principal the policy in force lists, in Role.
+// Listed is a principal the policy active lists, in Role.
 type Listed struct{ Role events.Name }
 
 // RequestMembership indicates a principal not in the policy that has not yet
@@ -56,27 +56,27 @@ type RequestMembership struct{}
 // MembershipRequested indicates a principal with a pending membership request.
 type MembershipRequested struct{}
 
-// Unjudged is a store whose founding the clone names and the fold put no
-// policy in force, with Policy recording the reason: init can neither join it nor
+// PolicyUnavailable is a store whose initial enrollment the clone names and the replay put no
+// policy active, with Policy recording the reason: init can neither join it nor
 // found another.
-type Unjudged struct{ Policy fold.PolicyInForce }
+type PolicyUnavailable struct{ Policy replay.PolicyState }
 
-func (Found) initStep()               {}
+func (InitializeStore) initStep()     {}
 func (Listed) initStep()              {}
 func (RequestMembership) initStep()   {}
 func (MembershipRequested) initStep() {}
-func (Unjudged) initStep()            {}
+func (PolicyUnavailable) initStep()   {}
 
-// Bootstrap is admin init's step for me over st, the local fold: a store
-// whose checkout names its founding joins it, and only one that names none
-// is founded.
-func Bootstrap(st fold.State, me events.PrincipalID) InitStep {
+// Bootstrap is admin init's step for me over st, the local replay: a store
+// whose checkout names its initial enrollment joins it, and only one that names none
+// is baseState.
+func Bootstrap(st replay.State, me events.PrincipalID) InitStep {
 	switch p := st.Policy().(type) {
-	case fold.Unenrolled:
-		return Found{Enroll: events.Enroll{Owner: Owner, Roles: DefaultRoles()}}
-	case fold.FoundingAbsent, fold.FoundedUnread, fold.FoundingRejected:
-		return Unjudged{Policy: p}
-	case fold.Enrolled:
+	case replay.Unenrolled:
+		return InitializeStore{Enroll: events.Enroll{Owner: Owner, Roles: DefaultRoles()}}
+	case replay.InitialEnrollmentMissing, replay.InitialEnrollmentUnreadable, replay.InitialEnrollmentRejected:
+		return PolicyUnavailable{Policy: p}
+	case replay.ActivePolicy:
 		if role, ok := p.Policy.Role(me); ok {
 			return Listed{Role: role}
 		}
@@ -87,5 +87,5 @@ func Bootstrap(st fold.State, me events.PrincipalID) InitStep {
 		}
 		return RequestMembership{}
 	}
-	panic(fmt.Sprintf("verbs: %T is not a PolicyInForce", st.Policy()))
+	panic(fmt.Sprintf("verbs: %T is not a PolicyState", st.Policy()))
 }

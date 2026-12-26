@@ -1,16 +1,14 @@
-// Package events is the event record and what travels in it.
+// Package events defines the event record wire format, payloads, identifiers,
+// cryptographic signatures, and text envelopes.
 //
-// Its layer in architecture.md §6: record, codec, upcasters, ids,
-// signature, envelope (§3.2, §3.14, §3.17, §3.19); every signature and
-// envelope names its crypto suite, one value behind one interface here (§8).
-// Decode turns one record of the log into an Event, keeping every field it
-// does not know (INV:preserve-unknown); Mint signs a command's drafts as
-// events at the next causal positions and names what they create; Compare
-// is the total order the fold sorts by. Envelope holds one prose value,
-// opaque below the verbs; Suites judges a signature against its principal;
-// Key is a principal's private key in its file form and its recovery
-// phrase. Every function here is pure: entropy and the clock arrive as
-// values from the root `[LAW:effects-at-boundaries]`.
+// Decode parses a stored log record into an Event while preserving unknown
+// wire fields (INV:preserve-unknown). Mint signs event drafts at sequential
+// causal positions and assigns created identifiers. Compare defines the
+// deterministic total order used by replay. Envelope wraps text values
+// opaquely below the verbs layer, Suites verifies signatures against
+// principals, and Key manages private key files and BIP-39 recovery phrases.
+// All functions are pure; entropy and timestamps enter from package root
+// `[LAW:effects-at-boundaries]`.
 package events
 
 // Agent is the label the invoking harness supplies, or its absence.

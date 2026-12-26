@@ -91,7 +91,7 @@ func TestTheEventKeepsHowFarTheRunGotInReadingItsPlace(t *testing.T) {
 			tc.then()
 			return cli.Done{}
 		})
-		if e.Place != Where(here) {
+		if e.Place != LocationState(here) {
 			t.Errorf("%s: recorded the place %#v; want the one it moved to, %#v", tc.name, e.Place, here)
 		}
 	}
@@ -102,10 +102,10 @@ func TestTheEventKeepsHowFarTheRunGotInReadingItsPlace(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		stages Stages[struct{}]
-		where  Where
+		where  LocationState
 		line   string
 	}{
-		{"before git located the checkout", locating, PlaceUnread{}, `"place":{"unread":{}}`},
+		{"before git located the checkout", locating, LocationUnread{}, `"place":{"unread":{}}`},
 		{"between finding the checkout and its identity", identifying, found, `"identity":{"unread":{}}`},
 	} {
 		e := recordedOf(t, Record(&FixedClock{At: t0}, noGit, tc.stages)).Event
@@ -181,7 +181,7 @@ func TestALineThatPanicsToRenderEndsInternal(t *testing.T) {
 // and one it refused or panicked on make events that differ in that alone,
 // and a run that succeeded hands WriteError nothing.
 func TestEventRecordsErrorLineDelivery(t *testing.T) {
-	refused := cli.Failed{Failure: Broke(errors.New("refused"))}
+	refused := cli.Failed{Failure: NewInternalError(errors.New("refused"))}
 	run := func(o cli.Outcome, writeErr func(string) error) Event {
 		s := stages(summary(commandname.Get()), here, func(Run) cli.Outcome { return o })
 		s.WriteError = writeErr
@@ -204,7 +204,7 @@ func TestEventRecordsErrorLineDelivery(t *testing.T) {
 	if u, ok := lineOf(refusedLine).(Refused); !ok || !errors.Is(u.Why, stderrGone) {
 		t.Errorf("a refused line is %#v; want refused, and why", lineOf(refusedLine))
 	}
-	if u, ok := lineOf(panicked).(ErrorWritePanicked); !ok || !strings.Contains(u.Broke.Error(), "stderr broke") || len(u.Broke.Stack()) == 0 {
+	if u, ok := lineOf(panicked).(ErrorWritePanicked); !ok || !strings.Contains(u.Cause.Error(), "stderr broke") || len(u.Cause.Stack()) == 0 {
 		t.Errorf("a writeErr that panicked is %#v; want its panic and stack", lineOf(panicked))
 	}
 	same := refusedLine
@@ -237,7 +237,7 @@ func TestEventRecordsErrorLineDelivery(t *testing.T) {
 // so the Unrecorded msg only the stack of a panic that ended it, which no
 // event keeps.
 func TestAReadTheEventIsMadeOfThatPanicsIsUnrecorded(t *testing.T) {
-	refused := cli.Failed{Failure: Broke(errors.New("refused"))}
+	refused := cli.Failed{Failure: NewInternalError(errors.New("refused"))}
 	refusing := stages(summary(commandname.Get()), here, func(Run) cli.Outcome { return refused })
 	starting := refusing
 	starting.Begin = func() Invocation { panic("the start broke") }
@@ -264,7 +264,7 @@ func TestAReadTheEventIsMadeOfThatPanicsIsUnrecorded(t *testing.T) {
 		var recordedVerbs []string
 		tc.stages.WriteError = func(l string) error { recordedVerbs = append(recordedVerbs, l); return nil }
 		e, ok := Record(tc.clock, tc.spawns, tc.stages).(Unrecorded)
-		if !ok || !tc.recordedVerbs(recordedVerbs) || !tc.writtenLines(e.ErrorOutput) || !strings.Contains(e.Broke.Error(), "broke") || len(e.Broke.Stack()) == 0 {
+		if !ok || !tc.recordedVerbs(recordedVerbs) || !tc.writtenLines(e.ErrorOutput) || !strings.Contains(e.Cause.Error(), "broke") || len(e.Cause.Stack()) == 0 {
 			t.Errorf("%s panicking ended %#v, WriteError received %q; want unrecorded with its panic and stack, the line delivered once by WriteError", tc.name, e, recordedVerbs)
 		}
 	}
@@ -273,7 +273,7 @@ func TestAReadTheEventIsMadeOfThatPanicsIsUnrecorded(t *testing.T) {
 // A line WriteError did not deliver is the Unrecorded's to report, when a read at the
 // end leaves no event to report it was not delivered.
 func TestUndeliveredErrorLineIsIncludedInUnrecorded(t *testing.T) {
-	refused := cli.Failed{Failure: Broke(errors.New("refused"))}
+	refused := cli.Failed{Failure: NewInternalError(errors.New("refused"))}
 	s := stages(summary(commandname.Get()), here, func(Run) cli.Outcome { return refused })
 	s.WriteError = func(string) error { return errors.New("stderr is closed") }
 	e, ok := Record(&FixedClock{At: t0}, func() []git.Spawn { panic("the spawns broke") }, s).(Unrecorded)
@@ -286,7 +286,7 @@ func TestUndeliveredErrorLineIsIncludedInUnrecorded(t *testing.T) {
 // had the line.
 func TestDurationIncludesErrorLineWrite(t *testing.T) {
 	clock := &FixedClock{At: t0}
-	s := stages(summary(commandname.Get()), here, func(Run) cli.Outcome { return cli.Failed{Failure: Broke(errors.New("refused"))} })
+	s := stages(summary(commandname.Get()), here, func(Run) cli.Outcome { return cli.Failed{Failure: NewInternalError(errors.New("refused"))} })
 	s.WriteError = func(string) error { clock.At = clock.At.Add(3 * time.Second); return nil }
 	if e := recordedOf(t, Record(clock, noGit, s)).Event; e.Duration != 3*time.Second {
 		t.Errorf("a run whose WriteError took 3s lasted %v; want 3s", e.Duration)
@@ -312,7 +312,7 @@ func TestRecordYieldsTheEventOfDoneAndOfFailed(t *testing.T) {
 		exit    int
 	}{
 		{commandname.Help(), cli.Done{}, 0},
-		{commandname.Get(), cli.Failed{Failure: Broke(errors.New("not built"))}, 70},
+		{commandname.Get(), cli.Failed{Failure: NewInternalError(errors.New("not built"))}, 70},
 	} {
 		e := record(t, &FixedClock{At: t0}, noGit, summary(tc.name), here, func(Run) cli.Outcome {
 			return tc.outcome
@@ -358,13 +358,13 @@ func TestRecordTimesTheRunFromBeginsReading(t *testing.T) {
 	}
 }
 
-// The version in force is known only once the fold has read it, so the
+// The version active is known only once the replay has read it, so the
 // body gives it, and a run that read none has no config block at all.
-func TestTheVersionInForceIsRecordedOnceTheBodyGivesIt(t *testing.T) {
+func TestActiveVersionIsRecordedOnceHandlerProvidesIt(t *testing.T) {
 	given := ConfigFacts{Ref: "ab12", Facts: config.Facts{Gate: "none"}}
 	e := record(t, &FixedClock{At: t0}, noGit, summary(commandname.Get()), here, func(r Run) cli.Outcome {
 		r.Configured(given)
-		panic("after the fold")
+		panic("after replay")
 	})
 	if e.Config == nil || *e.Config != given {
 		t.Fatalf("the event's config is %+v; want %+v kept through the panic", e.Config, given)
@@ -430,7 +430,7 @@ func TestVerbsBlockRecordsWhetherAppendLanded(t *testing.T) {
 }
 
 func TestFailedLineRecordsFailureDetails(t *testing.T) {
-	m := decode(t, Event{Invocation: inv, Command: summary(commandname.Unparsed()), Place: here, Ending: Failed{Failure: Broke(errors.New("broke")), Line: Delivered{}}})
+	m := decode(t, Event{Invocation: inv, Command: summary(commandname.Unparsed()), Place: here, Ending: Failed{Failure: NewInternalError(errors.New("broke")), Line: Delivered{}}})
 	if m["outcome"] != "internal" || m["reason"] != "internal" || m["error"] != "broke" || m["exit_code"] != 70.0 {
 		t.Errorf("the line is %v; want internal, internal, broke, 70", m)
 	}

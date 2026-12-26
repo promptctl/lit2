@@ -6,11 +6,11 @@ Workspace **rules** and workflow **handlers** share one hook-event vocabulary
 and one selector grammar, and do two distinct jobs at two different points in
 the pipeline:
 
-- A **rule** runs inside deterministic event replay (`specifications/fold.md`,
+- A **rule** runs inside deterministic event replay (`specifications/replay.md`,
   "Rule replay") and writes fixed structural scalar values when a write hook
   event fires.
 - A **handler** runs at the CLI output boundary (`Render`) and prints advisory
-  guidance prose on write, read or refusal hook events.
+  guidance text on write, read or refusal hook events.
 
 ## Hook events
 
@@ -30,7 +30,7 @@ The argument is a glob in the command line's glob grammar: `enter *` is every
 arrival, `wrote */comments` is every comment on any item.
 
 `where` is a selector in the command line's grammar
-(`specifications/columns-and-requirements.md`, "The atoms"), evaluated against
+(`specifications/columns-and-requirements.md`, "Selector atoms"), evaluated against
 the subject after the change for `enter`, `leave` and `wrote`, and unchanged
 for `refused`. A hook event with no subject item (`read /lanes`) has nothing
 for a selector to match, so only handlers with an empty `where` fire there
@@ -45,13 +45,13 @@ in `.lit/workspace.toml`, or `<node>/rules/<name>` under
 | rule field | type | meaning |
 |---|---|---|
 | `on` | list of write hook events | `enter`, `leave` or `wrote`; at least one |
-| `where` | selector | clock-free, prose-content-free condition on the subject; empty matches every subject |
+| `where` | selector | clock-free, text-content-free condition on the subject; empty matches every subject |
 | `write` | list of `"<target> <value>"` | one or more fixed-value assignments to stored structural scalar fields on the subject (`<field>`) or its parent (`parent/<field>`) |
 | `enabled` | bool | whether it fires; `true` unless set |
 
 - **Only in applied workspace versions.** Rules exist only in the project's
   applied `.lit/workspace.toml` versions in the store log, never in a local
-  user layer or hardcoded in the binary, so every replica folds the exact same
+  user layer or hardcoded in the binary, so every replica replays the exact same
   rules at every historical position and upgrading `lit2` never alters
   existing history. Default rules are written into `.lit/workspace.toml` from
   `internal/assets/workspace/default.toml` at `lit2 admin init`.
@@ -66,7 +66,7 @@ in `.lit/workspace.toml`, or `<node>/rules/<name>` under
   hand does not immediately re-close it. How chains execute in breadth-first
   rule-address order, ignore no-op writes, detect cycles, skip the requirement
   gate, and record `by rule <name>` under the rule's authority is
-  `specifications/fold.md`, "Rule replay".
+  `specifications/replay.md`, "Rule replay".
 - **Validation at `config commit`.** `Parse` refuses a rule whose `on` names a
   read/refusal hook (`in`, `read`, `refused`), whose `where` uses a clock-
   relative duration (`updated<-6h`) or matches a `text` field by value or
@@ -99,7 +99,7 @@ A **workflow** is a named node holding advisory handlers, `/workflows/<name>`.
 It is the unit a project adopts, declines and reads about as one thing, and
 its name is the name of a discipline: `plan-review`, `capture`.
 
-A **handler** is one binding and one prose body,
+A **handler** is one binding and one text body,
 `/workflows/<name>/handlers/<id>`. It binds to any hook event lit observes and
 prints its body at that hook event. Several handlers matching one hook event
 run in address order, `<workflow>/<handler>` ascending.
@@ -224,7 +224,7 @@ pre-push hook.
 
 **The quickstart is a workflow.** Bare `lit2` in a workspace is `get /`: the
 root prints its children, `lanes`, `levels`, `integrity`, `next`, and the
-`workspace` line naming the version in force and whether the file matches it.
+`workspace` line naming the active workspace version and whether `.lit/workspace.toml` matches it.
 The handler bound `read /` prints after it.
 
 ## Observability

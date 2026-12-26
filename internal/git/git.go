@@ -1,14 +1,11 @@
-// Package git is the repository lit2 runs in and lit's own: the user's
-// git binary writes lit's repository and reads the code repository, and
-// go-git reads lit's repository in process.
+// Package git manages interactions with the enclosing code repository and
+// lit2's internal bare store repository.
 //
-// Its layer in architecture.md §6. Every git process lit2 starts is
-// started by Git, which owns the environment git runs under and records
-// each process for the command's event. Here are checkout discovery and
-// the code repository's object format, both answered by git rev-parse; the
-// code repository's HEAD and history, read and never written; and lit's
-// own repository's Objects and Refs, a bare repository on disk, and its
-// in-memory fake in memory.
+// The user's git binary writes lit2's store repository and queries the code
+// repository (read-only), while go-git reads lit2's store repository
+// in-process. Every spawned git subprocess runs through Git, which controls
+// its environment and records execution metrics for the command log. Both
+// on-disk adapters and in-memory test fakes implement Objects and Refs.
 package git
 
 import (
@@ -39,8 +36,8 @@ var (
 func (c Checkout) Private() files.Dir { return files.DirAt(c.GitDir, litDir).Sub(checkoutDir) }
 
 // Shared is the directory of what lit2 keeps once per clone,
-// <git-common-dir>/lit, holding store/, principal and founding, the pin
-// naming the enrollment that founded the store (D11, §3.17).
+// <git-common-dir>/lit, holding store/, principal, and initial-enrollment,
+// the pin naming the enrollment that initialized the store (D11, §3.17).
 func (c Checkout) Shared() files.Dir { return files.DirAt(c.CommonDir, litDir) }
 
 // NotFound is git finding no repository at or above a directory.

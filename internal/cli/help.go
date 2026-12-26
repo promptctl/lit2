@@ -10,13 +10,13 @@ import (
 	"github.com/promptctl/lit2/internal/verbs"
 )
 
-// Fields is the field table help prints: the one the version in force
+// Fields is the field table help prints: the one the version active
 // declares, or none, and why.
 //
 //sumtype:decl
 type Fields interface{ fields() }
 
-// ActiveFields is the version in force's field table.
+// ActiveFields is the version active's field table.
 type ActiveFields struct{ Table config.Table }
 
 // NoFields is a run with no version to read fields from.

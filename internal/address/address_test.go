@@ -13,13 +13,13 @@ import (
 	"github.com/promptctl/lit2/internal/evaluate"
 	"github.com/promptctl/lit2/internal/events"
 	"github.com/promptctl/lit2/internal/field"
-	"github.com/promptctl/lit2/internal/fold"
+	"github.com/promptctl/lit2/internal/replay"
 )
 
 var schema = must(config.Load(assets.DefaultWorkspace.Bytes(), running))
 
 // parse is text parsed against s under sc, as a verb's view reads it.
-func parse(s fold.State, sc config.Schema, text string) (address.Address, address.Refusal) {
+func parse(s replay.State, sc config.Schema, text string) (address.Address, address.Refusal) {
 	return address.Parse(evaluate.Of(s, sc, time.Time{}), text)
 }
 
@@ -27,13 +27,13 @@ func comment(of events.ItemID) events.Draft {
 	return events.CreateElement{Of: of, Payload: events.CommentAdd{Body: events.SealPlain("note")}}
 }
 
-func made2(e events.Event) events.NewElement { return e.Header().About().(events.NewElement) }
+func made2(e events.Event) events.NewElement { return e.Header().Target().(events.NewElement) }
 
 // TestEveryPathFormNamesItsNode: the root, a default_parent container, an item by its full id
 // or its segments, a field, a slashed field, a member and a comment each
 // parse to what they name, rendered canonically.
 func TestEveryPathFormNamesItsNode(t *testing.T) {
-	s := founded
+	s := baseState
 	s, ev := mint(t, s, s, 0xa, top(2), [16]byte{0x10})
 	feature := made(ev)
 	s, ec := mint(t, s, s, 0xa, comment(feature.ID), [16]byte{0x30})
@@ -91,11 +91,11 @@ func isCheck(a address.Address) bool {
 // names nothing.
 func TestAPrincipalNotAMemberNamesNoMember(t *testing.T) {
 	stranger := must(events.NewKey(bytes.NewReader(bytes.Repeat([]byte{2}, 32)))).Principal().String()
-	if _, r := parse(founded, schema, "/members/"+key.Principal().String()); r != nil {
+	if _, r := parse(baseState, schema, "/members/"+key.Principal().String()); r != nil {
 		t.Fatalf("control: the owner's /members entry is refused: %v", r)
 	}
 	var none address.NotFound
-	if _, r := parse(founded, schema, "/members/"+stranger); !errors.As(r, &none) || none.ID != stranger {
+	if _, r := parse(baseState, schema, "/members/"+stranger); !errors.As(r, &none) || none.ID != stranger {
 		t.Errorf("a stranger's /members entry is %v; want it not found, naming the stranger", r)
 	}
 }
@@ -104,7 +104,7 @@ func TestAPrincipalNotAMemberNamesNoMember(t *testing.T) {
 // and an unknown field lists the rows the place has, which are the rows
 // help prints there.
 func TestInvalidPathsReturnTypedRefusals(t *testing.T) {
-	s := founded
+	s := baseState
 	s, ev := mint(t, s, s, 0xa, top(2), [16]byte{0x10})
 	seg := made(ev).Segment().String()
 	s, ec := mint(t, s, s, 0xa, comment(made(ev).ID), [16]byte{0x30})
@@ -191,7 +191,7 @@ func TestInvalidPathsReturnTypedRefusals(t *testing.T) {
 // TestAnAmbiguousCommentListsBoth: two writers offline can fix one segment
 // for two comments of one item, as for two items, and it names neither.
 func TestAnAmbiguousCommentListsBoth(t *testing.T) {
-	s := founded
+	s := baseState
 	s, ev := mint(t, s, s, 0xa, top(2), [16]byte{0x10})
 	feature := made(ev)
 	view := s
@@ -208,10 +208,10 @@ func TestAnAmbiguousCommentListsBoth(t *testing.T) {
 	}
 }
 
-// TestAnItemTheFoldCannotPlaceIsUnplaced: a fact about an id nothing
+// TestAnItemReplayCannotPlaceIsUnplaced: a fact about an id nothing
 // created reads Orphaned, so it has no place and no fields.
-func TestAnItemTheFoldCannotPlaceIsUnplaced(t *testing.T) {
-	s := founded
+func TestAnItemReplayCannotPlaceIsUnplaced(t *testing.T) {
+	s := baseState
 	ghost := must(events.ParseItemID("g0000000000000000000000000"))
 	forged := events.CreateItem{Payload: events.ItemCreate{Place: events.BelowParent{Parent: ghost}}}
 	s, ec := mint(t, s, s, 0xa, forged, [16]byte{0x20})
@@ -227,7 +227,7 @@ func TestAnItemTheFoldCannotPlaceIsUnplaced(t *testing.T) {
 func TestADeclaredFieldIsAddressable(t *testing.T) {
 	text := []byte("prefix = \"lit\"\nclaim_ttl = \"6h\"\n[levels.1]\nname = \"story\"\n[levels.1.fields.points]\nkind = \"enum\"\nvalues = [\"1\", \"2\", \"3\", \"5\", \"8\"]\n[levels.2]\nname = \"feature\"\ndefault_parent = \"unfiled\"\n[columns.backlog]\ninitial = true\nnext = [\"done\"]\n[columns.done]\nterminal = true\n")
 	declared := must(config.Parse(text, "workspace.toml", running))
-	s := founded
+	s := baseState
 	s, ev := mint(t, s, s, 0xa, top(1), [16]byte{0x10})
 	a, r := parse(s, declared, made(ev).Segment().String()+"/points")
 	if r != nil {

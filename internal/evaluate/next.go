@@ -3,7 +3,7 @@ package evaluate
 import (
 	"github.com/promptctl/lit2/internal/config"
 	"github.com/promptctl/lit2/internal/events"
-	"github.com/promptctl/lit2/internal/fold"
+	"github.com/promptctl/lit2/internal/replay"
 )
 
 // Next is what /next serves: the head it settled on, every lane passed
@@ -56,7 +56,7 @@ func (v View) Next() (Next, error) {
 	for _, lane := range v.state.Lanes() {
 		n.Considered++
 		for _, id := range lane.Members {
-			if v.Gone(id) {
+			if v.IsDeleted(id) {
 				continue
 			}
 			c, err := v.Column(id)
@@ -77,18 +77,18 @@ func (v View) Next() (Next, error) {
 	return n, nil
 }
 
-// Gone is whether rm removed id or a node above it: a removed subtree is
-// no work, as Stage and Rollup read it, and every view marks it so.
-func (v View) Gone(id events.ItemID) bool { return gone(v.state, id) }
+// IsDeleted reports whether rm deleted id or an ancestor above it: a deleted
+// subtree has no active work in Stage or Rollup, and views mark it deleted.
+func (v View) IsDeleted(id events.ItemID) bool { return isDeleted(v.state, id) }
 
-func gone(st fold.State, id events.ItemID) bool {
-	if Removed(st.Item(id).(fold.Found).Item.Facts) {
+func isDeleted(st replay.State, id events.ItemID) bool {
+	if Removed(st.Item(id).(replay.Found).Item.Facts) {
 		return true
 	}
 	switch in := st.Container(id).(type) {
-	case fold.Under:
-		return gone(st, in.Parent)
-	case fold.DefaultParent:
+	case replay.Under:
+		return isDeleted(st, in.Parent)
+	case replay.DefaultParent:
 	}
 	return false
 }

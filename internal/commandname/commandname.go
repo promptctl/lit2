@@ -65,7 +65,7 @@ func Sync() Name { return InGroup("admin", "sync") }
 // versions, with Status.
 func Commit() Name { return InGroup("config", "commit") }
 
-// Status reports the version in force against the file.
+// Status reports the version active against the file.
 func Status() Name { return InGroup("config", "status") }
 
 // Unparsed names an argv that did not parse.

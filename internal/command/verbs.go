@@ -4,7 +4,7 @@ package command
 // `[LAW:nothing-unseen]`: each operand in order, the drafts by kind, how
 // many deleted a node, whether it was a dry run, the events it minted,
 // the field table it read by origin, and the requirements its arrivals
-// were judged by. A value's text is never in it.
+// were evaluated by. A value's text is never in it.
 type VerbsFacts struct {
 	Operands     []OperandFacts
 	Drafts       int

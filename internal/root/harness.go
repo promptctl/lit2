@@ -15,8 +15,8 @@ import (
 	"github.com/promptctl/lit2/internal/config"
 	"github.com/promptctl/lit2/internal/events"
 	"github.com/promptctl/lit2/internal/files"
-	"github.com/promptctl/lit2/internal/fold"
 	"github.com/promptctl/lit2/internal/git"
+	"github.com/promptctl/lit2/internal/replay"
 	"github.com/promptctl/lit2/internal/store"
 	"github.com/promptctl/lit2/internal/verbs"
 )
@@ -104,15 +104,15 @@ func freshHarnessOver(logs files.Files) Harness {
 
 // NewPeerHarness returns a second checkout sharing h's store under a distinct principal,
 // minted and prior to `admin init`: a peer clone where every event
-// written by either is visible to both, and whose work tree holds h's FoundingFile.
+// written by either is visible to both, and whose work tree holds h's InitialEnrollmentFile.
 func NewPeerHarness(h Harness) Harness {
 	peer := harnessOver(h.Process.Stores(harnessCheckout), peerCheckout, peerID, peerKey(), [32]byte{'p', 'e', 'e', 'r', ' ', 'h', 'a', 'r', 'n', 'e', 's', 's'})
-	named, err := foundingFileIn(h.Tree)
+	named, err := initialEnrollmentFileIn(h.Tree)
 	if err != nil {
 		panic(err)
 	}
-	if f, founded := named.(fold.FoundedBy); founded {
-		durably(peer.Tree.CreateOnce(foundingFile, f.Enrollment.FileText()))
+	if f, hasPin := named.(replay.PinnedEnrollment); hasPin {
+		durably(peer.Tree.CreateOnce(initialEnrollmentFile, f.Enrollment.FileText()))
 	}
 	return peer
 }
@@ -138,7 +138,7 @@ func harnessOver(ports store.Ports, c git.Checkout, id store.CheckoutID, key eve
 			WorkTree:      func(git.Checkout) files.Files { return tree },
 			Code:          func(git.Checkout) git.Code { return code },
 			Git:           func() []git.Spawn { return []git.Spawn{} },
-			Fold:          foldEnv(2),
+			Replay:        replayEnv(2),
 			Reader:        harnessReader(),
 			Commands:      commands,
 			IdentityFiles: func(git.Checkout) (files.Files, files.Files) { return shared, private },
@@ -168,15 +168,15 @@ func storesOf(c git.Checkout, ports store.Ports) func(git.Checkout) store.Ports 
 }
 
 // Forge is a modified client's write: verb on ops compiled and minted as
-// lit2 mints them and appended bypassing local fold validation, producing an
-// event a test hands every replica for the fold to refuse
+// lit2 mints them and appended bypassing local replay validation, producing an
+// event a test hands every replica for the replay to refuse
 // `[LAW:single-enforcer]`. It is invoked as every run is, through the one
 // composition, and its event is kept by no log.
 func (h Harness) Forge(verb verbs.Verb, ops ...verbs.Operand) error {
 	var forged error
 	forge := func(r body) cli.Outcome {
-		return r.verb(func(v inForce) cli.Outcome {
-			c := verbs.Compile(v.world(v.folded.State), verb, ops, func() (string, error) { return "", nil })
+		return r.verb(func(v activeWorkspace) cli.Outcome {
+			c := verbs.Compile(v.world(v.replayed.State), verb, ops, func() (string, error) { return "", nil })
 			if no, refused := c.Refusal(); refused {
 				forged = no.Err()
 				return cli.Done{}
@@ -204,7 +204,7 @@ func (h Harness) Forge(verb verbs.Verb, ops ...verbs.Operand) error {
 		}
 		return forged
 	case command.Unrecorded:
-		return errors.Join(e.Broke, forged)
+		return errors.Join(e.Cause, forged)
 	}
 	panic("root: an Ended that is neither Recorded nor Unrecorded")
 }

@@ -13,8 +13,8 @@ import (
 	"github.com/promptctl/lit2/internal/events"
 	"github.com/promptctl/lit2/internal/files"
 	"github.com/promptctl/lit2/internal/files/filestest"
-	"github.com/promptctl/lit2/internal/fold"
 	"github.com/promptctl/lit2/internal/git"
+	"github.com/promptctl/lit2/internal/replay"
 	"github.com/promptctl/lit2/internal/store/storetest"
 	"github.com/promptctl/lit2/internal/verbs"
 )
@@ -26,17 +26,17 @@ func freshSession(t *testing.T) session {
 }
 
 // enrolledOnly is a session whose store holds the h's enrollment, its
-// founding, and no version: a store founded by a release that applied none.
+// initial enrollment, and no version: a store initialized by a release that applied none.
 func enrolledOnly(t *testing.T) session {
 	s := freshSession(t)
 	m := must(events.Mint(events.Context{Writer: harnessID, Agent: events.Unlabeled{}, ConfigRef: blob(noPlan), Policy: 1, Now: s.h.Process.Clock.Now()},
-		events.NewDrafts(events.Act{About: events.Root{}, Payload: events.Enroll{Owner: verbs.Owner, Roles: verbs.DefaultRoles()}}), harnessKey().Signer(), rand.NewChaCha8([32]byte{9})))
+		events.NewDrafts(events.Action{Target: events.Root{}, Payload: events.Enroll{Owner: verbs.Owner, Roles: verbs.DefaultRoles()}}), harnessKey().Signer(), rand.NewChaCha8([32]byte{9})))
 	storetest.AppendAll(s.t, s.h.Store(), m.Batch)
 	s.pins(m.Events[0].ID())
 	return s
 }
 
-// pins names e the founding of the session's clone.
+// pins names e the initial enrollment of the session's clone.
 func (s session) pins(e events.EventID) {
 	s.t.Helper()
 	w := writes{stored: &command.StoreFacts{}}
@@ -74,17 +74,17 @@ var (
 	aliased  = profile("[columns.backlog]\ninitial = true\nnext = [\"done\"]\n[columns.done]\nterminal = true\naliases = [\"plan\"]\n")
 )
 
-// TestTheConfigBlockNamesTheVersionInForce: a verb's event names the
+// TestConfigBlockRecordsActiveVersion: a verb's event names the
 // version it ran under by the blob id git gives its bytes.
-func TestTheConfigBlockNamesTheVersionInForce(t *testing.T) {
+func TestConfigBlockRecordsActiveVersion(t *testing.T) {
 	r := newSession(t).lit("get", "/")
 	if want := blob(assets.DefaultWorkspace.Bytes()).String(); r.event.Config == nil || r.event.Config.Ref != want {
 		t.Errorf("the config block is %+v; want the ref %s", r.event.Config, want)
 	}
 }
 
-// TestWithNoEnrollmentEveryVerbIsRefusedNamingAdminInit: no policy msg
-// who may write a store no enrollment founded, so only init reads it.
+// TestWithNoEnrollmentEveryVerbIsRefusedNamingAdminInit: no active policy defines
+// who may write an uninitialized store, so only admin init reads it.
 func TestWithNoEnrollmentEveryVerbIsRefusedNamingAdminInit(t *testing.T) {
 	s := freshSession(t)
 	for _, args := range [][]string{{}, {"get", "/"}, {"add", "unfiled/children", "{title: a}"}, {"config", "commit"}, {"config", "status"}} {
@@ -105,7 +105,7 @@ func TestWithNoVersionEveryVerbIsRefusedNamingConfigCommit(t *testing.T) {
 	s := enrolledOnly(t)
 	for _, args := range [][]string{{}, {"get", "/"}, {"add", "unfiled/children", "{title: a}"}} {
 		r := s.lit(args...)
-		if r.status != 78 || !errors.Is(failure(t, r.event), errNoVersionInForce) || !strings.Contains(r.err, "lit2 config commit") || r.event.Config != nil {
+		if r.status != 78 || !errors.Is(failure(t, r.event), errNoActiveVersion) || !strings.Contains(r.err, "lit2 config commit") || r.event.Config != nil {
 			t.Errorf("lit2 %q with no version: status %d, stderr %q, config %+v; want refused as the environment's, naming config commit", args, r.status, r.err, r.event.Config)
 		}
 	}
@@ -128,17 +128,17 @@ func TestInitAppliesTheDefaultAsVersionOne(t *testing.T) {
 	if got := must(read(s.h.Tree, verbs.WorkspaceFile(), func(b []byte) ([]byte, error) { return b, nil })); string(got) != string(def) {
 		t.Errorf("init wrote %q; want the default profile", got)
 	}
-	if got := s.ok("get", "/workspace"); !strings.Contains(got, blob(def).String()[:7]+" in force · .lit/workspace.toml matches") {
+	if got := s.ok("get", "/workspace"); !strings.Contains(got, blob(def).String()[:7]+" active · .lit/workspace.toml matches") {
 		t.Errorf("the board output = %q", got)
 	}
 	if p := r.event.Policy; p.Bootstrap != "enroll" || len(p.Outcomes) != 2 {
-		t.Errorf("init's policy block is %+v; want it enrolling, both events judged", p)
+		t.Errorf("init's policy block is %+v; want it enrolling, both events evaluated", p)
 	}
-	if u, ok := r.event.Policy.Under.(fold.Enrolled); !ok || u.Policy.Version() != 1 {
-		t.Errorf("init's policy block records that it ended under %#v; want the version one it founded", r.event.Policy.Under)
+	if u, ok := r.event.Policy.Under.(replay.ActivePolicy); !ok || u.Policy.Version() != 1 {
+		t.Errorf("init's policy block records that it ended under %#v; want the version one it initialized", r.event.Policy.Under)
 	}
 	for i, v := range r.event.Policy.Outcomes {
-		if _, ok := v.Outcome.(fold.Applied); !ok {
+		if _, ok := v.Outcome.(replay.Applied); !ok {
 			t.Errorf("init's event %d is %+v; want applied", i, v.Outcome)
 		}
 	}
@@ -163,7 +163,7 @@ func TestInitAppliesTheFileThereOrRefusesIt(t *testing.T) {
 		t.Errorf("init over a file that does not parse: status %d, stderr %q, %d appends; want refused, nothing applied", r.status, r.err, appends(r.event))
 	}
 	if r := bad.lit("get", "/"); !errors.As(failure(t, r.event), new(unenrolled)) {
-		t.Errorf("after a refused init get / is %q; want no enrollment, the founding written whole or not at all", r.err)
+		t.Errorf("after a refused init get / is %q; want no enrollment, the initial enrollment written whole or not at all", r.err)
 	}
 }
 
@@ -200,8 +200,8 @@ func TestConfigCommitAppliesOnlyWhatHEADHolds(t *testing.T) {
 	if r := s.lit("get", "/"); r.event.Config.Ref != blob(next).String() {
 		t.Errorf("after the commit a verb runs under %s; want %s", r.event.Config.Ref, blob(next))
 	}
-	if r := s.lit("config", "commit"); r.out != blob(next).String()+" is already in force\n" || appends(r.event) != 0 {
-		t.Errorf("committing the version in force: %q, %d appends; want nothing written", r.out, appends(r.event))
+	if r := s.lit("config", "commit"); r.out != blob(next).String()+" is already active\n" || appends(r.event) != 0 {
+		t.Errorf("committing the version active: %q, %d appends; want nothing written", r.out, appends(r.event))
 	}
 }
 
@@ -228,11 +228,11 @@ func TestAVersionThatStrandsTicketsIsRefusedWithTheAliasLine(t *testing.T) {
 }
 
 // TestConfigStatusReportsDriftAndBranchHistory: the board's line, and
-// whether the version in force was ever HEAD's file.
+// whether the version active was ever HEAD's file.
 func TestConfigStatusReportsDriftAndBranchHistory(t *testing.T) {
 	s := newSession(t)
 	def := blob(assets.DefaultWorkspace.Bytes()).String()
-	if got := s.ok("config", "status"); got != def[:7]+" in force · .lit/workspace.toml matches\nin HEAD's history: yes\n" {
+	if got := s.ok("config", "status"); got != def[:7]+" active · .lit/workspace.toml matches\nin HEAD's history: yes\n" {
 		t.Errorf("status of the harness:\n%s", got)
 	}
 	drafted := []byte("# a draft\n")
@@ -245,13 +245,13 @@ func TestConfigStatusReportsDriftAndBranchHistory(t *testing.T) {
 	if got := other.ok("config", "status"); !strings.Contains(got, "in HEAD's history: no") {
 		t.Errorf("status of a version never committed:\n%s", got)
 	}
-	if got := enrolledOnly(t).ok("config", "status"); got != "no version in force: lit2 config commit applies one\n" {
+	if got := enrolledOnly(t).ok("config", "status"); got != "no active workspace version: run lit2 config commit to apply one\n" {
 		t.Errorf("status with no version: %q", got)
 	}
 }
 
 // TestASecondReplicaRunsTheModelFromTheEventsAlone: a checkout holding
-// the same events and no file runs the version they put in force.
+// the same events and no file runs the version they put active.
 func TestASecondReplicaRunsTheModelFromTheEventsAlone(t *testing.T) {
 	s := freshSession(t)
 	s.file(noPlan)
@@ -260,7 +260,7 @@ func TestASecondReplicaRunsTheModelFromTheEventsAlone(t *testing.T) {
 	other := NewFreshHarness()
 	other.Process.Stores = s.h.Process.Stores
 	replica := session{t: t, h: &other}
-	replica.pins(must(foundingFileIn(s.h.Process.WorkTree(git.Checkout{}))).(fold.FoundedBy).Enrollment)
+	replica.pins(must(initialEnrollmentFileIn(s.h.Process.WorkTree(git.Checkout{}))).(replay.PinnedEnrollment).Enrollment)
 	if got, want := replica.ok("get", feature), s.ok("get", feature); got != want {
 		t.Errorf("the replica reads %s as\n%s\nwant\n%s", feature, got, want)
 	}
@@ -270,7 +270,7 @@ func TestASecondReplicaRunsTheModelFromTheEventsAlone(t *testing.T) {
 	if r := replica.refused("syntax", "get", "unassigned"); !errors.As(failure(t, r.event), &syntax) || syntax.Text != "unassigned" {
 		t.Errorf("the replica reads a default_parent only the default declares as %v; want unassigned rejected as syntax", failure(t, r.event))
 	}
-	if got := replica.ok("get", "/workspace"); !strings.Contains(got, blob(noPlan).String()[:7]+" in force · .lit/workspace.toml is absent") {
+	if got := replica.ok("get", "/workspace"); !strings.Contains(got, blob(noPlan).String()[:7]+" active · .lit/workspace.toml is absent") {
 		t.Errorf("the replica's board output = %q", got)
 	}
 }
@@ -316,7 +316,7 @@ func TestInitAppliesVersionOneToAStoreWithEventsAndNoVersion(t *testing.T) {
 }
 
 // TestConfigCommitRecordsTheVersionItRanUnder: the run that applies a
-// later version names the one in force when it wrote.
+// later version names the one active when it wrote.
 func TestConfigCommitRecordsTheVersionItRanUnder(t *testing.T) {
 	s := newSession(t)
 	next := append(assets.DefaultWorkspace.Bytes(), "# the next version\n"...)
@@ -327,9 +327,9 @@ func TestConfigCommitRecordsTheVersionItRanUnder(t *testing.T) {
 	}
 }
 
-// TestAVersionInForceThisReleaseCannotReadRefusesConfigCommit: the
+// TestUnreadableActiveVersionRefusesConfigCommit: the
 // environment's, naming the release, never a lit2 bug.
-func TestAVersionInForceThisReleaseCannotReadRefusesConfigCommit(t *testing.T) {
+func TestUnreadableActiveVersionRefusesConfigCommit(t *testing.T) {
 	s := freshSession(t)
 	s.file(append([]byte("min-reader-version = \"0.4.0\"\n"), noPlan...))
 	s.ok("admin", "init")
@@ -367,7 +367,7 @@ func TestConfigStatusPrintsWorkspaceBeforeHistoryFailure(t *testing.T) {
 	s.h.Process.Code = func(git.Checkout) git.Code { return unreadableHistory{Code: code} }
 	r := s.lit("config", "status")
 	def := blob(assets.DefaultWorkspace.Bytes()).String()
-	if r.status != 78 || !errors.Is(failure(t, r.event), errHistoryGone) || r.out != def[:7]+" in force · .lit/workspace.toml matches\n" {
+	if r.status != 78 || !errors.Is(failure(t, r.event), errHistoryGone) || r.out != def[:7]+" active · .lit/workspace.toml matches\n" {
 		t.Errorf("config status with no history: status %d, out %q, stderr %q", r.status, r.out, r.err)
 	}
 }
@@ -394,7 +394,7 @@ func TestConfigCommitByAContributorIsRefusedNamingSetWorkspace(t *testing.T) {
 	r := joiner.lit("config", "commit")
 	var rejected verbs.RejectedEvent
 	if !errors.As(failure(t, r.event), &rejected) || !isUnauthorized(rejected.Why) || reasonOf(r.event) != "unauthorized" {
-		t.Errorf("a contributor's config commit failed %v; want the fold to reject its write as unauthorized", failure(t, r.event))
+		t.Errorf("a contributor's config commit failed %v; want the replay to reject its write as unauthorized", failure(t, r.event))
 	}
 	if r.status == 0 || !strings.Contains(r.err, "set /workspace refused: role contributor") || appends(r.event) != 0 {
 		t.Errorf("a contributor's config commit: status %d, stderr %q, %d appends; want refused naming set /workspace", r.status, r.err, appends(r.event))
@@ -404,7 +404,7 @@ func TestConfigCommitByAContributorIsRefusedNamingSetWorkspace(t *testing.T) {
 	}
 }
 
-func isUnauthorized(why fold.Reason) bool {
-	_, unauthorized := why.(fold.Unauthorized)
+func isUnauthorized(why replay.Reason) bool {
+	_, unauthorized := why.(replay.Unauthorized)
 	return unauthorized
 }

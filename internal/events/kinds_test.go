@@ -120,7 +120,7 @@ type pastNote struct{ Text Envelope }
 
 func (pastNote) Kind() Kind            { return "test.note" }
 func (pastNote) Schema() SchemaVersion { return 1 }
-func (p pastNote) Up() Versioned       { return laterNote{Text: p.Text, Pinned: false} }
+func (p pastNote) Upcast() Versioned   { return laterNote{Text: p.Text, Pinned: false} }
 
 func readPastNote(r *wire.Reader) (Versioned, error) {
 	var p pastNote

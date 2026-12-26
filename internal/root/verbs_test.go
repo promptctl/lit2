@@ -87,10 +87,10 @@ func appends(e command.Event) int { return len(e.Store.Appends) }
 
 // workspaceRow is the board's workspace row in the h: the default profile in
 // force, the file matching it.
-var workspaceRow = "$/workspace\t" + git.HashBlob(git.SHA1, assets.DefaultWorkspace.Bytes()).String()[:7] + " in force · .lit/workspace.toml matches\n"
+var workspaceRow = "$/workspace\t" + git.HashBlob(git.SHA1, assets.DefaultWorkspace.Bytes()).String()[:7] + " active · .lit/workspace.toml matches\n"
 
 // The board's policy rows in the h, in the table's order around the
-// others: nothing rejected, the harness its one owner, version one in force.
+// others: nothing rejected, the harness its one owner, version one active.
 var (
 	integrityRow = "$/integrity\trejected: none\n"
 	membersRow   = "$/members\t" + harnessKey().Principal().String() + " owner\n"
@@ -120,19 +120,19 @@ func TestAPersonFilesAndWorksATicketByPath(t *testing.T) {
 	if got := s.ok("set", id+"/title", "One store for history"); got != id+"/title \"History reads come from one store\" → \"One store for history\"\n" {
 		t.Errorf("set title echoes %q", got)
 	}
-	comment := s.ok("add", id+"/comments", "the read path is in fold")
+	comment := s.ok("add", id+"/comments", "the read path uses replay")
 	seg, ok := strings.CutPrefix(strings.TrimSuffix(comment, "\n"), "+ "+id+"/comments/")
 	if !ok {
 		t.Fatalf("add comment echoes %q", comment)
 	}
 	note := id + "/comments/" + seg
-	if got := s.ok("get", note); got != "$ = "+note+"\n$/body\tthe read path is in fold\n$/by\t"+harnessKey().Principal().String()+"\n" {
+	if got := s.ok("get", note); got != "$ = "+note+"\n$/body\tthe read path uses replay\n$/by\t"+harnessKey().Principal().String()+"\n" {
 		t.Errorf("get the comment = %q; want its fields, its writer among them", got)
 	}
-	if got := s.ok("set", note+"/body", "the read path is in the fold"); got != note+"/body \"the read path is in fold\" → \"the read path is in the fold\"\n" {
+	if got := s.ok("set", note+"/body", "the read path uses event replay"); got != note+"/body \"the read path uses replay\" → \"the read path uses event replay\"\n" {
 		t.Errorf("editing the comment echoes %q", got)
 	}
-	if got := s.ok("get", note+"/body"); got != "the read path is in the fold\n" {
+	if got := s.ok("get", note+"/body"); got != "the read path uses event replay\n" {
 		t.Errorf("the edited comment's body = %q; want the edit alone", got)
 	}
 	if got := s.ok("rm", note); got != note+"/deleted (unset) → true\n" {
@@ -144,7 +144,7 @@ func TestAPersonFilesAndWorksATicketByPath(t *testing.T) {
 	if got := s.ok("rm", note); got != "" {
 		t.Errorf("a second rm of the comment echoes %q; want nothing drafted", got)
 	}
-	if got := s.ok("get", id+"/comments"); !strings.HasPrefix(got, "(deleted) [") || !strings.HasSuffix(got, "] the read path is in the fold\n") {
+	if got := s.ok("get", id+"/comments"); !strings.HasPrefix(got, "(deleted) [") || !strings.HasSuffix(got, "] the read path uses event replay\n") {
 		t.Errorf("a removed comment lists as %q; want it listed, marked", got)
 	}
 	if got := s.ok("set", note+"/deleted", "false"); got != note+"/deleted true → false\n" {
@@ -363,10 +363,10 @@ func TestInitPrintsThePrincipal(t *testing.T) {
 	want := []command.Creation{
 		{Path: command.PathOf(command.IDFile{}, harnessCheckout), Placing: found},
 		{Path: command.PathOf(command.PrincipalFile{}, harnessCheckout), Placing: found},
-		{Path: litDir(harnessCheckout).PathOf(foundingFile), Placing: found},
+		{Path: litDir(harnessCheckout).PathOf(initialEnrollmentFile), Placing: found},
 	}
 	if got := r.event.Store.Creates; !reflect.DeepEqual(got, want) {
-		t.Errorf("admin init's event records %+v; want exactly %+v: both identity files and the founding file found, each by its path, durable", got, want)
+		t.Errorf("admin init's event records %+v; want exactly %+v: both identity files and the initial-enrollment file found, each by its path, durable", got, want)
 	}
 	if again := s.ok("admin", "init"); again != r.out {
 		t.Errorf("a second init printed %q; want %q", again, r.out)
