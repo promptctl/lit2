@@ -1,13 +1,13 @@
 # Guidance
 
-What lit says to an agent, when, and in what register.
+What lit prints for an agent, when, and in what tone.
 
 ## Diagnosis
 
 The points in an agent's work when the next loop could be made cheaper
 (project-intent.md, "Feedback over control"), when a ticket is created,
-finished or abandoned, pass unremarked unless something speaks at them. But
-text that speaks too often or too loudly is noise: nudges to be careful,
+finished or abandoned, pass unremarked unless guidance is printed at them. But
+output that prints too often or too loudly becomes noise: nudges to be careful,
 restated principles, imperatives in capitals. An agent learns to discount
 them, and they crowd out the line that mattered. Text lit did not write, a
 ticket body or a remote's error, can also be mistaken for lit's own
@@ -39,7 +39,7 @@ numbered stage.
 Serves: Operations.
 Spec: `specifications/workflows.md`.
 
-**Speak where the next loop is cheapest to improve.** Guidance is most useful
+**Guide where the next loop is cheapest to improve.** Guidance is most useful
 at three points. At *capture*, when a ticket or an epic finishes or a
 session ends, it asks for the deposit: the sibling that became actionable or
 obsolete, the follow-up that surfaced, the pattern that recurred. At

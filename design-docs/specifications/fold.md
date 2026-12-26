@@ -4,19 +4,18 @@ Carries out `strategy/derivation.md`.
 
 ## Two functions
 
-Every derived value has one of two homes.
+Every derived value is computed in one of two places.
 
 - **`fold(events) → state`**, a pure deterministic function of events: nodes,
   fields (including `schedule_state` moves written by people and computed by
   workspace rules), comments, labels applied, links, lanes, their order and
-  their rank, checklists, lane holders, the revisions and reviews of each
-  reviewable, the applied workspace versions and which is in force, and every
-  unresolved concurrent contradiction or post-merge rule cycle as a value on
-  the thing it concerns.
+  their rank, checklists, lane claimants, the applied workspace versions and
+  which is in force, and every unresolved concurrent contradiction or
+  post-merge rule cycle as a value on the thing it concerns.
 - **`evaluate(state, config, now) → view`**, a pure function of folded
-  state, the active workspace version and `now`: `held`, claim expiry,
-  staleness, `stage`, `children_stage`, `rollup`, derived `verdict` fields,
-  and labels computed from a `where` selector.
+  state, the active workspace version and `now`: `unmet_requirements`, claim
+  expiry, staleness, `stage`, `children_stage`, `rollup`, derived `check`
+  fields, and labels computed from a `where` selector.
 
 `stage` and `children_stage` are pure, clock-free, tier-free functions of
 folded items and a workspace version: the fold reads them under the workspace
@@ -34,8 +33,8 @@ model's (`specifications/events-and-store.md`).
 
 Which transition superseded which is that extended total order's question
 alone: an item's `schedule_state` is its newest transition in that order,
-whether written by a person or computed by a rule, and a lane's holder is its
-latest claim event. Because a writer who has folded an event mints its next
+whether written by a person or computed by a rule, and a lane's claimant is
+determined by its latest claim event. Because a writer who has folded an event mints its next
 event at a strictly greater `causal-position`, a later hand move always sorts
 after any rule transition that earlier event triggered.
 
@@ -64,7 +63,7 @@ force at that event's position:
    declaration order:
    - **No-op:** if the target `(node, field)` already uncontestedly holds that
      exact value, nothing changes and no hook event is queued.
-   - **Cycle:** if `(node, field)` already held that target value earlier in
+   - **Cycle:** if `(node, field)` already had that target value earlier in
      this event's chain (including its value before step 0), the chain has
      cycled. At a local command write, the whole command transaction is
      refused and nothing is appended. During replay of merged history, where
@@ -116,12 +115,12 @@ machine learns its own clock is behind.
 Each class of contradiction is settled by its own rule, below. Each line of
 `/integrity` names the write that clears it.
 
-- **A field.** Concurrent writes to one field are candidates the fold holds
-  together, identified by `(event-id, step)`; `get` prints each with its
-  attribution and time. A write names, in its `over`, the candidates it saw
-  and replaces, so a `set` by a writer that folded both is the resolution, and
-  a write that sorts after both but names neither is a third candidate. No
-  diverged state exists.
+- **A field.** Concurrent writes to one field remain active candidates in the
+  fold, identified by `(event-id, step)`; `get` prints each candidate with its
+  attribution and timestamp. A subsequent write lists, in `replaces`, the
+  candidates it observed and supersedes, so a `set` by a writer that has folded
+  both resolves the conflict, whereas a concurrent write that observed neither
+  becomes a third candidate. No diverged state exists.
 - **Prose.** Concurrent rewrites of a title, a description or any declared
   `text` field to different text are not settled by a rule: the field renders
   as conflicted with both texts addressable, and the resolution is another

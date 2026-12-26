@@ -50,11 +50,11 @@ Every file under `cmd/` and `internal/`, tests included, also keeps these:
 Each rule in this document that code can break has one check
 `[LAW:single-enforcer]`:
 
-- **A rule about imports is one Go test's:** the order, a module's one unit,
-  the network, embedding, what the program imports, and `os/exec` in the
-  fast loop.
-- **A rule about what a file may name is the lint's:** ending the process,
-  reading the process's world, and opening an envelope.
+- **Import rules are enforced by one Go test:** unit import order, single-unit
+  external module ownership, no network packages, single-unit file embedding,
+  `cmd/lit2` imports, and no `os/exec` in the fast test loop.
+- **Identifier rules are enforced by the linter:** process termination, reading
+  ambient process state, and opening prose envelopes.
 
 Both judge what a name resolves to, never how it is spelled, so a renamed or
 a dot import changes nothing. What a check needs to know (the order, each
@@ -82,10 +82,10 @@ random source.
 - **`now`.** The root reads the clock once at the start and hands that
   instant down as `now`; a second reading is only the command's duration.
 - **Entropy** is an `io.Reader` in the process: `crypto/rand.Reader`, and
-  seeded ChaCha8 in the twin.
+  seeded ChaCha8 in the in-process test harness.
 - **Agent label** is `LIT_AGENT`: unset or empty is no label, anything else
-  is the label, opaque. A run with no label says on its command event
-  whether `LIT_AGENT` was unset or what it was set to.
+  is the label, opaque. A run with no label records on its command event
+  whether `LIT_AGENT` was unset or empty.
 
 ### On disk
 
@@ -95,7 +95,7 @@ random source.
 | per clone | `<git-common-dir>/lit/`, beside `store/` | the key material (`specifications/access.md`, "Identity") |
 | per checkout | `<git-dir>/lit/checkout/id` | the checkout id (`specifications/events-and-store.md`, "Log, segments and refs") |
 | per work tree | `.lit/workspace.toml` | the workspace file, committed with the code |
-| per machine | `$XDG_STATE_HOME/lit/commands/<UTC date>.jsonl` (`~/.local/state` when it is unset, empty or relative, each line saying which) | the command log: one line per invocation in one `O_APPEND` write; every write removes day files older than 30 days and says, never removes, any entry there that is not a day file |
+| per machine | `$XDG_STATE_HOME/lit/commands/<UTC date>.jsonl` (`~/.local/state` when it is unset, empty or relative, each line recording which) | the command log: one line per invocation in one `O_APPEND` write; every write removes day files older than 30 days and reports, without removing, any entry there that is not a day file |
 
 **Ports.** Each directory above that lit2 itself writes, and the store's
 `log/`, is read and written through its own `files` port over a base that
@@ -135,14 +135,14 @@ functions of (events, clock, entropy, argv, writer); the rest is the edge
 5. **Evaluate.** `get` computes its answer with evaluate, handed `now`. A
    write computes a transaction description: the intents it mints, signed and
    folded with any workspace rule moves they trigger, then the requirement and
-   capability verdicts judged against that state (so a path the same command
+   capability checks evaluated against that state (so a path the same command
    writes counts), the derivations, and the echo. Refusal of any path or a
    rule cycle refuses the whole.
 6. **Perform.** Append the intents to this checkout's log, or decline
    because `--dry-run` was given. Update the snapshot.
-7. **Speak.** Print the echo and run the handlers for the hook events raised;
-   under `--json`, one object keyed by path.
-8. **Record** the command event: paths, expansion, verdicts, events, rules
+7. **Render.** Print the output or write echo and run the handlers for the hook
+   events raised; under `--json`, emit one object keyed by path.
+8. **Record** the command event: paths, expansion, check results, events, rules
    fired, handlers fired and suppressed, cache hit or refold, timings,
    `dry_run`, `written`. One record per invocation, in the command log, local,
    never synced `[LAW:nothing-unseen]`.
@@ -160,9 +160,9 @@ How lit is tested is `strategy/code-structure.md`
 - The acceptance scenarios are `internal/scenarios`.
 - The budgets in `specifications/budgets.md` run in the harness.
 - No test reads, parses or depends on a Markdown file.
-- Tests run in two loops. The fast loop, `go test ./...`, holds the unit
-  tests and each port's contract suite, which runs over the port's twin and
-  its real adapter side by side, so the fast loop runs git and the disk in
+- Tests run in two loops. The fast loop, `go test ./...`, runs unit tests and
+  each port's contract suite against both the port's in-memory fake and its
+  real adapter side by side, so the fast loop exercises git and the disk in
   those suites. Every other test of git, the disk or the built binary is
   `//go:build integration`.
 - A file is in the fast loop when it has no `//go:build` line, or one that

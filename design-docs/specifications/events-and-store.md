@@ -59,8 +59,8 @@ write into intent events:
 
 | on the command line | events minted |
 |---|---|
-| `set x/title "…"` or `set x/description "…"` | `field.set {subject: x, field, value, over}`, `over` the `(event-id, step)` candidates the writer saw and replaces; mints nothing and echoes `(unchanged)` when `x/field` already uncontestedly holds `value` |
-| `set x/schedule_state review` | `transition {subject: x, from, to, over}`, `over` the `schedule_state` writes the writer saw; no-op when already uncontestedly in `review` |
+| `set x/title "…"` or `set x/description "…"` | `field.set {subject: x, field, value, replaces}`, where `replaces` lists the `(event-id, step)` candidates the writer observed and supersedes; mints nothing and echoes `(unchanged)` when `x/field` already uncontestedly equals `value` |
+| `set x/schedule_state review` | `transition {subject: x, from, to, replaces}`, where `replaces` lists the `schedule_state` writes the writer observed; no-op when already uncontestedly in `review` |
 | `add x/labels ready` / `rm x/labels/ready` | `member.add {subject: x, field, member}` / `member.rm {subject: x, field, member, observed}`, `observed` the adds the writer saw |
 | `set x/labels '[a, b]'` | one `member.rm` per element removed, one `member.add` per element added |
 | `add <parent>/children '{…}'` | `node.create {subject: id, parent, list: children, level}`, plus initial field and `transition` events on `id` |
@@ -125,9 +125,9 @@ binaries too old to read it.
 ## Unknown events
 
 A reader meeting an event type or version it cannot interpret
-(`INV:preserve-unknown`) carries it byte for byte and surfaces one warning
+(`INV:preserve-unknown`) retains it byte for byte and surfaces one warning
 naming the version gap. It never drops, never guesses, and never treats
-failure to read as absence.
+failure to decode as absence.
 
 `/next` lists any lane with a member carrying unread events as unreadable
 and skips it. `set` on such an item is refused naming the version. Reads of
@@ -281,8 +281,8 @@ repository. git creates that repository in the one format go-git reads
 whole: SHA-1, refs as files, no automatic gc, and every object and ref
 fsynced, which needs git 2.36 or later, so lit refuses an older git before
 any write. go-git reads it in process and does no network I/O. A read never
-writes: a ref or an object that will not read is one unreadable stream, said,
-and stops no other.
+mutates the repository: an unreadable ref or object is reported as an
+unreadable stream without stopping other streams.
 
 **Adoption**, the first clone of an existing workspace, fetches
 `refs/lit/log/*` and `refs/lit/inbox/*`. Inbox events fold exactly as an

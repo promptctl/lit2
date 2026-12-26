@@ -13,7 +13,7 @@ columns and their requirements are data in
 `internal/assets/workspace/default.toml`, and a workspace may rename, add or
 remove any column subject to "Validity of a column graph".
 
-**`schedule_state` is moved, never a standing formula.**
+**`schedule_state` is moved explicitly or by rule, never computed as a live formula.**
 `set x/schedule_state review` stores one transition event: this item moved
 from `impl` to `review`, by this writer, at this time. The write is accepted
 only if `review` is reachable from `impl` in the item's resolved column graph
@@ -31,15 +31,15 @@ rin.dee/schedule_state  review → done    by dana
 ⇒ rin/schedule_state    active → done    by rule epic-finishes
 ```
 
-Everything beyond `schedule_state` and rule moves is evaluate's
+Everything beyond `schedule_state` and rule moves is computed by `evaluate`
 (`specifications/fold.md`, "Two functions").
 
 Settling is expressed as derived fields. An item in `impl` whose blocker
-reopens stays in `impl`, and its `blockers` reads the blocker; `/next` passes
-its lane over naming the reason; when the blocker closes, the field is empty
+reopens stays in `impl`, and its `blockers` lists the blocker; `/next` skips
+its lane naming the reason; when the blocker closes, the field is empty
 on the next read, with no merge rule and arrival order irrelevant.
-`get x/held` names each unmet test, and `get x/history` answers why an item is
-in its column.
+`get x/unmet_requirements` lists each unmet requirement, and `get x/history`
+shows why an item is in its column.
 
 ## The graph, stage and children_stage
 
@@ -101,7 +101,7 @@ set dee/duplicates '[4ou]' dee/schedule_state dup
 set dee/resolution " superseded by native git hooks" dee/schedule_state wontfix
 ```
 
-Because requirement verdicts are judged against the state the whole command's
+Because requirement checks are evaluated against the state the whole command's
 intents fold onto (`specifications/code-layout.md`, "One command, start to
 finish"), both paths land together and `4ou` sees the duplicate relationship
 in the link graph.
@@ -133,8 +133,8 @@ configuration is applied. `(schedule_state=audit)` matches items holding it
 under any node that defines it; `(stage=active)` matches them with every other
 in-flight item, because stage comes from the resolved column's flags. Moving
 an item under a parent whose resolved graph for the item's level lacks the
-column it holds is refused at the write, the same check that refuses removing
-a held column.
+item's current column is refused at write time, using the same check that
+refuses removing an in-use column.
 
 ## Validity of a column graph
 
@@ -142,8 +142,9 @@ A version's column graphs are checked when the version is applied, for every
 declared level, for every node's resolved graph per descendant level, and
 against every live version (`specifications/workspace-file.md`, "Applying a
 version"): one `initial` column, a `terminal` column reachable, every column a
-`next` names present. A version that leaves a held column unresolved on any
-item is refused, naming the `aliases` line that says where those items go.
+`next` names present. A version that leaves an in-use column unresolved on any
+item is refused, naming the `aliases` entry that maps those items to a declared
+column.
 
 The configuration parse refuses, naming the key: a `test` whose path names a
 field or link declared on no level, a `severity` missing or not one of the
@@ -169,7 +170,7 @@ requirements like any other arrival.
 A requirement has three values:
 
 - **`test`**: one selector atom over a path relative to the item. Reusable
-  multi-atom checks are declared as derived fields of kind `verdict`
+  multi-atom checks are declared as derived fields of kind `check`
   (`specifications/work-items.md`, "Fields") and tested like any other field,
   `ready=pass`.
 - **`scope`**: `self`, the default, reads the path on the item. `ancestors`
@@ -183,7 +184,7 @@ that is what makes `scope = "ancestors"` on a higher-level field work.
 ### The atoms
 
 The selector in `get '(schedule_state=backlog labels=bug)'`, a rule's or
-handler's `where`, a `verdict` field's `where` and a requirement's `test` are
+handler's `where`, a `check` field's `where` and a requirement's `test` are
 parsed by one grammar. The atoms are:
 
 | atom | holds when |
@@ -199,7 +200,7 @@ parsed by one grammar. The atoms are:
   that names a node, such as `parent`: `(stage=terminal
   parent/children_stage=terminal)` reads the parent's `children_stage`. When
   the referenced node does not exist or lacks that field — as when `parent` is
-  the workspace root or a synthetic home — the path reads as absent. List
+  the workspace root or a `default_parent` container — the path reads as absent. List
   fields are not read through.
 - `v` is a value of the command line's literal grammar
   (`specifications/command-line.md`, "Values"). It may be several values,
@@ -216,7 +217,7 @@ parsed by one grammar. The atoms are:
 - An atom has no `and`, `or` or arithmetic; a selector's atoms and a
   column's list are each a conjunction.
 
-**The verdict.** An atom evaluates to met, unmet, or `unknown (tier <name>)`:
+**Evaluation result.** An atom evaluates to `met`, `unmet`, or `unknown (tier <name>)`:
 a test that matches a prose (`text`) field by content (`=` or `~`) cannot be
 evaluated by a reader without the tier's key, and reads as unknown, never as
 met or unmet. Presence (`p` and `!p`) on an envelope needs no key. Workspace
@@ -230,8 +231,7 @@ rules in `fold` may test prose presence, never prose content.
 - **`blockers`**: the members of `blocked_by` whose `stage` is not `terminal`.
 - **`children_stage`**: `empty`, `initial`, `active`, or `terminal` ("The
   graph, stage and children_stage").
-- **`plan/verdict`**, **`pr/verdict`**: see "Review and rework".
-- **Declared `verdict` fields**: see `specifications/work-items.md`, "Fields".
+- **Declared `check` fields**: see `specifications/work-items.md`, "Fields".
 
 ### The declaration
 
@@ -249,17 +249,17 @@ add /levels/1/columns/backlog/exit '{test:points severity:warning}'
 
 Requirements are evaluated by one pure function, from the item's folded
 state, the resolved column graph, the edge and the caller's `now`, to a list
-of verdicts, one per requirement ("The atoms"). It reads no clock of its own
-and performs no I/O.
+of requirement results, one per requirement ("The atoms"). It reads no clock of
+its own and performs no I/O.
 
-`held`, `--dry-run` and `/next` call the same function. An explicit transition
-write (`set x/schedule_state …`) is the only caller that acts on its result;
-computed workspace rule moves do not call the gate. The gate evaluates the
-source column's `exit` list when the edge is forward and the destination's
-`entry` list always, every requirement with no short-circuit, so a refusal
-names everything unmet at once (unpacking any unmet atoms inside a failed
-`verdict` field). If any `error` requirement is unmet, the write is refused
-and nothing is written:
+`unmet_requirements`, `--dry-run` and `/next` call the same function. An
+explicit transition write (`set x/schedule_state …`) is the only caller that
+enforces its result; computed workspace rule moves do not call the gate. The
+gate evaluates the source column's `exit` list when the edge is forward and the
+destination's `entry` list always, every requirement with no short-circuit, so a
+refusal lists everything unmet at once (unpacking any unmet atoms inside a
+failed `check` field). If any `error` requirement is unmet, the write is
+refused and nothing is written:
 
 ```
 $ lit2 set dee/schedule_state plan
@@ -282,51 +282,20 @@ acknowledgement.
 ```
 $ lit2 set dee/schedule_state review
 dee/schedule_state impl → review
-  warning review/entry  plan/verdict=pass   verdict is empty; plan revised since the review of revision 3
+  warning review/entry  points   empty
   requirements: 1 evaluated · 0 met · 1 unmet (warning) · 0 unmet (error)
 ```
 
-## held
+## unmet_requirements
 
-**`x/held`** is the unmet `error` requirements on each forward edge out of the
-item's current column, keyed by destination: empty when some forward edge is
-open, and empty on a `terminal` column. It is the dry run of the forward
-transition exposed as a path, so `get '(held)'` lists the items whose
-requirements hold them and `get dee/held` says why one is held. How `/next`
-treats a held head is `specifications/lanes-and-claims.md`, "Routing".
-
-## Review and rework
-
-`x/plan` and `x/pr` are **reviewables**: two append-only lists,
-`revisions` and `reviews`. A plan revision is a text; a PR revision is a head
-commit the author records with `add x/pr/revisions <commit>`. Each review
-names the revision it judged in `of`, which is required, and carries how it
-was run (`how`), the reviewer's `result`, the agent's `response`, and a
-`verdict` of `pass` or `fail`:
-
-```
-$ lit2 add s4l/pr/reviews '{of:1 how:"/code-review high" result:"…" verdict:fail}'
-+ s4l/pr/reviews/9k2  fail, of:1
-⇒ s4l/pr/verdict  (none) → fail   round 2
-```
-
-`x/plan` reads the latest revision with its number; `x/plan/revisions/3`
-reads one. **`verdict`** is derived: the verdict of the last review naming the
-latest revision, or nothing. Appending a revision empties it until a review
-names the new one. A review of an older revision lands and derives nothing,
-and the echo names the latest revision and the one last reviewed. `of` is
-required because a review defaulting to the latest revision could pass one
-the reviewer never read.
-
-**Rework is inside review.** An item comes back from review when a reviewer
-records findings, and it does not move: it is in `review` before and after a
-`fail`, and leaves forward when a review passes. The round is derived: one
-more than the number of `fail` reviews. There is no rework record: the review
-is the record, and the author's answer is the `response` on it, a push
-recorded as the next revision, and the next review. `get x` on a second trip
-prints `review   round 2 · pr/verdict fail` and the handlers bound
-`in review` whose `where` matches, such as `(pr/verdict=fail)`. A selector
-finds rework in flight with `(schedule_state=review pr/verdict=fail)`.
+**`x/unmet_requirements`** lists the unmet `error` requirements on each forward
+edge out of the item's current column, keyed by destination: empty when at
+least one forward edge has all `error` requirements satisfied, and empty on a
+`terminal` column. It exposes a dry run of the forward transition gate as a
+readable path, so `get '(unmet_requirements)'` lists items blocked by
+transition requirements and `get dee/unmet_requirements` reports which
+requirements block `dee`. How `/next` treats an item with non-empty
+`unmet_requirements` is `specifications/lanes-and-claims.md`, "Routing".
 
 ## Observability
 

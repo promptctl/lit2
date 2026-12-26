@@ -23,7 +23,7 @@ dee/comments/43s        one comment (carries body)
 dee/comments/(by=claude_64e3)   one session's comments: a selector filters any step
 dee/blocks              list of item ids
 dee/parent              scalar item id
-dee/claim               scalar, the lane's holder, not settable
+dee/claim               scalar, the lane's claimant, not settable
 dee/stage               scalar, derived from the column
 dee/children_stage      scalar, derived summary of direct children
 792a.dee/description    a child's field: `.` for the child, `/` for the field
@@ -45,7 +45,7 @@ get /lanes                              the backlog: lanes in rank order
 get /next                               the head this checkout should work
 get rin/next                            the same walk, over the lanes whose head is under rin
 get /integrity                          what the fold could not settle silently
-get /me                                 this checkout, principal, agent label and tiers held
+get /me                                 this checkout, principal, agent label and available tiers
 get /members                            the policy's members
 get /levels/1/columns                   level 1's resolved column graph
 get /rules                              the resolved workspace rules
@@ -153,8 +153,9 @@ one escape idiom: `""` in a quoted string, `@@` in prose.
 
 A **selector** is a query in parens that expands to ids, and the path
 continues after it: `(schedule_state=backlog labels=bug)/priority`. It is a list of
-atoms, space-separated, all of which must hold; the atoms and their verdicts
-are `specifications/columns-and-requirements.md`, "The atoms". Below an item,
+atoms, space-separated, all of which must match; the atoms and their evaluation
+results are `specifications/columns-and-requirements.md`, "The atoms". Below an
+item,
 a selector filters its comments and history like any list:
 `dee/comments/(by=claude_64e3)`.
 
@@ -222,7 +223,7 @@ one of four classes, and the class is the status.
 | status | class | what happened |
 |---|---|---|
 | 0 | | the command did what was asked |
-| 1 | refused | the workspace said no, and nothing was written |
+| 1 | refused | a requirement, rule cycle, or capability check refused the command; nothing was written |
 | 2 | | lit2 ended a run it could not record |
 | 64 | usage | the arguments are not a lit2 command line (`EX_USAGE`) |
 | 70 | internal | lit2 failed, and recorded why (`EX_SOFTWARE`) |
@@ -233,10 +234,10 @@ version to record or its start or end panicked, or when it lost the event
 and stderr would not take the loss. Any other status means lit2 died
 unrecorded.
 
-stdout carries only the answer asked for. stderr carries the error line, the
-line saying a run went unrecorded, and what the command log could not do or
-would not touch: an event it lost, a listing or a removal that failed, and
-each entry it kept because it is not a day file.
+stdout carries only the requested output. stderr carries the error line, the
+line reporting an unrecorded run, and any command-log write or retention
+failures: a lost command event, a directory listing or file removal that
+failed, and each retained entry that is not a day file.
 
 ## The table is the schema
 

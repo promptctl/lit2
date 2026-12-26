@@ -20,10 +20,10 @@ policy's member entries and are rendered at display time. `own` reads the
 principal on a node's create event. Ids carry nothing of a title, topic or
 creator (`specifications/events-and-store.md`, "Ids").
 
-`get /me` prints the three and the tiers this principal holds.
+`get /me` prints the three and the tiers available to this principal.
 
 A store is opened through the principal the clone signs for and the tier
-keys it holds. Key material lives once per clone under `<git-common-dir>/lit/`,
+keys available to it. Key material lives once per clone under `<git-common-dir>/lit/`,
 beside the store's root and outside it, never in the store; the signing key
 and the encryption key are separate files.
 
@@ -85,12 +85,12 @@ principals and expiry) and TUF delegated roles.
 **Succession.** A principal id is permanent, so key rotation and device
 replacement go through a succession record linking the old principal id to
 the new: `add /members/<id>/succession <new-principal>`. Own-bindings and
-tier entitlements follow the link. A succession takes over everything the
-old principal held, so its authorization has two cases:
+tier entitlements follow the link. A succession transfers everything the
+old principal owned, so its authorization has two cases:
 
-- **Old key still held:** its own signature plus one `member.admin`
-  countersign. The old key's holder re-wraps every epoch it holds to the
-  new key in the same write.
+- **Old key still available:** its own signature plus one `member.admin`
+  countersign. The old key's owner re-wraps every epoch key available to it to
+  the new key in the same write.
 - **Old key claimed lost:** the owner-set threshold. The record authorizes
   the transfer; each tier's restoration is then an ordinary grant by any
   current member of that tier, and the new principal's access to a tier is
@@ -113,9 +113,9 @@ founding init names its enrollment in the committed `.lit/founding` and pins
 it beside the clone's key. A joining clone adopts the enrollment
 `.lit/founding` names, pins it once, and pushes a signed membership request;
 init tells the joiner to ask the owner to approve. Every fold is seeded with
-the pin. Any other enrollment, such as one of two unsynced clones each
-initializing, is carried, and its principal requests membership of the store
-the file names.
+the pin. Any other enrollment, such as one from two unsynced clones
+initializing independently, is retained unapplied, and its principal requests
+membership in the store named by `.lit/founding`.
 
 The owner admits with `add /members '{principal, role}'`. With one owner the
 threshold is one, so the proposal and its approval are one command. Once the
@@ -176,8 +176,8 @@ A capability is a triple **(verb, path glob, binding)**:
 - verb: `get`, `set`, `add` or `rm`;
 - glob: the scope, a subtree, a level or a field;
 - binding, currently: `own` (the principal on the create event of the node
-  the path names, an item or a comment), `assignee` (the principal holding
-  the claim on the node's lane, as the fold computes it,
+  the path names, an item or a comment), `assignee` (the principal claiming
+  the node's lane, as computed by the fold,
   `specifications/lanes-and-claims.md`), `own-or-assignee`, or `all`.
 
 How a `get` denial differs from the tier keys is
@@ -197,20 +197,22 @@ Every mutation needs a capability:
 | erasure | `rm * --purge`, `rm * --destroy` |
 | a rewrite of history | the rewrite event the verb mints |
 
-A column is no capability's condition; where `schedule_state` may move is the
-requirement gate's (`specifications/columns-and-requirements.md`). Closing is
+A column is not a capability condition; which `schedule_state` transitions are
+valid is enforced by the requirement gate
+(`specifications/columns-and-requirements.md`). Closing is
 a move to a terminal column (paired in one multi-path `set` with any link or
 field that column's entry requires), so whoever may move an item and write
 that link or field may close it. A workspace rule move computed during fold
 replay is authorized by the applied workspace rule itself rather than by the
 principal whose write triggered it (`specifications/fold.md`, "Rule replay").
 
-**The capability rule at the write.** The capability rule is the fold's. A
-command folds the events it would mint onto the writer's current fold; if the
-fold would carry any of them, the command writes none and names each
-capability of the verb with what the write missed. Bulk forms fan out to the
-per-path check, so a selector or a `--json` list grants nothing the single
-write does not, and refusal of any path refuses the whole.
+**Capability check on write.** Write authorization uses the same rule as the
+fold. Before appending, a command folds its candidate events onto the writer's
+current state; if the fold would reject any candidate event as unauthorized
+(leaving it unapplied), the command writes nothing and reports each missing
+capability. Bulk forms fan out to the per-path check, so a selector or a
+`--json` list grants nothing a single write does not, and refusal of any path
+refuses the whole command.
 
 **Default roles.** Roles are named bundles of capabilities, spelled as path
 globs in the default profile. A workspace may change any of them.
@@ -239,14 +241,14 @@ The rule, for each event in total order:
 2. Check the intent against the policy in force at the event's causal
    position.
 
-An event that fails is carried, counted on `/integrity` with its writer,
-and not applied. Every receiver runs the rule over a writer's published
-segments as it accepts them, and a write runs it over its own events before
-appending them. A forged or unauthorized publication is held and its events
-carried unapplied, so two clones holding the same events fold equal, and
-the local copies stay. A modified client that appends a refused event
-anyway publishes a segment every receiver refuses; `/integrity` names the
-writer and the event.
+An event that fails verification is retained in the log unapplied and counted
+on `/integrity` with its writer. Every receiver runs this check over a writer's
+published segments before accepting them, and a write command runs it over its
+own events before appending them. A forged or unauthorized publication is
+rejected and its events remain unapplied, so two clones with the same events
+fold to equal state while local logs stay intact. If a modified client appends
+a refused event anyway, every receiver rejects the published segment and
+`/integrity` reports the writer and the event.
 
 A remote serving a writer's history older than, or diverging from, the one
 already verified is refused, not adopted.
@@ -265,8 +267,8 @@ unit of encryption is the prose field.
 
 - Every item carries `tier`, a structural field. It governs the item's prose
   fields: `title`, `description`, every declared field of kind `text`, every
-  plan revision, every checklist entry's text, and every reason on it: a
-  `--reason` or a checklist state's reason.
+  checklist entry's text, and every reason recorded on it (`--reason` or a
+  checklist state transition reason).
 - Every comment carries its own `tier`, defaulting to its item's, and sealing
   its `body`, so a single comment can be restricted, as Jira restricted
   comments and GitLab internal notes do.
@@ -325,8 +327,8 @@ policy, the SOPS recipient pattern.
 **Grant.** Granting read wraps all of the tier's epoch keys to the new
 member, so a joiner reads the tier's whole existing backlog.
 
-**Removal** rotates every tier the member held to a new epoch wrapped to the
-survivors only, the Megolm and Signal sender-keys pattern. Old epochs are not
+**Removal** rotates every tier the removed member had access to into a new epoch
+wrapped to the survivors only, the Megolm and Signal sender-keys pattern. Old epochs are not
 re-encrypted. The output says the removed member keeps what they could
 already read.
 
@@ -364,9 +366,9 @@ different; others see the skeleton.
   tier member can test a guessed plaintext against a destroyed field.
 - **A lost signing key without a succession** leaves own-scoped rights on the
   old principal until an owner reassigns them.
-- **Key loss is data loss.** Every tier key is held by all its members, so
-  any survivor can re-wrap for a recovered member; the fatal case is a sole
-  member losing both key and phrase, which the printed phrase exists to
+- **Key loss is data loss.** Every tier key is wrapped to all of its members,
+  so any surviving member can re-wrap for a recovered member; the fatal case is
+  a sole member losing both key and phrase, which the printed phrase exists to
   prevent.
 
 ## Undecided: policy growth
