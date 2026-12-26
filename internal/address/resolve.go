@@ -5,7 +5,7 @@ import (
 	"slices"
 
 	"github.com/promptctl/lit2/internal/events"
-	"github.com/promptctl/lit2/internal/fold"
+	"github.com/promptctl/lit2/internal/replay"
 )
 
 // candidate is one node a short id may name: its id, its full id's text,
@@ -20,7 +20,7 @@ type candidate[I comparable] struct {
 // element alike `[LAW:single-enforcer]`. A full id names its node wherever
 // it sits; segments name the nodes whose rendered path ends with them, so
 // the last is the node's own segment, unique among every id its writer had
-// folded, and any before it its ancestors', nearest last. Hierarchy
+// replayed, and any before it its ancestors', nearest last. Hierarchy
 // narrows a match and never makes one (§3.2). Two writers offline can fix
 // one segment for two nodes, and then it names neither, listing both.
 func resolve[I comparable](key events.ShortID, cands []candidate[I]) (I, error) {
@@ -58,7 +58,7 @@ func resolve[I comparable](key events.ShortID, cands []candidate[I]) (I, error) 
 
 // Resolve is the one created item id names in st. An id that facts only
 // name is no item, and Items lists none, so it is no candidate.
-func Resolve(st fold.State, id events.ShortID) (events.ItemID, error) {
+func Resolve(st replay.State, id events.ShortID) (events.ItemID, error) {
 	var cands []candidate[events.ItemID]
 	for _, it := range st.Items() { // by id, so the candidates are listed in that order
 		cands = append(cands, candidate[events.ItemID]{id: it.ID, full: it.ID.String(), path: func() []events.Segment { return st.Path(it.ID) }})
@@ -68,14 +68,14 @@ func Resolve(st fold.State, id events.ShortID) (events.ItemID, error) {
 
 // resolveElement is the one element of it, in the list n, that key names,
 // and its segment: an element's path is its own segment.
-func resolveElement(it fold.Item, n events.Name, key events.ShortID) (events.ElementID, events.Segment, error) {
+func resolveElement(it replay.Item, n events.Name, key events.ShortID) (events.ElementID, events.Segment, error) {
 	type named struct {
 		id  events.ElementID
 		seg events.Segment
 	}
 	var cands []candidate[named]
 	for _, e := range it.Elements {
-		c, ok := fold.CreateOf(e.Origin)
+		c, ok := replay.CreateOf(e.Origin)
 		if !ok || e.In != n {
 			continue
 		}

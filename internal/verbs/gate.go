@@ -11,9 +11,9 @@ import (
 	"github.com/promptctl/lit2/internal/events"
 )
 
-// Judgment is one arrival's requirements judged: how many the lists stored,
+// GateResult is one arrival's requirements evaluated: how many the lists stored,
 // and each that does not hold, in list order.
-type Judgment struct {
+type GateResult struct {
 	Evaluated int
 	Unmet     []UnmetRequirement
 }
@@ -26,30 +26,30 @@ type UnmetRequirement struct {
 	Side     string
 	Test     config.Test
 	Found    []string
-	On       Who
+	On       TargetNode
 }
 
 // arrival is one item entering a column: by a move from the column it
 // reads, or, with no from, by its filing into the initial one.
 type arrival struct {
-	who  Who
+	who  TargetNode
 	id   events.ItemID
 	from *evaluate.Column
 	to   string
 }
 
-// Gate judges every arrival the command makes in w, the state its minted
-// events fold onto, so a write the same command makes counts: the one
+// Gate evaluates every arrival the command makes in w, the state its minted
+// events replay onto, so a write the same command makes counts: the one
 // enforcer of the column graph's edges and requirement lists
 // `[LAW:single-enforcer]`. A move must follow an edge the graph has; the
 // source's exit list guards a forward edge, and the destination's entry
 // list every arrival, a leaf's filing into the initial column included.
 // Every list is evaluated whole, so a refusal names everything unmet at
 // once. An unmet error refuses the command and it writes nothing; an unmet
-// warning rides on the echo, in the judgment the arriving change carries,
-// and every judgment's counts on the command event, a refused one's
+// warning rides on the echo, in the evaluation the arriving change carries,
+// and every evaluation's counts on the command event, a refused one's
 // included (transition-requirements.md).
-func Gate(w World, c Compiled, minted []events.Event) Compiled {
+func Gate(w Context, c Compiled, minted []events.Event) Compiled {
 	filed := newItems(c, minted)
 	created := map[events.ItemID]int{}
 	for n, id := range filed {
@@ -57,13 +57,13 @@ func Gate(w World, c Compiled, minted []events.Event) Compiled {
 	}
 	// an item the command files is named by its number, which every line
 	// renders as the echo does `[LAW:one-source-of-truth]`
-	whoOf := func(id events.ItemID) Who {
+	whoOf := func(id events.ItemID) TargetNode {
 		if n, ok := created[id]; ok {
 			return Created{N: n}
 		}
 		return Existing{At: events.Item{ID: id}, Rendered: w.render(id)}
 	}
-	item := func(x Who) events.ItemID {
+	item := func(x TargetNode) events.ItemID {
 		switch x := x.(type) {
 		case Existing:
 			return x.At.(events.Item).ID // only an item has a status
@@ -81,9 +81,9 @@ func Gate(w World, c Compiled, minted []events.Event) Compiled {
 		var op int
 		switch ch := ch.(type) {
 		case Moved:
-			ch.Judged, r = judge(w, arrival{who: ch.Who, id: item(ch.Who), from: &ch.From, to: ch.To}, whoOf)
+			ch.Gate, r = evaluateGate(w, arrival{who: ch.TargetNode, id: item(ch.TargetNode), from: &ch.From, to: ch.To}, whoOf)
 			changes[i], op = ch, ch.Op
-			c.Tally = c.Tally.plus(ch.Judged.tally())
+			c.Tally = c.Tally.plus(ch.Gate.tally())
 			if r != nil {
 				r = attributed(ch.Source, r)
 			}
@@ -92,9 +92,9 @@ func Gate(w World, c Compiled, minted []events.Event) Compiled {
 			if !w.Leaf(id) {
 				continue // a node is in no column: its stage is its children's
 			}
-			ch.Judged, r = judge(w, arrival{who: Created{N: ch.N}, id: id}, whoOf)
+			ch.Gate, r = evaluateGate(w, arrival{who: Created{N: ch.N}, id: id}, whoOf)
 			changes[i], op = ch, ch.Op
-			c.Tally = c.Tally.plus(ch.Judged.tally())
+			c.Tally = c.Tally.plus(ch.Gate.tally())
 		case Wrote, Added, Removed, Commented, Proposed, Approved:
 			continue // no arrival
 		}
@@ -126,14 +126,14 @@ func Gate(w World, c Compiled, minted []events.Event) Compiled {
 	return c
 }
 
-// judge is one arrival judged: the edge it takes, then each requirement of
+// evaluate is one arrival evaluated: the edge it takes, then each requirement of
 // the lists that edge carries. A refusal writes nothing, so it names every
 // item as no store holds it yet.
-func judge(w World, a arrival, whoOf func(events.ItemID) Who) (Judgment, *refusal) {
+func evaluateGate(w Context, a arrival, whoOf func(events.ItemID) TargetNode) (GateResult, *refusal) {
 	at := unwritten(a.who)
 	eff, err := evaluate.Effective(w.Schema(), evaluate.ItemAncestry(w.State(), w.Schema(), a.id))
 	if err != nil {
-		return Judgment{}, refuse("configuration", "%v", err)
+		return GateResult{}, refuse("configuration", "%v", err)
 	}
 	g := eff.Columns
 	to := g.Initial()
@@ -145,7 +145,7 @@ func judge(w World, a arrival, whoOf func(events.ItemID) Who) (Judgment, *refusa
 		to, move = col, fmt.Sprintf("%s/status %s → %s", at, column(*a.from), col.Name())
 		kind, reached := g.Reach(a.from.Name, col.Name())
 		if !reached {
-			return Judgment{}, refuse("edge", "%s: %s is entered only from %s; nothing written", move, col.Name(), strings.Join(g.EnteredFrom(col.Name()), ", "))
+			return GateResult{}, refuse("edge", "%s: %s is entered only from %s; nothing written", move, col.Name(), strings.Join(g.EnteredFrom(col.Name()), ", "))
 		}
 		if kind == config.Forward {
 			src, _ := g.Resolve(a.from.Name) // a forward edge leaves a declared column
@@ -153,13 +153,13 @@ func judge(w World, a arrival, whoOf func(events.ItemID) Who) (Judgment, *refusa
 		}
 	}
 	lists, sides = append(lists, to.Entry()), append(sides, to.Name()+"/entry")
-	var j Judgment
+	var j GateResult
 	var blocked []string
 	for k, reqs := range lists {
 		for _, req := range reqs {
-			unmet, err := Judge(w, a.id, []config.Test{req.Test})
+			unmet, err := EvaluateTests(w, a.id, []config.Test{req.Test})
 			if err != nil {
-				return Judgment{}, refuse("configuration", "%v", err)
+				return GateResult{}, refuse("configuration", "%v", err)
 			}
 			j.Evaluated++
 			for _, u := range unmet {
@@ -184,8 +184,8 @@ func judge(w World, a arrival, whoOf func(events.ItemID) Who) (Judgment, *refusa
 // list, test and the check it was written in, then the value found. An
 // ancestors test names where that value was read: the item that broke a
 // negative test, or for a positive one, which no item stored, the item
-// judged and its ancestors.
-func (r UnmetRequirement) line(name func(Who) string) string {
+// evaluated and its ancestors.
+func (r UnmetRequirement) line(name func(TargetNode) string) string {
 	severity := "error"
 	if r.Severity == config.Warning {
 		severity = "warning"
@@ -207,12 +207,12 @@ func (r UnmetRequirement) line(name func(Who) string) string {
 	return fmt.Sprintf("  %-7s  %s  %s  found %s", severity, r.Side, test, found)
 }
 
-// Tally is requirements judged: how many were evaluated, and how many of
+// Tally is requirements evaluated: how many were evaluated, and how many of
 // them are unmet, by severity.
 type Tally struct{ Evaluated, Warnings, Errors int }
 
-// tally is the judgment's counts.
-func (j Judgment) tally() Tally {
+// tally is the evaluation's counts.
+func (j GateResult) tally() Tally {
 	t := Tally{Evaluated: j.Evaluated}
 	for _, u := range j.Unmet {
 		if u.Severity == config.Warning {
@@ -229,10 +229,10 @@ func (t Tally) plus(n Tally) Tally {
 	return Tally{Evaluated: t.Evaluated + n.Evaluated, Warnings: t.Warnings + n.Warnings, Errors: t.Errors + n.Errors}
 }
 
-// echo is what a judgment adds under its change's line: each warning, an
+// echo is what an evaluation adds under its change's line: each warning, an
 // unmet error having refused the command, then the counts, and nothing
 // when no list stored a requirement.
-func (j Judgment) echo(name func(Who) string) string {
+func (j GateResult) echo(name func(TargetNode) string) string {
 	if j.Evaluated == 0 {
 		return ""
 	}

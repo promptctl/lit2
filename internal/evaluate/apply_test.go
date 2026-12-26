@@ -8,8 +8,8 @@ import (
 
 	"github.com/promptctl/lit2/internal/config"
 	"github.com/promptctl/lit2/internal/events"
-	"github.com/promptctl/lit2/internal/fold"
 	"github.com/promptctl/lit2/internal/git"
+	"github.com/promptctl/lit2/internal/replay"
 )
 
 // version is a two-level workspace whose root columns are columns, with
@@ -39,10 +39,10 @@ terminal = true
 `
 
 // inAudit is a state with one story moved into audit.
-func inAudit(t *testing.T) (fold.State, events.ItemID) {
-	s := founded
+func inAudit(t *testing.T) (replay.State, events.ItemID) {
+	s := baseState
 	s, story := mint(t, s, s.Known(), create(events.AtLevel{Level: must(events.ParseLevel(1))}), [16]byte{0x30})
-	s, _ = mint(t, s, s.Known(), events.Act{About: events.Item{ID: story}, Payload: events.Transition{From: events.MustName("backlog"), To: events.MustName("audit")}}, [16]byte{})
+	s, _ = mint(t, s, s.Known(), events.Action{Target: events.Item{ID: story}, Payload: events.Transition{From: events.MustName("backlog"), To: events.MustName("audit")}}, [16]byte{})
 	return s, story
 }
 
@@ -78,7 +78,7 @@ func TestColumnAliasMigratesExistingTickets(t *testing.T) {
 
 // A column no live version reads is S-6's undeclared column already: a
 // version that also lacks it strands nothing new, so it passes, and so
-// does the first version of a store with no version in force.
+// does the first version of a store with no version active.
 func TestAColumnNoLiveVersionReadsBlocksNothing(t *testing.T) {
 	s, _ := inAudit(t)
 	if got := CheckApply(s, []config.Schema{version(t, withoutAudit, "")}, version(t, withoutAudit, "")); len(got) != 0 {
@@ -101,7 +101,7 @@ func TestAColumnAContendingVersionDeclaresIsGuarded(t *testing.T) {
 
 func TestARemovedTicketHoldsNoColumn(t *testing.T) {
 	s, story := inAudit(t)
-	s, _ = mint(t, s, s.Known(), events.Act{About: events.Item{ID: story}, Payload: events.FieldSet{Field: events.MustName("deleted"), Value: events.Plain{Canonical: "true"}}}, [16]byte{})
+	s, _ = mint(t, s, s.Known(), events.Action{Target: events.Item{ID: story}, Payload: events.FieldSet{Field: events.MustName("deleted"), Value: events.Plain{Canonical: "true"}}}, [16]byte{})
 	if got := CheckApply(s, []config.Schema{version(t, withAudit, "")}, version(t, withoutAudit, "")); len(got) != 0 {
 		t.Errorf("a removed ticket's column is guarded: %v", got)
 	}
@@ -109,11 +109,11 @@ func TestARemovedTicketHoldsNoColumn(t *testing.T) {
 
 // A ticket under a removed node is no work either, as every view reads it.
 func TestATicketUnderARemovedNodeHoldsNoColumn(t *testing.T) {
-	s := founded
+	s := baseState
 	s, feature := mint(t, s, s.Known(), create(events.AtLevel{Level: must(events.ParseLevel(2))}), [16]byte{0x10})
 	s, story := mint(t, s, s.Known(), create(events.BelowParent{Parent: feature}), [16]byte{0x30})
-	s, _ = mint(t, s, s.Known(), events.Act{About: events.Item{ID: story}, Payload: events.Transition{From: events.MustName("backlog"), To: events.MustName("audit")}}, [16]byte{})
-	s, _ = mint(t, s, s.Known(), events.Act{About: events.Item{ID: feature}, Payload: events.FieldSet{Field: events.MustName("deleted"), Value: events.Plain{Canonical: "true"}}}, [16]byte{1})
+	s, _ = mint(t, s, s.Known(), events.Action{Target: events.Item{ID: story}, Payload: events.Transition{From: events.MustName("backlog"), To: events.MustName("audit")}}, [16]byte{})
+	s, _ = mint(t, s, s.Known(), events.Action{Target: events.Item{ID: feature}, Payload: events.FieldSet{Field: events.MustName("deleted"), Value: events.Plain{Canonical: "true"}}}, [16]byte{1})
 	if got := CheckApply(s, []config.Schema{version(t, withAudit, "")}, version(t, withoutAudit, "")); len(got) != 0 {
 		t.Errorf("a column in use under a removed node is guarded: %v", got)
 	}
@@ -122,8 +122,8 @@ func TestATicketUnderARemovedNodeHoldsNoColumn(t *testing.T) {
 // An id typed under a prefix any applied version declared still parses
 // after the prefix changes; a prefix no version declared does not.
 func TestTheViewKnowsEveryPrefixAVersionDeclared(t *testing.T) {
-	s := founded
-	s, _ = mint(t, s, s.Known(), events.Act{About: events.Root{}, Payload: events.NewWorkspaceApply([]byte("prefix = \"old\"\n"), git.SHA1, nil)}, [16]byte{})
+	s := baseState
+	s, _ = mint(t, s, s.Known(), events.Action{Target: events.Root{}, Payload: events.NewWorkspaceApply([]byte("prefix = \"old\"\n"), git.SHA1, nil)}, [16]byte{})
 	v := Of(s, version(t, withoutAudit, ""), time.Time{})
 	for _, text := range []string{"lit-1f9", "old-1f9"} {
 		if _, err := events.ParseShortID(text, v.Prefixes()); err != nil {
@@ -136,11 +136,11 @@ func TestTheViewKnowsEveryPrefixAVersionDeclared(t *testing.T) {
 }
 
 // An item section whose item this store has not seen has no ancestry to be
-// judged on here, so it refuses nothing: read alone, over the root, its
+// evaluated on here, so it refuses nothing: read alone, over the root, its
 // next to a column only its default_parent declares would refuse a valid version.
-func TestAnUnseenItemsSectionIsNotJudgedAlone(t *testing.T) {
+func TestUnseenItemSectionIsNotEvaluatedAlone(t *testing.T) {
 	more := "[nodes.unfiled.columns.qa]\nterminal = true\n[nodes.k7k20000000000000000000000.columns.audit]\nnext = [\"qa\"]\n"
-	if got := CheckApply(fold.State{}, nil, version(t, withAudit, more)); len(got) != 0 {
+	if got := CheckApply(replay.State{}, nil, version(t, withAudit, more)); len(got) != 0 {
 		t.Errorf("CheckApply = %v; want none", got)
 	}
 }
@@ -159,7 +159,7 @@ func TestAStackedGraphThatDoesNotResolveIsRefused(t *testing.T) {
 		{"a section column aliasing a root column", "[nodes.unfiled.columns.end]\nterminal = true\naliases = [\"backlog\"]\n", config.ReasonAliasCollides, "nodes.unfiled.columns.end"},
 		{"a section's next only another section declares", epic + "[nodes.unfiled.columns.audit]\nnext = [\"extra\"]\n[nodes.unassigned.columns.extra]\nterminal = true\n", config.ReasonNextUndeclared, "nodes.unfiled.columns.audit"},
 	} {
-		got := CheckApply(fold.State{}, nil, version(t, withoutAudit, c.more))
+		got := CheckApply(replay.State{}, nil, version(t, withoutAudit, c.more))
 		if len(got) != 1 || got[0].Reason != c.want || !strings.HasPrefix(string(got[0].Key), string(c.key)) {
 			t.Errorf("%s: CheckApply = %v; want one %s at %s", c.name, got, c.want, c.key)
 		}

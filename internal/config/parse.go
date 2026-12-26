@@ -17,7 +17,7 @@ import (
 
 // Parse reads one version's bytes into one Schema, or refuses with every fault
 // in it. source names the version in the refusal, and running is the reader
-// the gate is judged against. It is pure: no file, no clock, no git
+// the gate is evaluated against. It is pure: no file, no clock, no git
 // `[LAW:effects-at-boundaries]`.
 func Parse(text []byte, source string, running ReaderVersion) (Schema, error) {
 	p := &parser{}
@@ -35,7 +35,7 @@ func Parse(text []byte, source string, running ReaderVersion) (Schema, error) {
 	// the rest of the version's rules, so every other fault it found would be
 	// its own ignorance, not the version's.
 	gate := p.gate(raw)
-	if g, ok := gate.(AtLeast); ok && !admits(g, running) {
+	if g, ok := gate.(AtLeast); ok && !allows(g, running) {
 		p.fail("min-reader-version", ReasonReaderTooOld, "this version needs lit2 %s or later, and this binary is %s: upgrade lit2 to read it", g.V, running)
 		return Schema{}, p.refused(source)
 	}
@@ -109,7 +109,7 @@ func (p *parser) schema(raw map[string]any, gate ReaderGate) Schema {
 	s.root = RootFrame{Columns: rootGraph, Declared: rootCols, ClaimTTL: ttl}
 
 	// The root is a graph alone, since an item with no section on its
-	// ancestry is judged by it alone. A section's column may reach a column
+	// ancestry is evaluated by it alone. A section's column may reach a column
 	// an ancestor's section declares, and which sections stack is known only
 	// from the items, so here a section's next targets are checked only against
 	// every column declared anywhere; each stacked graph is checked at apply.

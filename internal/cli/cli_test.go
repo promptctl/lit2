@@ -335,10 +335,10 @@ func TestTheSummaryKeepsThePathsAsTyped(t *testing.T) {
 	}
 }
 
-// The prose around the rows is rendered from them: the usage line names
+// The text around the rows is rendered from them: the usage line names
 // every group, the bare line the row a bare lit2 runs, and both flags,
 // in --help and in the unknown flag's refusal.
-func TestTheProseAroundTheRowsFollowsThem(t *testing.T) {
+func TestHelpTextAroundRowsFollowsDefinitions(t *testing.T) {
 	c := Lit2()
 	read := commandname.Verb("read")
 	rows := slices.Clone(c.rows)
@@ -367,11 +367,11 @@ func TestTheProseAroundTheRowsFollowsThem(t *testing.T) {
 	}
 }
 
-// TestHelpWithoutActiveVersionExplainsWhy: with no version in force there is no field
+// TestHelpWithoutActiveVersionExplainsWhy: with no version active there is no field
 // table to print, and help out why in its place.
 func TestHelpWithoutActiveVersionExplainsWhy(t *testing.T) {
-	help := HelpText(Lit2(), NoFields{Why: "no version in force"})
-	if strings.Contains(help, "fields of ") || !strings.Contains(help, "fields: no version in force") {
+	help := HelpText(Lit2(), NoFields{Why: "no active workspace version"})
+	if strings.Contains(help, "fields of ") || !strings.Contains(help, "fields: no active workspace version") {
 		t.Errorf("help with no version:\n%s", help)
 	}
 }

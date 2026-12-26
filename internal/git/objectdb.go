@@ -81,7 +81,7 @@ type backend interface {
 	write(objs []object) ([]ObjectID, error)
 	list(prefix RefName) (Listing, error)
 	// replace points name at to if it still is what from reports.
-	replace(name RefName, from Was, to ObjectID) error
+	replace(name RefName, from RefState, to ObjectID) error
 }
 
 // repo is lit's repository over a backend: its Objects and Refs.
@@ -102,7 +102,7 @@ func (r repo) Blob(id ObjectID) ([]byte, error) { return r.content(blobKind, id)
 func (r repo) BlobSize(id ObjectID) (uint64, error) { return r.holds(blobKind, id) }
 
 // PutTree stores es as a tree, sorted by name as git requires. Each entry's
-// name is one the name grammar admits, no two alike, and each holds a blob
+// name is one the name grammar allows, no two alike, and each holds a blob
 // the repository has.
 func (r repo) PutTree(es []Entry) (ObjectID, Stored, error) {
 	sorted := slices.SortedFunc(slices.Values(es), byName)
@@ -132,7 +132,7 @@ func (r repo) Tree(id ObjectID) ([]Entry, error) {
 		mode, after, _ := bytes.Cut(rest, []byte(" "))
 		n, after, _ := bytes.Cut(after, []byte{0})
 		if string(mode) != fileMode || !name.Match(n) || len(after) < 20 {
-			return nil, NotLit{ID: id, Why: fmt.Errorf("a tree: %w", errForeignShape)}
+			return nil, InvalidObject{ID: id, Why: fmt.Errorf("a tree: %w", errForeignShape)}
 		}
 		blob, _ := ObjectIDFrom(SHA1, after[:20])
 		es, rest = append(es, Entry{Name: string(n), Blob: blob}), after[20:]
@@ -140,7 +140,7 @@ func (r repo) Tree(id ObjectID) ([]Entry, error) {
 	// the entries' bytes are all read above, so only their order is left
 	for i := 1; i < len(es); i++ {
 		if byName(es[i-1], es[i]) >= 0 {
-			return nil, NotLit{ID: id, Why: fmt.Errorf("a tree: %w", errForeignShape)}
+			return nil, InvalidObject{ID: id, Why: fmt.Errorf("a tree: %w", errForeignShape)}
 		}
 	}
 	return es, nil
@@ -167,7 +167,7 @@ func (r repo) Commit(id ObjectID) (Commit, error) {
 	msg, okShape := strings.CutPrefix(rest, identity+"\n")
 	t, err := ParseObjectID(SHA1, tree)
 	if !ok || !okShape || err != nil {
-		return Commit{}, NotLit{ID: id, Why: fmt.Errorf("a commit: %w", errForeignShape)}
+		return Commit{}, InvalidObject{ID: id, Why: fmt.Errorf("a commit: %w", errForeignShape)}
 	}
 	return Commit{Tree: t, Message: msg}, nil
 }
@@ -182,11 +182,11 @@ func (r repo) List(prefix RefName) (Listing, error) {
 
 // Replace points name at to, an object the repository holds, if name still
 // is what from reports.
-func (r repo) Replace(name RefName, from Was, to ObjectID) error {
+func (r repo) Replace(name RefName, from RefState, to ObjectID) error {
 	switch from.(type) {
 	case Named, Absent:
 	default:
-		// a Was no writer read is a bug, refused before anything is queried
+		// a RefState no writer read is a bug, refused before anything is queried
 		// of either repository `[LAW:single-enforcer]`
 		panic(fmt.Sprintf("git: %T is not what a ref was", from))
 	}
@@ -255,7 +255,7 @@ func (r repo) holds(k kind, id ObjectID) (uint64, error) {
 	}
 	got, size, err := r.b.look(id)
 	if err == nil && got != k {
-		err = NotLit{ID: id, Why: fmt.Errorf("a %s, not a %s: %w", got, k, ErrWrongKind)}
+		err = InvalidObject{ID: id, Why: fmt.Errorf("a %s, not a %s: %w", got, k, ErrWrongKind)}
 	}
 	return size, err
 }
@@ -269,7 +269,7 @@ func (r repo) content(k kind, id ObjectID) ([]byte, error) {
 		return nil, err
 	}
 	if got != k {
-		return nil, NotLit{ID: id, Why: fmt.Errorf("a %s, not a %s: %w", got, k, ErrWrongKind)}
+		return nil, InvalidObject{ID: id, Why: fmt.Errorf("a %s, not a %s: %w", got, k, ErrWrongKind)}
 	}
 	return b, nil
 }

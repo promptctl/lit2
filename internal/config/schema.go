@@ -8,10 +8,10 @@ import (
 )
 
 // Schema is one workspace version as this binary reads it: the one typed value
-// the enforcer, evaluate and the field table judge state under (architecture.md
+// the enforcer, evaluate and the field table evaluate state under (architecture.md
 // §3.15). Only Parse builds one, so every field is unexported and a
 // consumer receives a Loaded, never a Schema it made itself
-// `[LAW:types-are-the-program]` (an exception: Go admits a zero Schema; a
+// `[LAW:types-are-the-program]` (an exception: Go allows a zero Schema; a
 // zero Schema holds no levels and no root columns, and no caller reads one).
 type Schema struct {
 	prefix   events.Prefix
@@ -147,7 +147,7 @@ type SectionOrigin struct{ Key NodeKey }
 func (RootOrigin) isOrigin()    {}
 func (SectionOrigin) isOrigin() {}
 
-// Effective is the configuration an item is judged under: its column graph
+// Effective is the configuration an item is evaluated under: its column graph
 // and claim lifetime after every section on its ancestry has layered over the
 // root, and where each value came from.
 type Effective struct {
@@ -203,7 +203,7 @@ func (s Schema) Root() RootFrame { return s.root }
 // Sections reads the node sections by key.
 func (s Schema) Sections() map[NodeKey]Section { return s.sections }
 
-// Effective resolves the configuration an ancestry judges an item under. The
+// Effective resolves the configuration an ancestry evaluates an item under. The
 // root is the base; each section on the ancestry layers over it, the nearest
 // winning per column name and per claim lifetime. The layered graph is then
 // checked as a whole by the one graph enforcer, so a section that names a

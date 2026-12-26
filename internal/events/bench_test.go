@@ -10,7 +10,7 @@ import (
 
 // corpus is scenario 13's store: 10,000 items and 200,000 events from ten
 // writers, the items' creates among acts on items and their elements, each
-// act with prose, as one log's records; benchKinds reads it.
+// act with text, as one log's records; benchKinds reads it.
 var benchKinds = NewKinds(Row[note](readNote), Row[ItemCreate](ReadItemCreate))
 
 var corpus = sync.OnceValue(func() []store.Record {
@@ -33,7 +33,7 @@ var corpus = sync.OnceValue(func() []store.Record {
 			d = CreateItem{Payload: ItemCreate{Place: AtLevel{Level: mustLevel(1 + r.IntN(3))}}}
 		default:
 			item := ids[r.IntN(len(ids))]
-			about := About(Item{ID: item})
+			about := Target(Item{ID: item})
 			if r.IntN(4) == 0 {
 				about = Element{Of: item, ID: anElement}
 			}
@@ -41,7 +41,7 @@ var corpus = sync.OnceValue(func() []store.Record {
 			for range r.IntN(3) {
 				tags = append(tags, english[r.IntN(len(english))])
 			}
-			d = Act{About: about, Payload: note{Text: text(words(r, r.IntN(60))), Tags: tags}}
+			d = Action{Target: about, Payload: note{Text: text(words(r, r.IntN(60))), Tags: tags}}
 		}
 		m, err := Mint(Context{Writer: writer(byte(w)), Agent: Unlabeled{}, ConfigRef: config, Policy: 1, Frontier: f, Known: b.Known(), Now: t0},
 			NewDrafts(d), keys[w].Signer(), salt)
@@ -51,7 +51,7 @@ var corpus = sync.OnceValue(func() []store.Record {
 		e := m.Events[0]
 		f = f.Observe(e.Header())
 		if create {
-			it := e.Header().About().(NewItem)
+			it := e.Header().Target().(NewItem)
 			ids = append(ids, it.ID)
 			b.Saw(it.ID)
 			b.Created(Top{})
@@ -65,7 +65,7 @@ var corpus = sync.OnceValue(func() []store.Record {
 // corpus, per event: Decode is the whole of reading a record (its parse,
 // its id's hash and its payload's commitment check, the payload's decode);
 // Hash is the two hashes alone, the id and the payload's; Verify is the
-// signature check Decode leaves to the fold. bytes/event is the mean stored
+// signature check Decode leaves to the replay. bytes/event is the mean stored
 // record.
 func BenchmarkCorpus(b *testing.B) {
 	rs := corpus()

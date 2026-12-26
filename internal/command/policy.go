@@ -2,31 +2,31 @@ package command
 
 import (
 	"github.com/promptctl/lit2/internal/events"
-	"github.com/promptctl/lit2/internal/fold"
+	"github.com/promptctl/lit2/internal/replay"
 )
 
-// PolicyFacts is the policy a run's store was folded under and what the
-// fold ruled on each event the run minted `[LAW:nothing-unseen]`: Founding
-// is the founding the run's clone named when it ended, and Under is nil
-// until a store is folded, both nil then; Bootstrap is admin init's step
+// PolicyFacts is the policy a run's store was replayed under and what the
+// replay ruled on each event the run minted `[LAW:nothing-unseen]`: InitialEnrollment
+// is the initial enrollment the run's clone named when it ended, and Under is nil
+// until a store is replayed, both nil then; Bootstrap is admin init's step
 // and empty on every other run; and Outcomes is empty on a run that minted
 // nothing.
 type PolicyFacts struct {
-	Founding  fold.Founding
-	Under     fold.PolicyInForce
-	Bootstrap string
-	Outcomes  []PolicyOutcome
+	InitialEnrollment replay.InitialEnrollment
+	Under             replay.PolicyState
+	Bootstrap         string
+	Outcomes          []PolicyOutcome
 }
 
-// PolicyOutcome is the fold's outcome on one minted event.
+// PolicyOutcome is the replay's outcome on one minted event.
 type PolicyOutcome struct {
 	Event   events.EventID
-	Outcome fold.Outcome
+	Outcome replay.Outcome
 }
 
 // PolicyOutcomes pairs each minted event with its outcome, in the order
-// the fold ruled them.
-func PolicyOutcomes(minted []events.Event, outcomes []fold.Outcome) []PolicyOutcome {
+// the replay ruled them.
+func PolicyOutcomes(minted []events.Event, outcomes []replay.Outcome) []PolicyOutcome {
 	out := make([]PolicyOutcome, len(minted))
 	for i, e := range minted {
 		out[i] = PolicyOutcome{Event: e.ID(), Outcome: outcomes[i]}
@@ -36,10 +36,10 @@ func PolicyOutcomes(minted []events.Event, outcomes []fold.Outcome) []PolicyOutc
 
 type (
 	policyLine struct {
-		Founding  string              `json:"founding"`
-		Under     underLine           `json:"under"`
-		Bootstrap string              `json:"bootstrap,omitempty"`
-		Outcomes  []policyOutcomeLine `json:"outcomes"`
+		InitialEnrollment string              `json:"initial_enrollment"`
+		Under             underLine           `json:"under"`
+		Bootstrap         string              `json:"bootstrap,omitempty"`
+		Outcomes          []policyOutcomeLine `json:"outcomes"`
 	}
 	underLine struct {
 		State   string `json:"state"`
@@ -61,26 +61,26 @@ type (
 )
 
 // policyBlock is the facts as the line's policy block, absent when no
-// store was folded. An unenrolled store is its own state, never version 0.
+// store was replayed. An unenrolled store is its own state, never version 0.
 func policyBlock(p PolicyFacts) *policyLine {
 	if p.Under == nil {
 		return nil
 	}
-	l := &policyLine{Founding: "none", Bootstrap: p.Bootstrap, Outcomes: []policyOutcomeLine{}}
-	if f, founded := p.Founding.(fold.FoundedBy); founded {
-		l.Founding = f.Enrollment.String()
+	l := &policyLine{InitialEnrollment: "none", Bootstrap: p.Bootstrap, Outcomes: []policyOutcomeLine{}}
+	if f, hasPin := p.InitialEnrollment.(replay.PinnedEnrollment); hasPin {
+		l.InitialEnrollment = f.Enrollment.String()
 	}
 	switch u := p.Under.(type) {
-	case fold.Unenrolled:
+	case replay.Unenrolled:
 		l.Under = underLine{State: "unenrolled"}
-	case fold.FoundingAbsent:
-		l.Under = underLine{State: "founding_absent"}
-	case fold.FoundedUnread:
-		l.Under = underLine{State: "founded_unread"}
-	case fold.FoundingRejected:
-		l.Under = underLine{State: "founding_rejected"}
-	case fold.Enrolled:
-		l.Under = underLine{State: "enrolled", Version: uint64(u.Policy.Version())}
+	case replay.InitialEnrollmentMissing:
+		l.Under = underLine{State: "initial_enrollment_missing"}
+	case replay.InitialEnrollmentUnreadable:
+		l.Under = underLine{State: "initial_enrollment_unreadable"}
+	case replay.InitialEnrollmentRejected:
+		l.Under = underLine{State: "initial_enrollment_rejected"}
+	case replay.ActivePolicy:
+		l.Under = underLine{State: "active", Version: uint64(u.Policy.Version())}
 	}
 	for _, v := range p.Outcomes {
 		l.Outcomes = append(l.Outcomes, policyOutcomeOf(v))
@@ -91,53 +91,53 @@ func policyBlock(p PolicyFacts) *policyLine {
 func policyOutcomeOf(v PolicyOutcome) policyOutcomeLine {
 	l := policyOutcomeLine{Event: v.Event.String()}
 	switch o := v.Outcome.(type) {
-	case fold.Applied:
+	case replay.Applied:
 		l.Outcome, l.Under, l.Grant = "applied", uint64(o.Under), grantName(o.Grant)
-	case fold.RejectedFor:
-		l.Outcome, l.Reason = "rejected", fold.ReasonName(o.Why)
-		if u, ok := o.Why.(fold.Unauthorized); ok {
+	case replay.RejectedFor:
+		l.Outcome, l.Reason = "rejected", replay.ReasonName(o.Why)
+		if u, ok := o.Why.(replay.Unauthorized); ok {
 			l.MembershipStatus = membershipStatusName(u.Refused.As)
 			for _, m := range u.Refused.Misses {
 				l.Misses = append(l.Misses, missOf(m))
 			}
 		}
-	case fold.UnappliedFor:
-		l.Outcome, l.Reason = "unapplied", fold.WhyName(o.Why)
+	case replay.UnappliedFor:
+		l.Outcome, l.Reason = "unapplied", replay.WhyName(o.Why)
 	}
 	return l
 }
 
-func grantName(g fold.Grant) string {
+func grantName(g replay.Grant) string {
 	switch g := g.(type) {
-	case fold.OwnerSurface:
+	case replay.OwnerSurface:
 		return "owner"
-	case fold.ByCapability:
+	case replay.ByCapability:
 		return g.Capability.String()
-	case fold.ByPolicyRule:
+	case replay.ByPolicyRule:
 		return "policy_rule"
 	}
 	panic("command: a grant with no name")
 }
 
-func membershipStatusName(s fold.MembershipStatus) string {
+func membershipStatusName(s replay.MembershipStatus) string {
 	switch s := s.(type) {
-	case fold.AsRole:
+	case replay.AsRole:
 		return s.Role.String()
-	case fold.NotAMember:
+	case replay.NotAMember:
 		return "not_a_member"
 	}
 	panic("command: unknown membership status")
 }
 
-func missOf(m fold.Miss) missLine {
+func missOf(m replay.Miss) missLine {
 	l := missLine{Capability: m.Capability.String(), Failed: []string{}}
 	for _, f := range m.Failed {
 		switch f.(type) {
-		case fold.PathOutside:
+		case replay.PathOutside:
 			l.Failed = append(l.Failed, "path_outside")
-		case fold.BindingUnmet:
+		case replay.BindingUnmet:
 			l.Failed = append(l.Failed, "binding_unmet")
-		case fold.ConditionUnmet:
+		case replay.ConditionUnmet:
 			l.Failed = append(l.Failed, "condition_unmet")
 		}
 	}

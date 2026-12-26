@@ -23,8 +23,8 @@ func Lit2() Commands {
 		{Name: commandname.Init(), Operands: TakesNothing{Make: func() Command { return Init{} }}, Summary: "make this checkout a writer: its id, its principal, the workspace's first version"},
 		{Name: commandname.Sync(), Operands: TakesNothing{Make: func() Command { return Sync{} }}, Summary: "publish this checkout's events and fetch and verify every writer's"},
 		{Name: commandname.Commit(), Operands: TakesNothing{Make: func() Command { return Commit{} }}, Summary: "apply the committed " + verbs.WorkspacePath() + " as the next version"},
-		{Name: commandname.Status(), Operands: TakesNothing{Make: func() Command { return Status{} }}, Summary: "the version in force, the file against it, and any contending"},
-	}, Bare{Name: commandname.Get(), Operands: []string{"/"}, Shows: "the tree, the lanes in rank order, what is next, and the version in force"})
+		{Name: commandname.Status(), Operands: TakesNothing{Make: func() Command { return Status{} }}, Summary: "the active workspace version, working-tree drift, and any contending versions"},
+	}, Bare{Name: commandname.Get(), Operands: []string{"/"}, Shows: "the tree, lanes in rank order, next item, and active workspace version"})
 	if err != nil {
 		panic(fmt.Sprintf("cli: lit2's command line: %v", err))
 	}

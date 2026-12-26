@@ -68,14 +68,14 @@ Spec: `specifications/events-and-store.md`, "Sync";
 **The remote is a dumb replicated store.** Sync is push and fetch of writer
 refs, run by the user's own git so their credentials, ssh configuration and
 URL rewriting apply unchanged. Arrival needs no merge: new events simply
-exist, and the next fold includes them. Every receiver verifies a
-publication before folding it, so the remote is trusted for nothing.
+exist, and the next replay includes them. Every receiver verifies a
+publication before replaying it, so the remote is trusted for nothing.
 Serves: Operational, Operations.
 Spec: `specifications/events-and-store.md`, "Sync".
 
 **Filing without a clone is the same write.** A machine with no store mints
 events and publishes them to a fresh inbox ref; any clone's receive verifies,
-folds and anchors them. Remote filing is the ordinary write path, not a
+replays, and anchors them. Remote filing is the ordinary write path, not a
 second one.
 Serves: Operations.
 Spec: `specifications/events-and-store.md`.
@@ -95,7 +95,7 @@ Spec: `specifications/events-and-store.md`, "Rewrite".
 
 The primitive layer carries 120% of what its identified consumers need and
 the feature layer covers 80% of the uses: the event shape, the applied
-workspace version, the policy events, the signature slot and the prose
+workspace version, the policy events, the signature slot and the text
 envelope carry headroom beyond every current consumer, while the feature
 layer covers the main body of uses and leaves the tail unbuilt. Future
 features are not predicted; the constraints this design imposes on them are

@@ -66,8 +66,8 @@ type AtLeast struct{ V string }
 func (NoGate) isGate()  {}
 func (AtLeast) isGate() {}
 
-// admits reports whether a reader is at or above the gate.
-func admits(g ReaderGate, r ReaderVersion) bool {
+// allows reports whether a reader is at or above the gate.
+func allows(g ReaderGate, r ReaderVersion) bool {
 	switch g := g.(type) {
 	case NoGate:
 		return true

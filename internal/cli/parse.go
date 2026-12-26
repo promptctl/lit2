@@ -1,12 +1,9 @@
-// Package cli is the command line both ways: argv in, text and exit status
-// out.
+// Package cli parses command-line arguments into typed commands and renders
+// command output, help text, and exit codes.
 //
-// Its layer in architecture.md §6: argv → typed command; rendering; exit
-// codes; --json (§5 step 7, path-addressed-cli.md). The command line, its
-// rows and the bare invocation, is the parser, --help and the name the
-// command log records, so none of them can disagree with another
-// `[LAW:one-source-of-truth]`. A flag is --name anywhere on the line, --
-// ends the flags, and - is a value (D4).
+// A single command-table definition drives argument parsing, --help output,
+// and command-log summaries `[LAW:one-source-of-truth]`. Flags (--name) may
+// appear anywhere before --, and - is treated as a value operand.
 package cli
 
 import (
@@ -272,7 +269,7 @@ type Sync struct{}
 // Commit applies the committed workspace file as the next version.
 type Commit struct{}
 
-// Status reports the version in force against the file.
+// Status reports the version active against the file.
 type Status struct{}
 
 func (Help) command()   {}
@@ -286,7 +283,7 @@ func (Commit) command() {}
 func (Status) command() {}
 
 // PathText is a path as typed. It is not yet an address: a short id
-// resolves against the fold, so address parses it at §5 step 4
+// resolves against the replay, so address parses it at §5 step 4
 // `[LAW:parse-dont-validate]`.
 type PathText string
 
@@ -319,7 +316,7 @@ func Parse(c Commands, args []string) (Parsed, error) {
 	words := s.words
 	if len(words) == 0 {
 		// a bare lit2 routes its bare line as a typed one, so the flags
-		// typed with it are judged as its row's are
+		// typed with it are evaluated as its row's are
 		words = c.bare.line()
 	}
 	return c.route(words, s.flags)
@@ -351,7 +348,7 @@ func (c Commands) route(words []string, flags Flags) (Parsed, error) {
 // scan splits argv into operands and the flags theFlags names; -- ends
 // the flags; a word that is no flag is an operand, - included. --help
 // anywhere wins over an unknown flag, which is a usage failure only when
-// no --help is on the line, so the whole line is read before judging.
+// no --help is on the line, so the whole line is read before evaluating.
 func scan(args []string) (scanned, error) {
 	var s scanned
 	var unknown string

@@ -29,16 +29,16 @@ type Payload interface {
 	AppendTo(w *wire.Writer)
 }
 
-// Past is a frozen version of a kind. Up is its one upcaster, to the next
-// version; a schema bump adds one decoder, one Past and one upcaster and
+// LegacyPayload is a frozen version of a kind. Up is its one upcaster, to the next
+// version; a schema bump adds one decoder, one LegacyPayload and one upcaster and
 // touches no frozen one (event-store design §events).
-type Past interface {
+type LegacyPayload interface {
 	Versioned
-	Up() Versioned
+	Upcast() Versioned
 }
 
 // KindRow is one kind's decoders, the registry's row; one registry serves
-// decoding and folding.
+// decoding and replaying.
 type KindRow struct {
 	kind    Kind
 	current SchemaVersion
@@ -96,11 +96,11 @@ func (ks Kinds) read(k Kind, v SchemaVersion, salt Salt, payload []byte) Body {
 	}
 	// each step is one upcaster, so the chain is at most current-v long
 	for range row.current - v {
-		past, ok := at.(Past)
+		past, ok := at.(LegacyPayload)
 		if !ok {
 			break
 		}
-		at = past.Up()
+		at = past.Upcast()
 	}
 	p, ok := at.(Payload)
 	if !ok || p.Kind() != k || p.Schema() != row.current {

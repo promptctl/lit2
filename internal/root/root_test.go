@@ -44,13 +44,13 @@ func TestAPanicInAnyStageIsRecorded(t *testing.T) {
 		h         func(Harness) Harness
 		parseFn   func() (cli.Summary, func(body) cli.Outcome)
 		parsedCmd commandname.Name
-		where     func(command.Where) bool
+		where     func(command.LocationState) bool
 	}{
-		{"building the command table", func(t Harness) Harness { return t }, parseWith(func() cli.Commands { panic("the table broke") }, "get", "x"), commandname.Unparsed(), func(w command.Where) bool { _, read := w.(command.Place); return read }},
+		{"building the command table", func(t Harness) Harness { return t }, parseWith(func() cli.Commands { panic("the table broke") }, "get", "x"), commandname.Unparsed(), func(w command.LocationState) bool { _, read := w.(command.Place); return read }},
 		{"locating the checkout", func(t Harness) Harness {
 			t.Process.Locate = func() command.Located { panic("the walk broke") }
 			return t
-		}, parseWith(cli.Lit2, "get", "x"), commandname.Get(), is(command.PlaceUnread{})},
+		}, parseWith(cli.Lit2, "get", "x"), commandname.Get(), is(command.LocationUnread{})},
 		{"reading its identity", func(t Harness) Harness {
 			t.Process.IdentityFiles = func(git.Checkout) (files.Files, files.Files) { panic("the identity broke") }
 			return t
@@ -58,7 +58,7 @@ func TestAPanicInAnyStageIsRecorded(t *testing.T) {
 		{"running the command", func(t Harness) Harness {
 			t.Process.Out = panicking{}
 			return t
-		}, parseWith(cli.Lit2, "--help"), commandname.Help(), func(w command.Where) bool { _, read := w.(command.Place); return read }},
+		}, parseWith(cli.Lit2, "--help"), commandname.Help(), func(w command.LocationState) bool { _, read := w.(command.Place); return read }},
 	} {
 		ended := recordedOf(t, invoke(tc.h(NewHarness()).Process, tc.parseFn))
 		e := ended.Event
@@ -95,8 +95,8 @@ func TestACommandThatPanicsStillScansItsTemps(t *testing.T) {
 }
 
 // is is whether a Where is want.
-func is(want command.Where) func(command.Where) bool {
-	return func(w command.Where) bool { return w == want }
+func is(want command.LocationState) func(command.LocationState) bool {
+	return func(w command.LocationState) bool { return w == want }
 }
 
 // panicking is a stdout whose writes panic.
@@ -403,7 +403,7 @@ func TestCommandEventRecordsCheckoutAndWriter(t *testing.T) {
 	h := NewHarness()
 	_, e := run(t, h, "--help")
 	want := command.InCheckout{Checkout: harnessCheckout, Identity: command.Minted{Checkout: harnessID, Key: harnessKey()}}
-	if e.Place != command.Where(want) {
+	if e.Place != command.LocationState(want) {
 		t.Errorf("the event's place is %#v; want %#v", e.Place, want)
 	}
 }

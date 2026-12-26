@@ -19,7 +19,7 @@ import (
 // `[LAW:dataflow-not-control-flow]`.
 
 // writes is where a run's writes are recorded: each on its event, as the one
-// value the write returned, from which its End judges their durability
+// value the write returned, from which its End evaluates their durability
 // `[LAW:one-source-of-truth]`.
 type writes struct{ stored *command.StoreFacts }
 
@@ -50,7 +50,7 @@ func (w writes) appended(a store.Appending) error {
 // durable is o, with every write stored reports landed not durable: a run
 // that was Done fails notDurable, and one that failed carries both
 // failures, its own class first. This is the one place a run's writes are
-// judged `[LAW:single-enforcer]`.
+// evaluated `[LAW:single-enforcer]`.
 func durable(stored command.StoreFacts, o cli.Outcome) cli.Outcome {
 	unsynced := unsyncedOf(stored)
 	if len(unsynced) == 0 {
@@ -190,9 +190,9 @@ type onceFile struct {
 func (f onceFile) path() string { return f.files.Dir().PathOf(f.name) }
 
 // onceFiles is every file of a checkout a create-once writes outside the
-// store: the identity's two, the founding pin, and the work tree's two.
+// store: the identity's two, the initial-enrollment pin, and the work tree's two.
 type onceFiles struct {
-	id, key, pin, founding, workspace onceFile
+	id, key, pin, initialEnrollment, workspace onceFile
 }
 
 // onceFiles is c's, through p's ports: the one declaration of them init's
@@ -201,15 +201,17 @@ func (p Process) onceFiles(c git.Checkout) onceFiles {
 	shared, private := p.IdentityFiles(c)
 	tree := p.WorkTree(c)
 	return onceFiles{
-		id:        onceFile{files: private, name: command.NameOf(command.IDFile{})},
-		key:       onceFile{files: shared, name: command.NameOf(command.PrincipalFile{})},
-		pin:       onceFile{files: p.Pin(c), name: pinFile},
-		founding:  onceFile{files: tree, name: foundingFile},
-		workspace: onceFile{files: tree, name: verbs.WorkspaceFile()},
+		id:                onceFile{files: private, name: command.NameOf(command.IDFile{})},
+		key:               onceFile{files: shared, name: command.NameOf(command.PrincipalFile{})},
+		pin:               onceFile{files: p.Pin(c), name: pinFile},
+		initialEnrollment: onceFile{files: tree, name: initialEnrollmentFile},
+		workspace:         onceFile{files: tree, name: verbs.WorkspaceFile()},
 	}
 }
 
-func (o onceFiles) all() []onceFile { return []onceFile{o.id, o.key, o.pin, o.founding, o.workspace} }
+func (o onceFiles) all() []onceFile {
+	return []onceFile{o.id, o.key, o.pin, o.initialEnrollment, o.workspace}
+}
 
 // leftovers is, for each directory of place's once files, through p's
 // ports, and its clone's store's logs' directory, the temps creates left

@@ -3,8 +3,8 @@
 Carries out `strategy/configuration.md`.
 
 A workspace's model is one declared configuration, `.lit/workspace.toml`,
-committed in the repository with the code. The model in force is the
-**active version**, the last one applied into the log with
+committed in the repository with the code. The configuration used by commands is the
+**active version**, the latest version applied to the store with
 `lit2 config commit`. The file itself never becomes an event; an apply
 carries its bytes.
 
@@ -40,13 +40,13 @@ roles").
 
 An apply is an event that carries the version's bytes and its git blob id
 and names, by event id, the applies it replaces, as any register write names
-its parents. Every event's `config-ref` names the active version its writer
-ran under, and the write is judged under that version; workspace rules during
-replay run under the version in force at each event's position
-(`specifications/fold.md`). An apply's own `config-ref` is the version in
-force when it was written; version one's is its own blob.
+its parents. Every event's `config-ref` records the active workspace version its writer
+ran under, and writes are validated against that version; workspace rules during
+replay run under the workspace version active at each event's causal position
+(`specifications/replay.md`). An apply event's own `config-ref` is the active
+version when it was created (or its own blob ID for version one).
 
-The refusal of a store with no version in force names `lit2 config commit`.
+When no workspace version is active, commands fail and point to `lit2 config commit`.
 
 **Init.** `lit2 admin init` writes the default profile to
 `.lit/workspace.toml` when no file exists and applies the same bytes as
@@ -56,8 +56,8 @@ falls in init is `specifications/access.md`, "Enrollment and joining".
 
 **Contending applies.** The live applies are those no later apply names;
 the active version is the last live one in total order. Live applies holding
-two or more blobs are contending, a conflict value on the workspace in the
-fold; one blob applied twice, as two inits of the default are, is agreement.
+two or more blobs are contending, a conflict recorded on the workspace in
+replayed state; one blob applied twice, as two inits of the default are, is agreement.
 While they contend, every command runs on the active version, the board line
 and `config status` name each contending blob and its writer, and the next
 `config commit` names every live apply, which resolves them. Before sync
@@ -74,7 +74,7 @@ refused as unknown, never answered no.
 
 Rejected: reading the configuration from the code repository at command
 time. Because the log carries the applied version's bytes, every verifier
-can read the model in force at every historical position.
+can inspect the workspace configuration active at every historical position.
 
 ## Validation
 

@@ -61,7 +61,7 @@ func TestTheIdentityFilesOnDiskAreASecrets(t *testing.T) {
 // Main's ports place them in two worktrees of one clone.
 func TestIdentityOnDisk(t *testing.T) { identityContract(t, onDisk) }
 
-// The founding pin is no secret: on disk it is 0644, readable as the
+// The initial-enrollment pin is no secret: on disk it is 0644, readable as the
 // clone's other files are, unlike the identity files beside it.
 func TestThePinOnDiskIsReadable(t *testing.T) {
 	c := worktrees(t, t.TempDir())[1]

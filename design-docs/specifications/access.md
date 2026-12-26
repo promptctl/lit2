@@ -64,7 +64,7 @@ an expiry. The capability set is a subset of the delegator's own
 under `/members/<its id>/delegations`, and since it grants nothing the
 delegator lacks, it needs no approval.
 
-- An event signed by a delegate cites its delegation. The fold applies it
+- An event signed by a delegate cites its delegation. Replay applies it
   only if it falls inside both the delegation's scope and the delegator's
   capabilities at the event's position.
 - Attribution is the delegator, with the delegate key recorded beside it,
@@ -102,24 +102,25 @@ moves no key material itself.
 
 ## Enrollment and joining
 
-The first policy is the **enrollment**, signed by its founding owner at
-`lit2 admin init`. Verification seeds there and never walks before it.
-`lit2 admin init` writes the signed enrollment first and then applies the
-default profile as version one, because every event must be signed by an
-enrolled principal.
+The first policy is the **initial enrollment**, signed by the initial owner
+during `lit2 admin init`. Event verification starts at this pinned event and
+ignores anything ordered before it. `lit2 admin init` writes the signed
+enrollment first and then applies the default workspace profile as version
+one, because every event must be signed by an enrolled principal.
 
-The clone, never the events, names which enrollment founds its store. The
-founding init names its enrollment in the committed `.lit/founding` and pins
-it beside the clone's key. A joining clone adopts the enrollment
-`.lit/founding` names, pins it once, and pushes a signed membership request;
-init tells the joiner to ask the owner to approve. Every fold is seeded with
-the pin. Any other enrollment, such as one from two unsynced clones
-initializing independently, is retained unapplied, and its principal requests
-membership in the store named by `.lit/founding`.
+The clone — not the event stream — determines which initial enrollment
+identifies its store. When `lit2 admin init` initializes a new store, it
+writes that enrollment event's ID to `.lit/initial-enrollment` in the work
+tree (to be committed to git) and pins it locally under `<git-common-dir>/lit/`.
+A joining clone reads `.lit/initial-enrollment`, pins that event ID once, and
+appends a signed membership request, printing instructions for an owner to
+approve it. Every replay starts from the pinned initial enrollment. Any other
+`policy.enroll` event (for example, from two unsynced clones initialized
+independently) is rejected as `not_initial_enrollment`, and its principal
+instead requests membership in the store identified by `.lit/initial-enrollment`.
 
-The owner admits with `add /members '{principal, role}'`. With one owner the
-threshold is one, so the proposal and its approval are one command. Once the
-admission syncs, the tier's epoch keys are wrapped to the joiner and the
+An owner adds the member with `add /members '{principal, role}'`. With one owner the
+threshold is one, so the proposal and its approval are one command. Once the member addition syncs, the tier's epoch keys are wrapped to the joiner and the
 backlog reads in full. Key exchange, wrapping and epochs are invisible to
 both.
 
@@ -166,8 +167,8 @@ shed an unresponsive or compromised owner.
 **Policy version on events.** Every event carries the policy version its
 writer ran under. An event citing a lower version than its writer's previous
 event fails verification: a writer that has seen a newer policy cannot author
-under an older one. Whatever an event cites, it is judged against the
-version in force at its position, which is what makes a demotion bite.
+under an older one. Regardless of which version an event cites, it is authorized against the
+active policy version at its causal position, ensuring demotions and removals take effect immediately.
 
 ## Capabilities and roles
 
@@ -177,10 +178,10 @@ A capability is a triple **(verb, path glob, binding)**:
 - glob: the scope, a subtree, a level or a field;
 - binding, currently: `own` (the principal on the create event of the node
   the path names, an item or a comment), `assignee` (the principal claiming
-  the node's lane, as computed by the fold,
+  the node's lane, as computed by replay,
   `specifications/lanes-and-claims.md`), `own-or-assignee`, or `all`.
 
-How a `get` denial differs from the tier keys is
+The distinction between capability-based `get` denials and tier encryption keys is covered in
 `strategy/authority-and-visibility.md`, "Actions".
 
 Every mutation needs a capability:
@@ -202,14 +203,14 @@ valid is enforced by the requirement gate
 (`specifications/columns-and-requirements.md`). Closing is
 a move to a terminal column (paired in one multi-path `set` with any link or
 field that column's entry requires), so whoever may move an item and write
-that link or field may close it. A workspace rule move computed during fold
-replay is authorized by the applied workspace rule itself rather than by the
-principal whose write triggered it (`specifications/fold.md`, "Rule replay").
+that link or field may close it. A workspace rule move computed during event
+replay is authorized by the active workspace rule itself rather than by the
+principal whose write triggered it (`specifications/replay.md`, "Rule replay").
 
-**Capability check on write.** Write authorization uses the same rule as the
-fold. Before appending, a command folds its candidate events onto the writer's
-current state; if the fold would reject any candidate event as unauthorized
-(leaving it unapplied), the command writes nothing and reports each missing
+**Capability check on write.** Write authorization uses the exact same check as
+replay. Before appending, a command replays its candidate events onto the writer's
+current state; if replay rejects any candidate event as unauthorized,
+the command writes nothing and reports each missing
 capability. Bulk forms fan out to the per-path check, so a selector or a
 `--json` list grants nothing a single write does not, and refusal of any path
 refuses the whole command.
@@ -238,15 +239,15 @@ The rule, for each event in total order:
 
 1. Check the signature against its principal's key (or its delegation, as
    above).
-2. Check the intent against the policy in force at the event's causal
+2. Check the intent against the active policy at the event's causal
    position.
 
-An event that fails verification is retained in the log unapplied and counted
-on `/integrity` with its writer. Every receiver runs this check over a writer's
-published segments before accepting them, and a write command runs it over its
-own events before appending them. A forged or unauthorized publication is
-rejected and its events remain unapplied, so two clones with the same events
-fold to equal state while local logs stay intact. If a modified client appends
+An event that fails verification is retained in the log as rejected and counted
+on `/integrity` with its writer. Every receiver runs this check on a writer's
+published segments before accepting them, and a write command runs it on its
+own events before appending them. Forged or unauthorized events are
+rejected without mutating state, so two clones with the same events
+replay to identical state while preserving local logs intact. If a modified client appends
 a refused event anyway, every receiver rejects the published segment and
 `/integrity` reports the writer and the event.
 
@@ -256,16 +257,16 @@ already verified is refused, not adopted.
 **Removal and offline work.** After `rm /members/<id>`, the removed
 principal's events after the removal's causal position fail verification. A
 principal that stays offline from its removal can mint events whose
-positions sort before it; the fold applies them, as it applies any offline
-work made before the news arrived, and lists them with their `recorded-at`
-for an owner to judge and rewrite.
+positions sort before it; replay applies them like any offline
+work created prior to removal, and lists them with their `recorded-at` timestamp
+for an owner to review and rewrite if needed.
 
 ## Tiers and envelopes
 
 **Granularity.** The unit of policy is the tier on an item or comment; the
-unit of encryption is the prose field.
+unit of encryption is the text field.
 
-- Every item carries `tier`, a structural field. It governs the item's prose
+- Every item carries `tier`, a structural field. It governs the item's text
   fields: `title`, `description`, every declared field of kind `text`, every
   checklist entry's text, and every reason recorded on it (`--reason` or a
   checklist state transition reason).
@@ -282,11 +283,11 @@ member and child sets, so they work the same for every reader. The backlog
 currently lists every item and redacts what the reader cannot open; one
 renderer produces every view and applies that redaction. A reader without
 the key sees the skeleton: id, column, lane, labels, links, and an envelope
-where the prose is.
+where the encrypted text is.
 
-**The envelope.** Every prose field is `{suite, tier, epoch, nonce,
+**The envelope.** Every text field is wrapped in `{suite, tier, epoch, nonce,
 ciphertext, commitment}` from its first event, sealed and opened at the
-verb layer, so the fold, the store, the cache and sync see opaque bytes
+verb layer, so replay, the store, the snapshot cache, and sync see only opaque bytes
 (`INV:opaque-envelope`). `@` references are normalized before the envelope
 seals. The nonce is fresh per encryption. The encryption key is the item's
 or comment's **content key**, independent randomness generated at creation
@@ -294,11 +295,11 @@ and stored wrapped under the tier's epoch key named by `epoch`; the wrapped
 copy rides the item or comment, not each envelope.
 
 **The commitment** is a deterministic keyed hash of the plaintext, keyed by
-an HKDF subkey of the epoch key in force at write time. It makes equality of
-content decidable without decryption: the fold compares commitments, not
-envelope bytes, because fresh nonces make two writes of the same text differ
-byte for byte. Equal commitments are one value; a divergent pair of
-concurrent prose writes is a conflict value, resolved by a write from a
+an HKDF subkey of the active epoch key at write time. It makes content
+equality checkable without decryption: replay compares commitments rather than
+envelope bytes, because fresh nonces make two encryptions of identical text differ
+byte-for-byte. Equal commitments represent one value; concurrent writes with
+different commitments produce a text conflict, resolved by a write from a
 principal holding the tier. A checkout that cannot read the tier reports
 which tier is needed and leaves the conflict for a keyholder.
 
@@ -306,17 +307,17 @@ Chosen: an epoch-keyed commitment. Considered: a stable per-tier commitment
 key, which survives rotation. The stable key would give every removed member
 a permanent oracle for testing guesses against future content; the
 epoch-keyed one only loses equality detection across a rotation, so an edit
-pair straddling a membership change can show a spurious prose conflict that
+pair straddling a membership change can show a spurious text conflict that
 a keyholder confirms. The remaining cost, that anyone can see two same-epoch
 encrypted values are equal, is the trade git-crypt makes for diffability,
 paid here only for whole field values.
 
-**Reading without the key.** A replica lacking a tier key folds the same
-state as one holding it, and never mistakes unreadable for absent. A
-selector atom over a prose field by content is `unknown (tier <name>)`
-(`specifications/columns-and-requirements.md`, "The atoms"). A search over
-prose searches what the reader can decrypt and says how many envelopes it
-could not open.
+**Reading without the key.** A replica lacking a tier key replays the exact
+same state as one holding it, and never treats undecryptable text as empty. A
+selector atom matching a text field by content evaluates to `unknown (tier <name>)`
+(`specifications/columns-and-requirements.md`, "Selector atoms"). Full-text
+search checks what the reader can decrypt and reports how many envelopes could
+not be opened.
 
 ## Keys, grants, rotation and erasure
 

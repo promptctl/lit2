@@ -22,7 +22,7 @@ type SuiteID uint8
 // the one suite at this slice (decision E).
 const SuiteEd25519 SuiteID = 1
 
-// Suite judges a signature of one suite.
+// Suite evaluates a signature of one suite.
 type Suite interface {
 	ID() SuiteID
 	// Verify answers whether sig signs message under the public key.
@@ -112,7 +112,7 @@ func (v SignatureResult) String() string {
 	return fmt.Sprintf("unknown signature result (%d)", uint8(v))
 }
 
-// Check judges s as p's signature of message: a suite this binary does not
+// Check evaluates s as p's signature of message: a suite this binary does not
 // have is UnknownSuite, never Invalid, since a newer binary may verify it.
 func (ss Suites) Check(p PrincipalID, message []byte, s Signature) SignatureResult {
 	suite, ok := ss.by[s.Suite]

@@ -8,7 +8,7 @@ import (
 	"github.com/promptctl/lit2/internal/evaluate"
 	"github.com/promptctl/lit2/internal/events"
 	"github.com/promptctl/lit2/internal/field"
-	"github.com/promptctl/lit2/internal/fold"
+	"github.com/promptctl/lit2/internal/replay"
 )
 
 // Change is what one write does, as the echo shows it. A compile function
@@ -18,64 +18,64 @@ import (
 type Change interface{ change() }
 
 // Wrote is a register written: what it read before, what it reads after.
-// Prose is whether its values are text, which the echo quotes.
+// EnvelopedText is whether its values are text, which the echo quotes.
 type Wrote struct {
-	Who    Who
-	Path   field.Path
-	Prose  bool
-	Before []string
-	After  string
-	Source Source
+	TargetNode TargetNode
+	Path       field.Path
+	IsText     bool
+	Before     []string
+	After      string
+	Source     Source
 }
 
 // Moved is a status written: a move from the column the subject reads to
 // another, or into the same column with updated transition fields, which the
-// gate judges once the command's events fold; each field the move carries
-// is a Wrote beside it. Op is the operand that wrote it, and Judged what
-// the gate found.
+// gate evaluates once the command's events replay; each field the move carries
+// is a Wrote beside it. Op is the operand that wrote it, and Gate holds
+// the gate evaluation result.
 type Moved struct {
-	Who    Who
-	Path   field.Path
-	From   evaluate.Column
-	To     string
-	Source Source
-	Op     int
-	Judged Judgment
+	TargetNode TargetNode
+	Path       field.Path
+	From       evaluate.Column
+	To         string
+	Source     Source
+	Op         int
+	Gate       GateResult
 }
 
 // Added is a member added to a set.
 type Added struct {
-	Who    Who
-	Path   field.Path
-	Member string
-	Source Source
+	TargetNode TargetNode
+	Path       field.Path
+	Member     string
+	Source     Source
 }
 
 // Removed is a member removed from a set.
 type Removed struct {
-	Who    Who
-	Path   field.Path
-	Member string
+	TargetNode TargetNode
+	Path       field.Path
+	Member     string
 }
 
 // Commented is a comment created in the list at Path, by the draft that
 // creates it, whose minted element names it.
 type Commented struct {
-	Who   Who
-	Path  field.Path
-	Draft int
+	TargetNode TargetNode
+	Path       field.Path
+	Draft      int
 }
 
 // Filed is the Nth new item, by the draft that creates it, the
 // container it is placed in, and the operand that filed it. A leaf's
-// filing is its arrival in the initial column, which the gate judges into
-// Judged.
+// filing is its arrival in the initial column, which the gate evaluates into
+// Gate.
 type Filed struct {
 	N      int
 	Draft  int
 	Parent string
 	Op     int
-	Judged Judgment
+	Gate   GateResult
 }
 
 func (Wrote) change()     {}
@@ -89,7 +89,7 @@ func (Filed) change()     {}
 // the subject's facts and ancestry and never which kind of subject it is;
 // what it writes over is named, for the twice pass, only for a node that
 // exists, since what a create writes is new by construction.
-func compile(w World, wr write) ([]piece, []Change, []claim, *refusal) {
+func compile(w Context, wr write) ([]piece, []Change, []claim, *refusal) {
 	// [LAW:single-enforcer] the one gate every write passes
 	if no := field.Writable(wr.decl); no != nil {
 		return nil, nil, nil, refuse(no.Reason(), "%s: %v", wr.path, no)
@@ -139,12 +139,12 @@ func compile(w World, wr write) ([]piece, []Change, []claim, *refusal) {
 }
 
 // one sets a register. A status is a move, which move compiles; any other
-// register a field.set, of prose for text and of the canonical value
+// register a field.set, of text for text and of the canonical value
 // otherwise. Replaces lists every live write of the register, so the write
 // replaces what it read and leaves a write it did not read live beside
 // it. A write that changes nothing, the field already reading exactly
 // this value by at most one live write, drafts nothing.
-func one(w World, wr write) ([]piece, []Change, *refusal) {
+func one(w Context, wr write) ([]piece, []Change, *refusal) {
 	if _, column := wr.decl.Kind.(field.Column); column {
 		return move(w, wr)
 	}
@@ -160,22 +160,22 @@ func one(w World, wr write) ([]piece, []Change, *refusal) {
 	facts := wr.subject.Facts
 	name := events.MustName(string(wr.path))
 	live := facts.Live(name)
-	before, _ := stored(w.Schema(), facts, wr.subject.In, wr.path, wr.decl) // no status, so nothing the configuration judges
+	before, _ := stored(w.Schema(), facts, wr.subject.In, wr.path, wr.decl) // no status, so nothing the configuration evaluates
 	if len(before) == 1 && before[0] == canon && len(live) <= 1 {
 		return nil, nil, nil
 	}
-	_, prose := v.(events.Prose)
+	_, isText := v.(events.EnvelopedText)
 	set := events.FieldSet{Field: name, Value: v, Replaces: live}
-	return []piece{fact{set}}, []Change{Wrote{Who: wr.subject.At, Path: wr.path, Prose: prose, Before: before, After: canon, Source: wr.source}}, nil
+	return []piece{fact{set}}, []Change{Wrote{TargetNode: wr.subject.At, Path: wr.path, IsText: isText, Before: before, After: canon, Source: wr.source}}, nil
 }
 
 // move writes a status: a transition between the columns of the graph
-// the subject is judged under, carrying the fields its value gives. A
+// the subject is evaluated under, carrying the fields its value gives. A
 // value that names the column the item reads and no fields keeps what
 // its prior transition fields, so repeating the current column and fields changes
 // nothing (or settles a conflicted register without re-entering); changing
 // transition fields triggers a new arrival evaluated against entry requirements.
-func move(w World, wr write) ([]piece, []Change, *refusal) {
+func move(w Context, wr write) ([]piece, []Change, *refusal) {
 	to, given, r := destination(w, wr)
 	if r != nil {
 		return nil, nil, r
@@ -189,7 +189,7 @@ func move(w World, wr write) ([]piece, []Change, *refusal) {
 		return nil, nil, refuse("value", "%s is not a column this item can be in; the columns are %s", to, strings.Join(eff.Columns.Names(), ", "))
 	}
 	facts := wr.subject.Facts
-	live := facts.Live(fold.Status)
+	live := facts.Live(replay.Status)
 	from := evaluate.ColumnIn(eff, facts)
 	priorFields := facts.Arrival()
 	fields := make([]events.TransitionField, len(given))
@@ -199,19 +199,19 @@ func move(w World, wr write) ([]piece, []Change, *refusal) {
 	if from.Name == col.Name() && len(given) == 0 {
 		fields = priorFields
 	}
-	stays := from.Name == col.Name() && fold.SameArrival(fields, priorFields)
+	stays := from.Name == col.Name() && replay.SameArrival(fields, priorFields)
 	if stays && len(live) <= 1 {
 		return nil, nil, nil
 	}
 	t := events.Transition{From: events.MustName(from.Name), To: events.MustName(col.Name()), Replaces: live, Fields: fields}
 	if stays {
-		return []piece{fact{t}}, []Change{Wrote{Who: wr.subject.At, Path: wr.path, Before: []string{from.Name}, After: from.Name, Source: wr.source}}, nil
+		return []piece{fact{t}}, []Change{Wrote{TargetNode: wr.subject.At, Path: wr.path, Before: []string{from.Name}, After: from.Name, Source: wr.source}}, nil
 	}
-	changes := []Change{Moved{Who: wr.subject.At, Path: wr.path, From: from, To: col.Name(), Source: wr.source}}
+	changes := []Change{Moved{TargetNode: wr.subject.At, Path: wr.path, From: from, To: col.Name(), Source: wr.source}}
 	for _, c := range given {
 		path := wr.path.Under(c.field.Field.String())
-		_, prose := c.field.Value.(events.Prose)
-		changes = append(changes, Wrote{Who: wr.subject.At, Path: path, Prose: prose, Before: w.arrived(priorFields, path, c.kind), After: w.text(c.kind, c.field.Value), Source: wr.source})
+		_, isText := c.field.Value.(events.EnvelopedText)
+		changes = append(changes, Wrote{TargetNode: wr.subject.At, Path: path, IsText: isText, Before: w.arrived(priorFields, path, c.kind), After: w.text(c.kind, c.field.Value), Source: wr.source})
 	}
 	return []piece{fact{t}}, changes, nil
 }
@@ -227,7 +227,7 @@ type transitionFieldValue struct {
 // place below the status, which the configuration makes a transition
 // field, read by its kind, in name order. An item it names is another
 // than the one that moves.
-func destination(w World, wr write) (string, []transitionFieldValue, *refusal) {
+func destination(w Context, wr write) (string, []transitionFieldValue, *refusal) {
 	spelled := func(why string, a ...any) *refusal {
 		return refuse("value", "%s is a column, or {column: <column>, <field>: <value>…}: %s", wr.path, fmt.Sprintf(why, a...))
 	}
@@ -328,18 +328,18 @@ func add(wr write) ([]piece, []Change, []events.Name, *refusal) {
 			return nil, nil, nil, refuse("twice", "%s/%s is written twice in this command", wr.path, m)
 		}
 		members = append(members, m)
-		if slices.ContainsFunc(existingMembers, func(h fold.Member) bool { return h.Name == m }) {
+		if slices.ContainsFunc(existingMembers, func(h replay.Member) bool { return h.Name == m }) {
 			continue
 		}
 		pieces = append(pieces, fact{events.MemberAdd{Field: name, Member: m}})
-		changes = append(changes, Added{Who: wr.subject.At, Path: wr.path, Member: m.String(), Source: wr.source})
+		changes = append(changes, Added{TargetNode: wr.subject.At, Path: wr.path, Member: m.String(), Source: wr.source})
 	}
 	return pieces, changes, members, nil
 }
 
 // remove removes a member. A existingMembers one is removed whatever the version now
 // declares, so a label dropped from the file can come off; one not existingMembers
-// that the kind admits changes nothing; and one the kind refuses is a
+// that the kind allows changes nothing; and one the kind refuses is a
 // value refused, which is how a typo shows.
 func remove(wr write) ([]piece, []Change, *refusal) {
 	text := wr.value.(field.Scalar).Text
@@ -353,7 +353,7 @@ func remove(wr write) ([]piece, []Change, *refusal) {
 		for i, s := range h.Added {
 			observed[i] = s.Event
 		}
-		return []piece{fact{events.MemberRm{Field: name, Member: m, Observed: observed}}}, []Change{Removed{Who: wr.subject.At, Path: wr.path, Member: text}}, nil
+		return []piece{fact{events.MemberRm{Field: name, Member: m, Observed: observed}}}, []Change{Removed{TargetNode: wr.subject.At, Path: wr.path, Member: text}}, nil
 	}
 	if _, err := wr.decl.Kind.Parse(text); err != nil {
 		return nil, nil, refuse("value", "%s: %v", wr.path, err)
@@ -391,5 +391,5 @@ func comment(wr write) ([]piece, []Change, *refusal) {
 	if err != nil {
 		return nil, nil, refuse("value", "a comment: %v", err)
 	}
-	return []piece{newElement{events.CommentAdd{Body: events.SealPlain(text)}}}, []Change{Commented{Who: wr.subject.At, Path: wr.path}}, nil
+	return []piece{newElement{events.CommentAdd{Body: events.SealPlain(text)}}}, []Change{Commented{TargetNode: wr.subject.At, Path: wr.path}}, nil
 }

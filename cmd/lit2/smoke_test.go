@@ -158,7 +158,7 @@ func (sb sandbox) want(t *testing.T, dir string, status int, args ...string) str
 }
 
 // TestSmoke runs the built lit2 as a person would, outside any checkout
-// and inside two not yet minted, whose workspace drafts are not in force,
+// and inside two not yet minted, whose workspace drafts are not active,
 // one that does not parse and one that does; and once into a stdout whose
 // reader left, as `lit2 --help | head -0` leaves it, which only a process
 // whose fd 1 is that pipe can show: Go's runtime kills it by SIGPIPE
@@ -224,7 +224,7 @@ func TestSmoke(t *testing.T) {
 			t.Errorf("run %d exited %d and its line records %d", i, statuses[i], recorded[i])
 		}
 	}
-	// No run read a version: only an applied one is in force, never the
+	// No run read a version: only an applied one is active, never the
 	// draft beside it, and nothing stands in for none (architecture.md §3.15).
 	for i, c := range configs {
 		if c != nil {
@@ -294,8 +294,8 @@ func TestSmokeWorksATicket(t *testing.T) {
 }
 
 // TestSmokeAppliesTheWorkspace walks the ticket's done-when through real
-// git: init leaves a file whose blob is the version in force; an edit
-// leaves the old model in force with one line on the board, and is refused
+// git: init leaves a file whose blob is the version active; an edit
+// leaves the old model active with one line on the board, and is refused
 // until committed; once committed and applied the next command runs the
 // new model; a file that does not parse stops no command.
 func TestSmokeAppliesTheWorkspace(t *testing.T) {
@@ -310,8 +310,8 @@ func TestSmokeAppliesTheWorkspace(t *testing.T) {
 	}
 	lit(0, "admin", "init")
 	first := gittest.Git(t, dir, "hash-object", ".lit/workspace.toml")
-	if got := lit(0, "get", "/workspace"); !strings.Contains(got, first[:7]+" in force · .lit/workspace.toml matches") {
-		t.Errorf("the board after init: %q; want %s in force", got, first[:7])
+	if got := lit(0, "get", "/workspace"); !strings.Contains(got, first[:7]+" active · .lit/workspace.toml matches") {
+		t.Errorf("the board after init: %q; want %s active", got, first[:7])
 	}
 	if got := lit(0, "config", "status"); !strings.Contains(got, "in HEAD's history: no") {
 		t.Errorf("status before the file is committed:\n%s", got)
@@ -321,12 +321,12 @@ func TestSmokeAppliesTheWorkspace(t *testing.T) {
 	if got := lit(0, "config", "status"); !strings.Contains(got, "in HEAD's history: yes") {
 		t.Errorf("status once the file is committed:\n%s", got)
 	}
-	if got := lit(0, "config", "commit"); !strings.Contains(got, "is already in force") {
-		t.Errorf("committing the version in force: %q", got)
+	if got := lit(0, "config", "commit"); !strings.Contains(got, "is already active") {
+		t.Errorf("committing the version active: %q", got)
 	}
 	write(withIcebox)
-	if got := lit(0); !strings.Contains(got, first[:7]+" in force · .lit/workspace.toml differs (") || !strings.Contains(got, "unassigned · default_parent") {
-		t.Errorf("the board beside an edit, the default still in force:\n%s", got)
+	if got := lit(0); !strings.Contains(got, first[:7]+" active · .lit/workspace.toml differs (") || !strings.Contains(got, "unassigned · default_parent") {
+		t.Errorf("the board beside an edit, the default still active:\n%s", got)
 	}
 	lit(1, "config", "commit")
 	gittest.Git(t, dir, "commit", "-q", "-am", "icebox")
@@ -342,7 +342,7 @@ func TestSmokeAppliesTheWorkspace(t *testing.T) {
 		t.Errorf("a story moved into the new column reads %q", got)
 	}
 	write("prefix = [unclosed\n")
-	if got := lit(0); !strings.Contains(got, blob[:7]+" in force · .lit/workspace.toml differs (") {
+	if got := lit(0); !strings.Contains(got, blob[:7]+" active · .lit/workspace.toml differs (") {
 		t.Errorf("the board beside a file that does not parse:\n%s", got)
 	}
 }

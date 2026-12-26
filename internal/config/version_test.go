@@ -57,15 +57,15 @@ func TestReadReaderVersionRefusesWhatHasNoVersion(t *testing.T) {
 	}
 }
 
-// TestGateAdmitsByVersion: a gate of none admits any reader; a minimum admits
+// TestGateAllowsByVersion: a gate of none allows any reader; a minimum allows
 // a reader at or above it and refuses one below. A build between tags is past
 // the tag below it and short of the next, and a build before the first tag is
 // short of every release.
-func TestGateAdmitsByVersion(t *testing.T) {
+func TestGateAllowsByVersion(t *testing.T) {
 	cases := []struct {
 		gate   ReaderGate
 		stamp  string
-		admits bool
+		allows bool
 	}{
 		{NoGate{}, "v0.1.0", true},
 		{NoGate{}, "v0.0.0-20261111233357-fde3028a2d02+dirty", true},
@@ -76,8 +76,8 @@ func TestGateAdmitsByVersion(t *testing.T) {
 		{AtLeast{V: "v0.0.1"}, "v0.0.0-20261111233357-fde3028a2d02", false},
 	}
 	for _, c := range cases {
-		if got := admits(c.gate, reader(t, c.stamp)); got != c.admits {
-			t.Errorf("%#v admits %s = %v, want %v", c.gate, c.stamp, got, c.admits)
+		if got := allows(c.gate, reader(t, c.stamp)); got != c.allows {
+			t.Errorf("%#v allows %s = %v, want %v", c.gate, c.stamp, got, c.allows)
 		}
 	}
 }

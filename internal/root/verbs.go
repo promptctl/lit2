@@ -7,14 +7,14 @@ import (
 	"github.com/promptctl/lit2/internal/command"
 	"github.com/promptctl/lit2/internal/evaluate"
 	"github.com/promptctl/lit2/internal/events"
-	"github.com/promptctl/lit2/internal/fold"
 	"github.com/promptctl/lit2/internal/reason"
+	"github.com/promptctl/lit2/internal/replay"
 	"github.com/promptctl/lit2/internal/verbs"
 )
 
-// get is get's body: the paths read against the folded state.
-func (v inForce) get(ps []cli.PathText) cli.Outcome {
-	got := verbs.Get(v.world(v.folded.State), texts(ps))
+// get is get's body: the paths read against the replayed state.
+func (v activeWorkspace) get(ps []cli.PathText) cli.Outcome {
+	got := verbs.Get(v.world(v.replayed.State), texts(ps))
 	v.run.RecordVerbs(v.facts(verbs.Compiled{Operands: got.Operands}, false, nil))
 	if no, refused := got.Refusal(); refused {
 		return cli.Failed{Failure: refusal{no}}
@@ -23,12 +23,12 @@ func (v inForce) get(ps []cli.PathText) cli.Outcome {
 }
 
 // write is a write verb's body, §5 steps 5 and 6: compile every operand,
-// mint the drafts and judge them against the state they fold onto, and
+// mint the drafts and evaluate them against the state they replay onto, and
 // unless one is refused, there is nothing to write or the run is dry,
 // append them as one frame; then echo each change from that state, so a
 // write lands whole or not at all.
-func (v inForce) write(verb verbs.Verb, ops []verbs.Operand, flags cli.Flags) cli.Outcome {
-	c := verbs.Compile(v.world(v.folded.State), verb, ops, func() (string, error) {
+func (v activeWorkspace) write(verb verbs.Verb, ops []verbs.Operand, flags cli.Flags) cli.Outcome {
+	c := verbs.Compile(v.world(v.replayed.State), verb, ops, func() (string, error) {
 		b, err := io.ReadAll(v.p.In)
 		return string(b), err
 	})
@@ -39,7 +39,7 @@ func (v inForce) write(verb verbs.Verb, ops []verbs.Operand, flags cli.Flags) cl
 	if len(c.Drafts) == 0 {
 		v.run.RecordVerbs(v.facts(c, flags.DryRun, nil))
 		if flags.DryRun {
-			return written(io.WriteString(v.p.Out, verbs.Echo(v.world(v.folded.State), c, nil)))
+			return written(io.WriteString(v.p.Out, verbs.Echo(v.world(v.replayed.State), c, nil)))
 		}
 		return cli.Done{}
 	}
@@ -48,7 +48,7 @@ func (v inForce) write(verb verbs.Verb, ops []verbs.Operand, flags cli.Flags) cl
 		v.run.RecordVerbs(v.facts(c, flags.DryRun, nil))
 		return failed(err)
 	}
-	after, c, outcomes := verbs.Folded(v.p.Fold, v.world(v.folded.State), c, m.Events)
+	after, c, outcomes := verbs.ValidateEvents(v.p.Replay, v.world(v.replayed.State), c, m.Events)
 	v.run.Policy().Outcomes = command.PolicyOutcomes(m.Events, outcomes)
 	if no, refused := c.Refusal(); refused {
 		v.run.RecordVerbs(v.facts(c, flags.DryRun, nil))
@@ -68,12 +68,12 @@ func (v inForce) write(verb verbs.Verb, ops []verbs.Operand, flags cli.Flags) cl
 	return written(io.WriteString(v.p.Out, verbs.Echo(after, c, m.Events)))
 }
 
-func (v inForce) world(st fold.State) verbs.World {
-	return verbs.World{View: evaluate.Of(st, v.schema, v.now()), File: v.file, Me: v.id.Key.Principal()}
+func (v activeWorkspace) world(st replay.State) verbs.Context {
+	return verbs.Context{View: evaluate.Of(st, v.schema, v.now()), File: v.file, Me: v.id.Key.Principal()}
 }
 
 // facts is the verbs block of what a body did.
-func (v inForce) facts(c verbs.Compiled, dry bool, minted []events.Event) command.VerbsFacts {
+func (v activeWorkspace) facts(c verbs.Compiled, dry bool, minted []events.Event) command.VerbsFacts {
 	f := command.VerbsFacts{Drafts: len(c.Drafts), Kinds: map[string]int{}, DryRun: dry, Requirements: command.RequirementCounts(c.Tally)}
 	for _, o := range c.Operands {
 		switch o := o.(type) {
@@ -91,7 +91,7 @@ func (v inForce) facts(c verbs.Compiled, dry bool, minted []events.Event) comman
 	}
 	for _, d := range c.Drafts {
 		switch d := d.(type) {
-		case events.Act:
+		case events.Action:
 			count(d.Payload)
 		case events.CreateElement:
 			count(d.Payload)

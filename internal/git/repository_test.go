@@ -278,9 +278,9 @@ func TestRepositoryListsPackedAndLooseRefs(t *testing.T) {
 	}
 }
 
-// An object of a kind lit never writes, a tag, is NotLit, the refusal of
+// An object of a kind lit never writes, a tag, is InvalidObject, the refusal of
 // every object lit did not write, never a failure of another kind.
-func TestATagIsNotLit(t *testing.T) {
+func TestATagIsInvalidObject(t *testing.T) {
 	dir := filepath.Join(gittest.Physical(t), "repo")
 	repo := gittest.RepositoryAt(gittest.Runner(t), dir)
 	blob, err := gittest.Put(repo, []byte("x"))
@@ -288,8 +288,8 @@ func TestATagIsNotLit(t *testing.T) {
 		t.Fatal(err)
 	}
 	tag := gittest.ID(t, gittest.GitIn(t, dir, "object "+blob.String()+"\ntype blob\ntag t\ntagger t <t@t> 0 +0000\n\nt\n", "mktag"))
-	if _, err := repo.Commit(tag); !errors.As(err, new(git.NotLit)) || !errors.Is(err, git.ErrWrongKind) {
-		t.Errorf("reading a tag as a commit failed with %v; want NotLit, ErrWrongKind", err)
+	if _, err := repo.Commit(tag); !errors.As(err, new(git.InvalidObject)) || !errors.Is(err, git.ErrWrongKind) {
+		t.Errorf("reading a tag as a commit failed with %v; want InvalidObject, ErrWrongKind", err)
 	}
 	// the control: a commit lit wrote, in the same repository, reads
 	commit := gittest.PutCommit(t, repo, git.Commit{Tree: gittest.PutTree(t, repo, nil), Message: "m\n"})
@@ -559,15 +559,15 @@ func TestAnObjectLitDidNotWriteIsRefused(t *testing.T) {
 		t.Errorf("Tree(%s), lit's own, failed with %v", tree, err)
 	}
 	for _, c := range []string{foreign, child} {
-		if got, err := repo.Commit(gittest.ID(t, c)); !errors.Is(err, git.ErrForeignShape) || !errors.As(err, new(git.NotLit)) {
-			t.Errorf("Commit(%s) = %+v, %v; want NotLit, ErrForeignShape", c, got, err)
+		if got, err := repo.Commit(gittest.ID(t, c)); !errors.Is(err, git.ErrForeignShape) || !errors.As(err, new(git.InvalidObject)) {
+			t.Errorf("Commit(%s) = %+v, %v; want InvalidObject, ErrForeignShape", c, got, err)
 		}
 	}
 	exec := gittest.GitIn(t, dir, "100755 blob "+blob.String()+"\ta\x00", "mktree", "-z")
 	twice := gittest.GitIn(t, dir, "100644 blob "+blob.String()+"\ta\x00100644 blob "+blob.String()+"\ta\x00", "mktree", "-z")
 	for _, tr := range []string{exec, twice} {
-		if got, err := repo.Tree(gittest.ID(t, tr)); !errors.Is(err, git.ErrForeignShape) || !errors.As(err, new(git.NotLit)) {
-			t.Errorf("Tree(%s) = %v, %v; want NotLit, ErrForeignShape", tr, got, err)
+		if got, err := repo.Tree(gittest.ID(t, tr)); !errors.Is(err, git.ErrForeignShape) || !errors.As(err, new(git.InvalidObject)) {
+			t.Errorf("Tree(%s) = %v, %v; want InvalidObject, ErrForeignShape", tr, got, err)
 		}
 	}
 }

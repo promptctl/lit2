@@ -51,28 +51,24 @@ func (a Atom) Op() Op { return a.op }
 // named in a refusal and on a read.
 func (a Atom) String() string { return a.src }
 
-// Truth is whether an atom holds on an item.
-type Truth bool
-
 // Found is what an item holds at a path: its values, one for a scalar and
 // many for a list. Nothing stored is an empty Found, which is absence.
 type Found []string
 
-// Holds evaluates an atom over what the item holds at its path, whose field
-// is of kind k. This is the one evaluation of an atom: a requirement and a
-// selector both reach it `[LAW:single-enforcer]`.
-func (a Atom) Holds(k Kind, f Found) Truth {
+// Matches reports whether the atom matches the values f stored for a field
+// of kind k. Both requirements and selectors evaluate atoms here `[LAW:single-enforcer]`.
+func (a Atom) Matches(k Kind, f Found) bool {
 	switch op := a.op.(type) {
 	case Present:
-		return Truth(len(f) > 0)
+		return (len(f) > 0)
 	case Absent:
-		return Truth(len(f) == 0)
+		return (len(f) == 0)
 	case Equals:
-		return Truth(contains(f, oneOf(k, op.Values)))
+		return (contains(f, oneOf(k, op.Values)))
 	case NotEquals:
-		return !Truth(contains(f, oneOf(k, op.Values)))
+		return !(contains(f, oneOf(k, op.Values)))
 	case Matches:
-		return Truth(contains(f, op.Re.MatchString))
+		return (contains(f, op.Re.MatchString))
 	}
 	panic(fmt.Sprintf("field: %T is not an Op", a.op))
 }

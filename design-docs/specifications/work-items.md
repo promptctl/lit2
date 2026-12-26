@@ -24,7 +24,7 @@ Three questions about any path are separate:
 1. **Who may write it**: checked against the principal's `(verb, glob,
    binding)` capabilities (`specifications/access.md`, "Capabilities and
    roles").
-2. **Storage vs derivation**: stored from events, or derived by `fold` or
+2. **Storage vs derivation**: stored from events, or derived by `replay` or
    `evaluate`.
 3. **When a write takes effect (settlement)**:
    - **Immediate**: work items, comments, checklists, lanes and claims mint
@@ -116,10 +116,9 @@ An item's fields are the rows of the field table
 fields the engine exposes and the fields the workspace file declares per
 level.
 
-**Built-in prose fields.** Every work item carries `title` and `description`
-(there is no `prompt` field; `description` holds the full brief for whoever
-works the item). "Body" is the general word for prose content: an item's
-`description` is its body, and a comment node carries only `body`.
+**Built-in text fields.** Every work item carries `title` and `description`
+(there is no separate `prompt` field; `description` holds the full specification
+for working the item). Comment nodes carry `body`.
 
 **Declared fields.** A declared field on a level has a name, a kind and the
 kind's parameters:
@@ -143,7 +142,7 @@ where = "(description labels=ready)"
 
 The stored kinds are:
 
-- `text`: enveloped prose, sealed under the item's `tier` like `title` and
+- `text`: encrypted text wrapped in an envelope under the item's `tier`, like `title` and
   `description` (`specifications/access.md`, "Tiers and envelopes");
 - `number`, `date`, `enum` with its `values`, and `pattern` with its regular
   expression: structural plaintext scalars.
@@ -152,8 +151,8 @@ The derived kind is:
 
 - `check`: a derived predicate computed by `evaluate` from its `where`
   selector, evaluating to `pass`, `fail`, or `unknown (tier <name>)` when a
-  prose-content atom in `where` cannot be decrypted
-  (`specifications/columns-and-requirements.md`, "The atoms"). It uses standard
+  text-content atom in `where` cannot be decrypted
+  (`specifications/columns-and-requirements.md`, "Selector atoms"). It uses standard
   field syntax: `get x/ready` reads it, a selector or column requirement tests
   `ready=pass`, and a gate refusal unpacks the unmet atoms of its `where`.
   `Parse` checks that `check` fields' `where` references form a directed
@@ -250,10 +249,11 @@ abandoned and why.
   entries whose text it knows keep their id and state, new text is added, and
   vanished text is abandoned.
 
-The fold merges per entry, and a final state wins over `pending`. No event per
-check enters history beyond the entry events themselves; the item's
-transitions carry the counts. The checklist exposes `checklist/pending`, its
-count of pending entries, so a column that requires `checklist/pending=0` on
-entry refuses to finish an item with pending checklist entries and names them.
-The default profile declares no such requirement. Entry text is prose and an
-envelope; the `set` diff matches entries on the envelope's commitment.
+Replay merges per entry, and a final state (`done` or `abandoned`) wins over
+`pending`. No extra event enters history beyond the checklist entry events
+themselves; item transitions record the summary counts. The checklist exposes
+`checklist/pending`, its count of pending entries, so a column that requires
+`checklist/pending=0` on entry refuses to close an item with pending checklist
+entries and lists them. The default profile declares no such requirement. Entry
+text is stored in an encrypted text envelope; the `set` diff matches entries by
+envelope commitment.

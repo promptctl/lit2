@@ -3,7 +3,7 @@ package events
 import "fmt"
 
 // part is one field a decoder reads: the identity a refusal names, so a
-// test names a refusal by a constant and never by its prose, and a
+// test names a refusal by a constant and never by its text, and a
 // field's one spelling is its constant's name `[LAW:one-source-of-truth]`.
 // Which member, which role or how many bytes is the wrap site's to report,
 // never the identity's.
@@ -54,7 +54,7 @@ const (
 	partObjectFormat
 	partObjectHash
 
-	// an event id, stored and in a founding file
+	// an event id, stored and in an initial-enrollment file
 	partEventID
 	partEventIDText
 
@@ -70,7 +70,7 @@ const (
 	partCiphertext
 
 	// a value and its forms
-	partProse
+	partEnvelopedText
 	partPlain
 
 	// a placement and its forms
@@ -117,7 +117,7 @@ var partNames = [parts]string{
 	partEventID: "event id", partEventIDText: "event id's text before its line ending",
 	partEnvelope: "envelope", partPlaintext: "plaintext form", partSealed: "sealed form", partCommitment: "commitment",
 	partText: "text", partTier: "tier", partEpoch: "epoch", partNonce: "nonce", partCiphertext: "ciphertext",
-	partProse: "prose form", partPlain: "plain form",
+	partEnvelopedText: "enveloped text form", partPlain: "plain form",
 	partPlacement: "placement", partLevel: "level", partParent: "parent",
 	partFrom: "from", partTo: "to", partField: "field", partValue: "value", partBase: "base policy",
 	partMember: "member", partThreshold: "threshold", partVersion: "version", partBlob: "blob",

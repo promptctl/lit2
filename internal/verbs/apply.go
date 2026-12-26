@@ -11,47 +11,47 @@ import (
 	"github.com/promptctl/lit2/internal/evaluate"
 	"github.com/promptctl/lit2/internal/events"
 	"github.com/promptctl/lit2/internal/files"
-	"github.com/promptctl/lit2/internal/fold"
 	"github.com/promptctl/lit2/internal/git"
 	"github.com/promptctl/lit2/internal/reason"
+	"github.com/promptctl/lit2/internal/replay"
 )
 
-// Admit judges applying version, in the code repository's object format f,
+// ValidateWorkspace evaluates applying version, in the code repository's object format f,
 // to st: it parses under running, then passes CheckApply against every
 // live version, and returns the apply draft naming every live apply in Replaces,
 // resolving any contending versions (§3.15). It is the single validator for
 // apply, whether init applies version one, `config commit` the committed
 // file, or a later promote a sandbox's last draft. Every fault comes in one
 // refusal, none overridable.
-func Admit(st fold.State, version []byte, f git.ObjectFormat, running config.ReaderVersion) (events.Act, error) {
+func ValidateWorkspace(st replay.State, version []byte, f git.ObjectFormat, running config.ReaderVersion) (events.Action, error) {
 	next, err := config.Load(version, running)
 	if err != nil {
-		return events.Act{}, VersionRefused{Refused: err.(*config.Refused)}
+		return events.Action{}, VersionRefused{Refused: err.(*config.Refused)}
 	}
 	var live []config.Schema
 	var replaces []events.EventID
 	switch w := st.Workspace().(type) {
-	case fold.NoVersion:
-	case fold.InForce:
+	case replay.NoVersion:
+	case replay.ActiveVersion:
 		replaces = w.Live
 		for _, v := range liveVersions(w) {
 			l, err := config.Load(v.Bytes, running)
 			if err != nil {
-				return events.Act{}, Unreadable{Blob: v.Blob, Err: err}
+				return events.Action{}, Unreadable{Blob: v.Blob, Err: err}
 			}
 			live = append(live, l)
 		}
 	}
 	if faults := evaluate.CheckApply(st, live, next); len(faults) > 0 {
-		return events.Act{}, VersionRefused{Refused: &config.Refused{Source: "the workspace version", Refusals: faults}}
+		return events.Action{}, VersionRefused{Refused: &config.Refused{Source: "the workspace version", Refusals: faults}}
 	}
-	return events.Act{About: events.Root{}, Payload: events.NewWorkspaceApply(version, f, replaces)}, nil
+	return events.Action{Target: events.Root{}, Payload: events.NewWorkspaceApply(version, f, replaces)}, nil
 }
 
 // liveVersions is the active version and each contending one; the live
 // applies that agree with the active version are its bytes.
-func liveVersions(w fold.InForce) []fold.Version {
-	return append([]fold.Version{w.Active}, w.Contending...)
+func liveVersions(w replay.ActiveVersion) []replay.Version {
+	return append([]replay.Version{w.Active}, w.Contending...)
 }
 
 // VersionRefused is a version the check refuses: every fault, keyed.
@@ -117,20 +117,20 @@ func LitPath(n files.Name) string { return path.Join(litDir.String(), n.String()
 func WorkspacePath() string { return LitPath(workspaceFile) }
 
 // workspace is the root's workspace row: its one line.
-func workspace(w World, _ address.Node) ([]string, error) {
+func workspace(w Context, _ address.Node) ([]string, error) {
 	return []string{Workspace(w.State(), w.File)}, nil
 }
 
-// Workspace is the one line on the version in force: its blob, whether the
+// Workspace is the one line on the version active: its blob, whether the
 // file matches it, and every version contending with it. It is the one
 // place drift is reported, on the board and by config status; no other command
 // mentions it.
-func Workspace(st fold.State, f File) string {
-	in, ok := st.Workspace().(fold.InForce)
+func Workspace(st replay.State, f File) string {
+	in, ok := st.Workspace().(replay.ActiveVersion)
 	if !ok {
-		return fmt.Sprintf("no version in force: lit2 %s applies one", commandname.Commit())
+		return fmt.Sprintf("no active workspace version: run lit2 %s to apply one", commandname.Commit())
 	}
-	parts := []string{short(in.Active.Blob) + " in force", WorkspacePath() + " " + fileState(in.Active.Blob, f)}
+	parts := []string{short(in.Active.Blob) + " active", WorkspacePath() + " " + fileState(in.Active.Blob, f)}
 	for _, c := range in.Contending {
 		parts = append(parts, fmt.Sprintf("contended by %s, by %s: lit2 %s resolves", short(c.Blob), writer(c.Stamp.By), commandname.Commit()))
 	}

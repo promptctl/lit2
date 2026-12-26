@@ -1,12 +1,10 @@
-// Package root is the composition root, the one place the outside world
-// enters lit2.
+// Package root is the composition root that wires external I/O, clock,
+// entropy, identity, and storage into lit2 command execution.
 //
-// It sits beside the stack (architecture.md §6): the one place a store is
-// opened and the clock, entropy, the writer identity, the principal's key
-// and the agent label are read. Main reads the world into a Process once;
-// Run is the dispatcher every invocation passes through, in the order of §5.
-// Tests enter through NewHarness, running the same Run over a fixed clock, seeded
-// entropy, a fixed writer, and in-memory fakes.
+// Main constructs a Process from the OS environment, and Run dispatches every
+// CLI invocation through it. Tests enter through NewHarness, exercising the
+// identical Run pipeline over a deterministic clock, seeded entropy, a fixed
+// writer identity, and in-memory fakes.
 package root
 
 import (
@@ -21,9 +19,9 @@ import (
 	"github.com/promptctl/lit2/internal/commandname"
 	"github.com/promptctl/lit2/internal/config"
 	"github.com/promptctl/lit2/internal/files"
-	"github.com/promptctl/lit2/internal/fold"
 	"github.com/promptctl/lit2/internal/git"
 	"github.com/promptctl/lit2/internal/reason"
+	"github.com/promptctl/lit2/internal/replay"
 	"github.com/promptctl/lit2/internal/store"
 	"github.com/promptctl/lit2/internal/verbs"
 )
@@ -45,7 +43,7 @@ type Process struct {
 	// Stores is the ports of a checkout's clone's store, every writer's.
 	Stores func(git.Checkout) store.Ports
 	// WorkTree is the files of a checkout's work tree's .lit directory,
-	// read for workspace.toml and founding and written only by init,
+	// read for workspace.toml and initial enrollment and written only by init,
 	// creating them.
 	WorkTree func(git.Checkout) files.Files
 	// Code is a checkout's code repository, read for the blob HEAD holds
@@ -54,14 +52,14 @@ type Process struct {
 	// Git is the record of each git process the invocation ran, for the
 	// command's event.
 	Git      func() []git.Spawn
-	Fold     fold.Env
+	Replay   replay.Env
 	Reader   config.ReaderVersion
 	Commands command.Sink
 	// IdentityFiles is a checkout's two identity directories, which admin
 	// init mints into.
 	IdentityFiles func(git.Checkout) (shared, private files.Files)
-	// Pin is the files of a checkout's clone's founding pin, which admin
-	// init writes once and every fold of the clone is seeded by.
+	// Pin is the files of a checkout's clone's initial-enrollment pin, which admin
+	// init writes once and every replay of the clone is seeded by.
 	Pin      func(git.Checkout) files.Files
 	In       io.Reader
 	Out, Err io.Writer
@@ -79,7 +77,7 @@ func Run(p Process, args []string) int {
 	case command.Unrecorded:
 		// [LAW:no-silent-failure] exception: the run is unrecorded, and its
 		// exit code reports that regardless of whether stderr accepts the write.
-		_ = writeStderr(p.Err, e.ErrorOutput+fmt.Sprintf("lit2: unrecorded: %v\n%s", e.Broke, e.Broke.Stack()))
+		_ = writeStderr(p.Err, e.ErrorOutput+fmt.Sprintf("lit2: unrecorded: %v\n%s", e.Cause, e.Cause.Stack()))
 		return cli.Unrecorded
 	}
 	panic("root: an Ended that is neither Recorded nor Unrecorded")
@@ -157,7 +155,7 @@ func invoke(p Process, parseFn func() (cli.Summary, func(body) cli.Outcome)) com
 			// a scan that panics is a fact of the scan, so the outcome, and
 			// the judgement of the writes, stand
 			at.Stored().Temps = command.Caught(func() []command.Leftovers { return leftovers(p, at.Place()) }, func(broke command.Internal) []command.Leftovers {
-				return []command.Leftovers{command.TempsScanBroke{Broke: broke}}
+				return []command.Leftovers{command.TempsScanPanicked{Cause: broke}}
 			})
 			return durable(*at.Stored(), o)
 		},
@@ -212,7 +210,7 @@ func (r body) now() time.Time { return r.run.Started() }
 func (r body) writes() writes { return writes{stored: r.run.Stored()} }
 
 // dispatch binds each command to its body. Every verb runs the steps of §5
-// in order on every call: open and fold, the version in force loaded, then
+// in order on every call: open and replay, the version active loaded, then
 // its own body. Only the unbuilt row names the command it runs, and by
 // the parsed summary; user-facing messages referencing commands
 // reads commandname.
@@ -221,13 +219,13 @@ func dispatch(r body, commands cli.Commands, p cli.Parsed) cli.Outcome {
 	case cli.Help:
 		return written(io.WriteString(r.p.Out, cli.HelpText(commands, r.fields())))
 	case cli.Get:
-		return r.verb(func(v inForce) cli.Outcome { return v.get(c.Paths()) })
+		return r.verb(func(v activeWorkspace) cli.Outcome { return v.get(c.Paths()) })
 	case cli.Set:
-		return r.verb(func(v inForce) cli.Outcome { return v.write(verbs.Set, pairs(c.Pairs()), c.Flags()) })
+		return r.verb(func(v activeWorkspace) cli.Outcome { return v.write(verbs.Set, pairs(c.Pairs()), c.Flags()) })
 	case cli.Add:
-		return r.verb(func(v inForce) cli.Outcome { return v.write(verbs.Add, pairs(c.Pairs()), c.Flags()) })
+		return r.verb(func(v activeWorkspace) cli.Outcome { return v.write(verbs.Add, pairs(c.Pairs()), c.Flags()) })
 	case cli.Rm:
-		return r.verb(func(v inForce) cli.Outcome { return v.write(verbs.Rm, paths(c.Paths()), c.Flags()) })
+		return r.verb(func(v activeWorkspace) cli.Outcome { return v.write(verbs.Rm, paths(c.Paths()), c.Flags()) })
 	case cli.Init:
 		return r.init()
 	case cli.Sync:
@@ -266,14 +264,14 @@ func failed(err error) cli.Outcome {
 	if errors.As(err, &f) {
 		return cli.Failed{Failure: f}
 	}
-	return cli.Failed{Failure: command.Broke(err)}
+	return cli.Failed{Failure: command.NewInternalError(err)}
 }
 
 // notBuilt ends a row whose body is not in this binary yet, naming ticket,
 // the ticket that builds it (D14). Once the last body is bound it is
 // unused, and the lint forces its deletion.
 func notBuilt(verb commandname.Name, ticket string) cli.Outcome {
-	return cli.Failed{Failure: command.Broke(fmt.Errorf("%w: lit2 %s is not built in this binary; %s builds it", errNotBuilt, verb, ticket))}
+	return cli.Failed{Failure: command.NewInternalError(fmt.Errorf("%w: lit2 %s is not built in this binary; %s builds it", errNotBuilt, verb, ticket))}
 }
 
 // errNotBuilt is a row whose body this binary does not hold.

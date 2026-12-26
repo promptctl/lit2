@@ -6,13 +6,13 @@ import (
 	"slices"
 
 	"github.com/promptctl/lit2/internal/files"
-	"github.com/promptctl/lit2/internal/fold"
+	"github.com/promptctl/lit2/internal/replay"
 	"github.com/promptctl/lit2/internal/store"
 )
 
-// StoreFacts is what the store's steps, and the folds over what they read,
+// StoreFacts is what the store's steps, and the replays over what they read,
 // returned during one invocation, in the order they ran. Neither the store
-// nor the fold emits anything itself: their results carry their facts, and
+// nor the replay emits anything itself: their results carry their facts, and
 // the body that called them hands them here, so the event keeps one
 // emitter `[LAW:single-enforcer]`. A step that did not run left nothing,
 // and a fresh store's heads are a block of zeros `[LAW:nothing-unseen]`.
@@ -21,7 +21,7 @@ import (
 type StoreFacts struct {
 	Heads     []store.Heads
 	Reads     []store.Scanned
-	Folds     []fold.FoldFacts
+	Replays   []replay.ReplayFacts
 	Appends   []store.Appending
 	Publishes []store.Publishing
 	Creates   []Creation
@@ -34,7 +34,7 @@ type StoreFacts struct {
 // every command until a create reaps them `[LAW:no-silent-failure]`. A
 // directory is scanned, its temps none or some, or not scanned, and why,
 // so a directory with no temp is never reported as one nobody looked in; a
-// scan that panicked is TempsScanBroke.
+// scan that panicked is TempsScanPanicked.
 //
 //sumtype:decl
 type Leftovers interface{ leftovers() }
@@ -53,13 +53,13 @@ type TempsNotScanned struct {
 	Why error
 }
 
-// TempsScanBroke is a scan that panicked, Broke, so no directory's temps
+// TempsScanPanicked is a scan that panicked, Broke, so no directory's temps
 // are known, those it had listed before the panic included.
-type TempsScanBroke struct{ Broke Internal }
+type TempsScanPanicked struct{ Cause Internal }
 
-func (TempsScanned) leftovers()    {}
-func (TempsNotScanned) leftovers() {}
-func (TempsScanBroke) leftovers()  {}
+func (TempsScanned) leftovers()      {}
+func (TempsNotScanned) leftovers()   {}
+func (TempsScanPanicked) leftovers() {}
 
 // Creation is one create-once a command ran: the file's path, and what
 // the create did, which a durable write and one whose sync failed report
@@ -323,8 +323,8 @@ func tempsOf(l Leftovers) (row tempsRow) {
 		row = scannedLine{Dir: l.Dir, Scan: "scanned", Temps: append([]string{}, l.Temps...)}
 	case TempsNotScanned:
 		row = notScannedLine{Dir: l.Dir, Scan: "not_scanned", Error: l.Why.Error()}
-	case TempsScanBroke:
-		row = scanBrokeLine{Scan: "broke", Error: l.Broke.Error(), Stack: string(l.Broke.Stack())}
+	case TempsScanPanicked:
+		row = scanBrokeLine{Scan: "broke", Error: l.Cause.Error(), Stack: string(l.Cause.Stack())}
 	}
 	return row
 }

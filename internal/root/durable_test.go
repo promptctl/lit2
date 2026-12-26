@@ -15,8 +15,8 @@ import (
 	"github.com/promptctl/lit2/internal/events"
 	"github.com/promptctl/lit2/internal/files"
 	"github.com/promptctl/lit2/internal/files/filestest"
-	"github.com/promptctl/lit2/internal/fold"
 	"github.com/promptctl/lit2/internal/git"
+	"github.com/promptctl/lit2/internal/replay"
 	"github.com/promptctl/lit2/internal/store"
 	"github.com/promptctl/lit2/internal/verbs"
 )
@@ -59,20 +59,20 @@ func landedNotDurable(e command.Event) bool {
 
 func TestUnsyncedFrameIsWrittenAndReportedNotDurable(t *testing.T) {
 	s := unsynced(t, filestest.Faults{Append: errSync})
-	t.Run("admin init's founding frame keeps its pin and names it in the founding file", func(t *testing.T) {
+	t.Run("admin init's initial-enrollment frame keeps its pin and writes the initial-enrollment file", func(t *testing.T) {
 		r := s.lit("admin", "init")
 		notDurableRun(t, r, "a frame of")
 		if strings.Contains(r.err, "remove") || !landedNotDurable(r.event) {
 			t.Errorf("init's stderr is %q and its appends %+v; want no advice to remove the pin, and the frame landed, not durable", r.err, r.event.Store.Appends)
 		}
 		pinnedTo, err := pinned(s.h.Process.Pin(git.Checkout{}))
-		named, ferr := foundingFileIn(s.h.Tree)
+		named, ferr := initialEnrollmentFileIn(s.h.Tree)
 		if err != nil || ferr != nil || !reflect.DeepEqual(pinnedTo, named) {
-			t.Fatalf("the pin names %v, %v and the founding file %v, %v; want both, one founding", pinnedTo, err, named, ferr)
+			t.Fatalf("the pin names %v, %v and the initial-enrollment file %v, %v; want both matching", pinnedTo, err, named, ferr)
 		}
-		f, founded := pinnedTo.(fold.FoundedBy)
-		if !founded || !strings.Contains(r.out, "founding "+f.Enrollment.String()+" named in") {
-			t.Errorf("init printed %q; want the founding it pinned, %v, reported", r.out, pinnedTo)
+		f, hasPin := pinnedTo.(replay.PinnedEnrollment)
+		if !hasPin || !strings.Contains(r.out, "initial enrollment "+f.Enrollment.String()+" written to") {
+			t.Errorf("init printed %q; want the initial enrollment it pinned, %v, reported", r.out, pinnedTo)
 		}
 	})
 	t.Run("a verb's frame is echoed, then fails durability, and is in the store once", func(t *testing.T) {
@@ -159,12 +159,12 @@ func TestAWorkTreeFileWhoseSyncFailedEndsInitNotDurable(t *testing.T) {
 		return filestest.NotDurable(tree, filestest.Faults{CreateOnce: errSync})
 	}
 	r := s.lit("admin", "init")
-	notDurableRun(t, r, filepath.Join(harnessCheckout.WorkTree, foundingPath()))
+	notDurableRun(t, r, filepath.Join(harnessCheckout.WorkTree, initialEnrollmentPath()))
 	if !strings.Contains(r.err, filepath.Join(harnessCheckout.WorkTree, verbs.WorkspacePath())) || !strings.Contains(r.err, "cannot be confirmed") || strings.Contains(r.err, "again syncs") {
 		t.Errorf("init's stderr is %q; want the workspace file named too, reported unconfirmed, and no rerun claimed to sync it", r.err)
 	}
-	if named, err := foundingFileIn(tree); err != nil || !strings.Contains(r.out, "applied as version one") {
-		t.Errorf("the founding file names %v, %v, and init printed %q; want it written, and version one applied", named, err, r.out)
+	if named, err := initialEnrollmentFileIn(tree); err != nil || !strings.Contains(r.out, "applied as version one") {
+		t.Errorf("the initial-enrollment file names %v, %v, and init printed %q; want it written, and version one applied", named, err, r.out)
 	}
 }
 
@@ -180,7 +180,7 @@ var (
 // was and whatever failure the run ended in first.
 func TestANotDurableRunsChainHoldsEachSyncsError(t *testing.T) {
 	w := writes{stored: &command.StoreFacts{}}
-	w.created(command.Creation{Path: "/harness/.lit/founding", Placing: files.PlacedNotDurable{Why: fmt.Errorf("syncing: %w", syscall.EIO)}})
+	w.created(command.Creation{Path: "/harness/.lit/initial-enrollment", Placing: files.PlacedNotDurable{Why: fmt.Errorf("syncing: %w", syscall.EIO)}})
 	if err := w.appended(store.AppendedNotDurable{Written: store.Written{Records: 1}, Log: store.LogLookedUp{}, Why: syscall.ENOSPC}); err != nil {
 		t.Fatal(err)
 	}
@@ -211,7 +211,7 @@ func TestFailedAppendIncludesLogSyncFailure(t *testing.T) {
 	}
 }
 
-// A body that panics still ends: its writes' durability is judged, and a
+// A body that panics still ends: its writes' durability is evaluated, and a
 // temps scan that panics in turn is errOut as a scan that broke, never an
 // empty scan read as nothing left, and never in place of the body's panic.
 func TestAPanickingBodyStillEnds(t *testing.T) {
@@ -226,7 +226,7 @@ func TestAPanickingBodyStillEnds(t *testing.T) {
 	if len(r.event.Store.Temps) != 1 {
 		t.Fatalf("the panicking run's temps are %#v; want the scan that broke", r.event.Store.Temps)
 	}
-	if broke, isBroke := r.event.Store.Temps[0].(command.TempsScanBroke); !isBroke || !strings.Contains(broke.Broke.Error(), "the work tree is gone") || len(broke.Broke.Stack()) == 0 {
+	if broke, isBroke := r.event.Store.Temps[0].(command.TempsScanPanicked); !isBroke || !strings.Contains(broke.Cause.Error(), "the work tree is gone") || len(broke.Cause.Stack()) == 0 {
 		t.Errorf("the panicking run's temps are %#v; want the scan that broke, with its panic", r.event.Store.Temps)
 	}
 }
@@ -240,7 +240,7 @@ func TestEveryWriteWhoseSyncFailedEndsTheRunNotDurable(t *testing.T) {
 		s.h.Process.IdentityFiles = func(git.Checkout) (files.Files, files.Files) { return shared, private }
 		notDurableRun(t, s.lit("admin", "init"), command.PathOf(command.IDFile{}, harnessCheckout))
 	})
-	t.Run("the founding pin", func(t *testing.T) {
+	t.Run("the initial-enrollment pin", func(t *testing.T) {
 		s := unsynced(t, filestest.Faults{})
 		pins := filestest.NotDurable(files.NewMemory(pinDir(harnessCheckout)), filestest.Faults{CreateOnce: errSync})
 		s.h.Process.Pin = func(git.Checkout) files.Files { return pins }

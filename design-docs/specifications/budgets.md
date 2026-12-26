@@ -27,7 +27,7 @@ stores rather than uniform random events.
 
 - **Depth corpus.** A store shaped like the reference fleet's largest, at
   ten times its event count, preserving its event-type mix, rank-intent
-  density and prose sizes. The command budgets run against it on a machine
+  density and text field sizes. The command budgets run against it on a machine
   concurrently running the breadth fleet's background sync load, so command
   latency is measured under both axes at once. The per-store storage rows
   run against it too.
@@ -45,8 +45,8 @@ inclusive of all components.
 | operation | target | notes |
 |---|---|---|
 | any command, warm cache | < 300 ms | p95; the everyday case |
-| any command, cold cache (incremental fold from the snapshot) | < 1 s | |
-| full refold from genesis | < 1 s | a fold-version bump can put it inside any command; sets the bar for the codec and the snapshot |
+| any command, cold cache (incremental replay from snapshot) | < 1 s | |
+| full replay from initial enrollment | < 1 s | a replay-version bump can trigger this on any command; sets the bar for the wire codec and snapshot |
 | first-adopt verification compute | < 1 s | the riskiest target: adoption verifies the full history |
 | staleness check (read all writer ref heads) | < 20 ms | a component inside the command ceilings, not an addition to them |
 | background receive, per occasion | ≤ 1 CPU-second | |

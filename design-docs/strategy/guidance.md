@@ -15,7 +15,7 @@ instruction.
 
 ## Guiding policy
 
-Guidance is prose lit prints at a point in an agent's work, so the agent
+Guidance is advisory text `lit2` prints at a point in an agent's work, so the agent
 reads it when it applies. lit defines the hook events; the text at each is
 workspace data, carried by handlers (`strategy/process.md`). Guidance is
 always advisory: an invariant is a requirement, refused with its reason, and

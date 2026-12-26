@@ -5,11 +5,11 @@ import (
 	"testing"
 )
 
-// TestHoldsComparesAsTheKindWrites: an item stores a value in its kind's
+// TestMatchesComparesCanonicalKindValues: an item stores a value in its kind's
 // canonical form, so a test's value meets it however the test spelled it.
-func TestHoldsComparesAsTheKindWrites(t *testing.T) {
+func TestMatchesComparesCanonicalKindValues(t *testing.T) {
 	stored := Found{"1"}
-	for atom, want := range map[string]Truth{
+	for atom, want := range map[string]bool{
 		"est=1.0":  true,
 		"est=01":   true,
 		"est!=1.0": false,
@@ -20,7 +20,7 @@ func TestHoldsComparesAsTheKindWrites(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := a.Holds(Number{}, stored); got != want {
+		if got := a.Matches(Number{}, stored); got != want {
 			t.Errorf("%s holds %v against a number field storing 1, want %v", atom, got, want)
 		}
 	}

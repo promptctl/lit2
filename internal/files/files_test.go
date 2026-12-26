@@ -25,11 +25,11 @@ func notPlaced(t *testing.T, p files.Placing) error {
 }
 
 func TestANameIsOneElementOfItsDirectory(t *testing.T) {
-	if n, err := files.NameOf("founding"); err != nil || n.String() != "founding" {
-		t.Fatalf("NameOf(founding) = %v, %v; want the name", n, err)
+	if n, err := files.NameOf("initial-enrollment"); err != nil || n.String() != "initial-enrollment" {
+		t.Fatalf("NameOf(initial-enrollment) = %v, %v; want the name", n, err)
 	}
 	// each differs from the control in the one respect refused
-	for _, s := range []string{"", ".", "..", "a/b", "../founding", `a\b`, "a\x00b", ".tmp-a"} {
+	for _, s := range []string{"", ".", "..", "a/b", "../initial-enrollment", `a\b`, "a\x00b", ".tmp-a"} {
 		if n, err := files.NameOf(s); !errors.Is(err, files.ErrNotAName) {
 			t.Errorf("NameOf(%q) = %v, %v; want ErrNotAName", s, n, err)
 		}

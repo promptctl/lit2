@@ -11,9 +11,9 @@ import (
 	"github.com/promptctl/lit2/internal/config"
 	"github.com/promptctl/lit2/internal/evaluate"
 	"github.com/promptctl/lit2/internal/events"
-	"github.com/promptctl/lit2/internal/fold"
-	"github.com/promptctl/lit2/internal/fold/foldtest"
 	"github.com/promptctl/lit2/internal/git"
+	"github.com/promptctl/lit2/internal/replay"
+	"github.com/promptctl/lit2/internal/replay/replaytest"
 	"github.com/promptctl/lit2/internal/store"
 	"github.com/promptctl/lit2/internal/verbs"
 )
@@ -26,13 +26,13 @@ func must[T any](v T, err error) T {
 }
 
 var (
-	registry = fold.NewRegistry(fold.FirstFacts()...)
-	env      = must(fold.NewEnv(registry, events.NewSuites(events.Ed25519()), 1))
+	registry = replay.NewRegistry(replay.BuiltinKinds()...)
+	env      = must(replay.NewEnv(registry, events.NewSuites(events.Ed25519()), 1))
 	key      = must(events.NewKey(bytes.NewReader(bytes.Repeat([]byte{1}, 32))))
-	// founded is a store key founded, the state every test writes onto
-	founded = foldtest.Enrolled(env, key.Signer())
-	running = must(config.ReadReaderVersion("v0.4.0"))
-	ref     = must(git.ParseObjectID(git.SHA1, "2e65efe2a145dda7ee51d1741299f848e5bf752e"))
+	// baseState is a store key baseState, the state every test writes onto
+	baseState = replaytest.ActivePolicy(env, key.Signer())
+	running   = must(config.ReadReaderVersion("v0.4.0"))
+	ref       = must(git.ParseObjectID(git.SHA1, "2e65efe2a145dda7ee51d1741299f848e5bf752e"))
 
 	// one and two are two checkouts writing one store
 	one, two = store.CheckoutID{1}, store.CheckoutID{2}
@@ -69,7 +69,7 @@ terminal = true
 type book struct {
 	t       *testing.T
 	schema  config.Schema
-	st      fold.State
+	st      replay.State
 	entropy *rand.ChaCha8
 	created events.ItemID // the last item a command created
 }
@@ -80,15 +80,15 @@ func newBook(t *testing.T, toml string) *book {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &book{t: t, schema: s, st: founded, entropy: rand.NewChaCha8([32]byte{'v'})}
+	return &book{t: t, schema: s, st: baseState, entropy: rand.NewChaCha8([32]byte{'v'})}
 }
 
-func (b *book) world(st fold.State) verbs.World {
-	return verbs.World{View: evaluate.Of(st, b.schema, time.Date(2026, time.November, 17, 9, 0, 0, 0, time.UTC)), Me: key.Principal()}
+func (b *book) world(st replay.State) verbs.Context {
+	return verbs.Context{View: evaluate.Of(st, b.schema, time.Date(2026, time.November, 17, 9, 0, 0, 0, time.UTC)), Me: key.Principal()}
 }
 
-// mint mints ds as w, having read seen, and folds them onto the book.
-func (b *book) mint(w store.CheckoutID, seen fold.State, ds []events.Draft) []events.Event {
+// mint mints ds as w, having read seen, and replays them onto the book.
+func (b *book) mint(w store.CheckoutID, seen replay.State, ds []events.Draft) []events.Event {
 	b.t.Helper()
 	m, err := events.Mint(events.Context{Writer: w, Agent: events.Unlabeled{}, ConfigRef: ref, Policy: seen.Cites(),
 		Frontier: seen.Frontier(), Known: seen.Known(), Now: time.Date(2026, time.November, 17, 9, 0, 0, 0, time.UTC)},
@@ -96,9 +96,9 @@ func (b *book) mint(w store.CheckoutID, seen fold.State, ds []events.Draft) []ev
 	if err != nil {
 		b.t.Fatal(err)
 	}
-	b.st = fold.Extend(env, b.st, m.Events).State
+	b.st = replay.Extend(env, b.st, m.Events).State
 	for _, e := range m.Events {
-		if n, ok := e.Header().About().(events.NewItem); ok {
+		if n, ok := e.Header().Target().(events.NewItem); ok {
 			b.created = n.ID
 		}
 	}
@@ -106,9 +106,9 @@ func (b *book) mint(w store.CheckoutID, seen fold.State, ds []events.Draft) []ev
 }
 
 // as runs verb on ops as w, having read seen: it compiles against seen,
-// mints onto the book, is judged by the gate on the state it folds onto,
+// mints onto the book, is evaluated by the gate on the state it replays onto,
 // and is the echo.
-func (b *book) as(w store.CheckoutID, seen fold.State, verb verbs.Verb, ops ...verbs.Operand) string {
+func (b *book) as(w store.CheckoutID, seen replay.State, verb verbs.Verb, ops ...verbs.Operand) string {
 	b.t.Helper()
 	c, minted, no, refused := b.run(w, seen, verb, ops)
 	if refused {
@@ -122,7 +122,7 @@ func (b *book) as(w store.CheckoutID, seen fold.State, verb verbs.Verb, ops ...v
 
 // run is a command as root runs it: compiled, minted and gated. A refused
 // command leaves the book as it was and is its refusal.
-func (b *book) run(w store.CheckoutID, seen fold.State, verb verbs.Verb, ops []verbs.Operand) (verbs.Compiled, []events.Event, verbs.Refused, bool) {
+func (b *book) run(w store.CheckoutID, seen replay.State, verb verbs.Verb, ops []verbs.Operand) (verbs.Compiled, []events.Event, verbs.Refused, bool) {
 	b.t.Helper()
 	c := verbs.Compile(b.world(seen), verb, ops, func() (string, error) { return "", nil })
 	if no, refused := c.Refusal(); refused {
@@ -133,8 +133,8 @@ func (b *book) run(w store.CheckoutID, seen fold.State, verb verbs.Verb, ops []v
 	}
 	before := b.st
 	minted := b.mint(w, seen, c.Drafts)
-	// judged on the writer's state its own events fold onto, as the root judges
-	_, c, _ = verbs.Folded(env, b.world(seen), c, minted)
+	// evaluated on the writer's state its own events replay onto, as the root evaluates
+	_, c, _ = verbs.ValidateEvents(env, b.world(seen), c, minted)
 	if no, refused := c.Refusal(); refused {
 		b.st = before
 		if len(c.Drafts) != 0 {
@@ -269,7 +269,7 @@ func TestAStatusUnderAnAliasReadsByItsColumn(t *testing.T) {
 	b := newBook(t, strings.Replace(profile(""), "[columns.plan]\nnext = [\"done\"]", "[columns.plan]\nnext = [\"done\"]\naliases = [\"doing\"]", 1))
 	feature := filed(t, b.do(verbs.Add, op("unfiled/children", "{title: f}")))
 	story := filed(t, b.do(verbs.Add, op(feature+"/children", "{title: s}")))
-	b.mint(one, b.st, []events.Draft{events.Act{About: events.Item{ID: b.created},
+	b.mint(one, b.st, []events.Draft{events.Action{Target: events.Item{ID: b.created},
 		Payload: events.Transition{From: events.MustName("backlog"), To: events.MustName("doing")}}})
 	if got := b.get(story + "/status"); got != "plan\n" {
 		t.Errorf("a status recorded as doing reads %q; want plan", got)
@@ -318,7 +318,7 @@ func TestAGraphTheAncestryBreaksIsTheConfigurations(t *testing.T) {
 func TestExistingUndeclaredMemberIsRemovable(t *testing.T) {
 	b := newBook(t, profile(""))
 	id := filed(t, b.do(verbs.Add, op("unfiled/children", "{title: f}")))
-	b.mint(one, b.st, []events.Draft{events.Act{About: events.Item{ID: b.created},
+	b.mint(one, b.st, []events.Draft{events.Action{Target: events.Item{ID: b.created},
 		Payload: events.MemberAdd{Field: events.MustName("labels"), Member: events.MustName("legacy")}}})
 	if got := b.get(id + "/labels"); got != "legacy\n" {
 		t.Fatalf("the stored label reads %q", got)
@@ -395,9 +395,9 @@ func TestAnEmptyTemplateSetFillsNothing(t *testing.T) {
 	}
 }
 
-// TestAStatusTheConfigurationCannotJudgeIsRefusedToARead: get of a status
+// TestStatusWithInvalidConfigurationIsRefusedOnRead: get of a status
 // under a broken graph is refused as configuration, as a write is.
-func TestAStatusTheConfigurationCannotJudgeIsRefusedToARead(t *testing.T) {
+func TestStatusWithInvalidConfigurationIsRefusedOnRead(t *testing.T) {
 	b := newBook(t, profile("\n[nodes.unfiled.columns.intake]\ninitial = true\nnext = [\"done\"]\n"))
 	feature := filed(t, b.do(verbs.Add, op("unfiled/children", "{title: f}")))
 	story := under(b, feature)

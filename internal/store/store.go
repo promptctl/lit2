@@ -1,15 +1,10 @@
-// Package store is lit's bytes under the common dir: the log, segments and
-// refs.
+// Package store manages the append-only event log, sealed segments, and
+// per-writer refs under <git-common-dir>/lit/store/.
 //
-// Its layer in architecture.md §6: the append-only log; sealing into
-// segments; one commit and one ref per writer, inbox refs; rewrites;
-// the background sync process (§3.13, §3.16, §5 steps 1, 6 and 9).
-// Its root is <git-common-dir>/lit/store/ (D11). One Store type runs over
-// three ports, each with an adapter on disk and an in-memory fake: Files
-// over its logs' directory, which only the store opens, and lit's
-// repository's Objects and Refs.
-// It also holds the checkout id, the 128-bit token writer refs and claims
-// key on (§3.14).
+// Store operates over three ports—Files for the active log directory, plus
+// Objects and Refs for the bare store repository—each backed by an on-disk
+// adapter in production and an in-memory fake in tests. Package store also
+// defines CheckoutID, the 128-bit token identifying writer refs and claims.
 package store
 
 import (

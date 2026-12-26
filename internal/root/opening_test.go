@@ -116,8 +116,8 @@ func TestInvalidCheckoutIDFilePreventsOpeningStore(t *testing.T) {
 		t.Errorf("the event's place is %#v; want the checkout, its id file unreadable", e.Place)
 	}
 	failed, ok := e.Outcome().(cli.Failed)
-	if !ok || failed.Failure.Reason() != "store" || len(e.Store.Folds) != 0 {
-		t.Errorf("get ended %#v with folds %v; want it failed as the store's, no fold", e.Outcome(), e.Store.Folds)
+	if !ok || failed.Failure.Reason() != "store" || len(e.Store.Replays) != 0 {
+		t.Errorf("get ended %#v with replays %v; want it failed as the store's, no replay", e.Outcome(), e.Store.Replays)
 	}
 	if want := command.PathOf(command.IDFile{}, harnessCheckout); !strings.Contains(h.Err.String(), want) {
 		t.Errorf("stderr = %q; want it to name %s, the file that does not read", h.Err, want)

@@ -44,7 +44,7 @@ Bare `lit2` is `get /`. The root prints its children, `lanes`, `levels`,
 get /lanes                              the backlog: lanes in rank order
 get /next                               the head this checkout should work
 get rin/next                            the same walk, over the lanes whose head is under rin
-get /integrity                          what the fold could not settle silently
+get /integrity                          conflicts, rule cycles, and rejected or unapplied events
 get /me                                 this checkout, principal, agent label and available tiers
 get /members                            the policy's members
 get /levels/1/columns                   level 1's resolved column graph
@@ -99,13 +99,13 @@ What each write mints is the verb-to-intent table in
   names `deleted`. `rm dee --purge` rewrites the item out of history.
 - There is no `undo` verb: a command and every workspace rule effect it
   triggers echo their full `old → new` diff together, and reversing a change
-  is `set` back from the echo, or from a prose field's numbered versions:
+  is `set` back from the echo, or from a text field's numbered versions:
   `get x/description/versions/N | set x/description -`.
 
 Flags:
 
 - `--reason "…"`, on every write: carried on every event the write mints, as
-  an enveloped prose field, and printed in `get x/history` beside the
+  an encrypted text envelope, and printed in `get x/history` beside the
   change.
 - On `get`: `--sort <path>` orders the matches by a scalar field, `--desc`
   reverses, `--limit N` keeps the first N. Without them matches print in
@@ -140,21 +140,22 @@ made of shell metacharacters, so on a command line they are single-quoted:
 `get '(schedule_state=backlog)/title'`, `set 'rin.*/priority' urgent`. Unquoted in
 zsh, they fail before lit2 runs.
 
-### `@` references in prose
+### `@` references in text
 
-In prose, `@` before an id or `@N` is a reference: stored as `@<segments>`
-and shown as `@` plus the item's current name, so `"see @2 for the API
-shape"` in a batch reads `see @lit-ids-1f9.zc7 …` after a rename, and
-survives being read, edited and set back. `@@` is a literal `@`; any other
-`@` is itself, so an email or a decorator needs no escape. Doubling is the
-one escape idiom: `""` in a quoted string, `@@` in prose.
+In text fields, `@` before an item ID or `@N` is an item reference: stored as
+`@<segments>` and rendered as `@` plus the item's current display ID, so
+`"see @2 for the API shape"` in a batch renders as `see @lit-ids-1f9.zc7 …`
+after a rename and round-trips cleanly through `get` and `set`. `@@` escapes
+a literal `@`; any other `@` is left as-is so email addresses and decorators
+need no escaping. Doubling is the sole escape rule: `""` inside quoted
+strings, `@@` inside text references.
 
 ## Selectors and globs
 
 A **selector** is a query in parens that expands to ids, and the path
 continues after it: `(schedule_state=backlog labels=bug)/priority`. It is a list of
 atoms, space-separated, all of which must match; the atoms and their evaluation
-results are `specifications/columns-and-requirements.md`, "The atoms". Below an
+results are `specifications/columns-and-requirements.md`, "Selector atoms". Below an
 item,
 a selector filters its comments and history like any list:
 `dee/comments/(by=claude_64e3)`.

@@ -21,7 +21,7 @@ func contributorBeside(s session) session {
 // TestAContributorClosesAnotherMembersTicketByMovingIt: closing is a move
 // whose value carries what the column's entry needs, so contributor's
 // `set */status` closes the owner's tickets into every terminal column,
-// and the owner's checkout folds each close and reads its field.
+// and the owner's checkout replays each close and reads its field.
 func TestAContributorClosesAnotherMembersTicketByMovingIt(t *testing.T) {
 	s := newSession(t)
 	joiner := contributorBeside(s)
@@ -94,7 +94,7 @@ func TestATransitionFieldIsItsMovesAlone(t *testing.T) {
 // TestATerminalColumnWithANewFieldNeedsNoRoleEdit: a workspace that adds
 // a terminal column whose entry needs a field no column used declares
 // the field below status, and a contributor closes into it with the
-// roles the store was founded with.
+// roles the store was initialized with.
 func TestATerminalColumnWithANewFieldNeedsNoRoleEdit(t *testing.T) {
 	s := newSession(t)
 	joiner := contributorBeside(s)

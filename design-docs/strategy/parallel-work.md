@@ -54,8 +54,8 @@ Spec: `specifications/lanes-and-claims.md`.
 
 **Claims are explicit events.** Starting a ticket writes a claim on its lane,
 and so does an explicit take; grooming, comments, ranking and labels never
-do, so a drive-by edit from another checkout cannot capture a lane. The fold
-computes the active claimant from those events, and evaluate determines whether
+do, so a drive-by edit from another checkout cannot capture a lane. Replay
+computes the latest claimant from those events, and evaluate determines whether
 the claim remains active.
 Serves: Operations, Data.
 Spec: `specifications/lanes-and-claims.md`.

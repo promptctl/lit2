@@ -11,15 +11,15 @@ import (
 	"github.com/promptctl/lit2/internal/field"
 )
 
-// Got is a read: each path's result, and when none was refused, what it
+// GetResult is a read: each path's result, and when none was refused, what it
 // prints.
-type Got struct {
+type GetResult struct {
 	Operands []Result
 	Out      string
 }
 
 // Refusal is the first path's refusal, and false when none was refused.
-func (g Got) Refusal() (Refused, bool) { return firstRefused(g.Operands) }
+func (g GetResult) Refusal() (Refused, bool) { return firstRefused(g.Operands) }
 
 // line is one value a read prints, under the path it is at.
 type line struct {
@@ -32,8 +32,8 @@ type line struct {
 // path from `$`, and the tree below it each at the path of the node that
 // holds it; several paths print each value under its path. A value a
 // reader could not tell the end of prints quoted.
-func Get(w World, paths []string) Got {
-	var g Got
+func Get(w Context, paths []string) GetResult {
+	var g GetResult
 	var reads [][]line
 	var whole []bool
 	for _, p := range paths {
@@ -82,7 +82,7 @@ func Get(w World, paths []string) Got {
 // node's fields, the tree below it at its children row, then its lists'
 // elements. A member it does not hold reads as nothing, and one its kind
 // refuses is refused, which is how a typo shows, as rm's is.
-func read(w World, a address.Address) ([]line, *refusal) {
+func read(w Context, a address.Address) ([]line, *refusal) {
 	base := strings.TrimSuffix(a.String(), "/")
 	switch t := a.Target.(type) {
 	case address.Whole:
@@ -123,7 +123,7 @@ func read(w World, a address.Address) ([]line, *refusal) {
 
 // rowLines is one row's values on a node, each at the row's path, and a
 // list's elements each at its own key.
-func rowLines(w World, a address.Address, node string, path field.Path, r config.Row) ([]line, *refusal) {
+func rowLines(w Context, a address.Address, node string, path field.Path, r config.Row) ([]line, *refusal) {
 	at := node + "/" + string(path)
 	if f, ok := r.(config.FieldRow); ok && f.Decl.Multi == field.Elements {
 		var out []line

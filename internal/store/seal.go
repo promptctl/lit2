@@ -46,7 +46,7 @@ func span(s Segment) Span {
 // Publication with different values `[LAW:one-type-per-behavior]`.
 type Publication struct {
 	ref   Ref
-	from  git.Was
+	from  git.RefState
 	log   LogID
 	segs  []Segment
 	prior Prior
@@ -56,7 +56,7 @@ type Publication struct {
 // ref from what it was when its caller read it, refusing segments that do
 // not tile and no segment at all, which would publish an empty tree. Its
 // caller built every segment, so it read no prior publication.
-func NewPublication(ref Ref, from git.Was, log LogID, segs []Segment) (Publication, error) {
+func NewPublication(ref Ref, from git.RefState, log LogID, segs []Segment) (Publication, error) {
 	spans := make([]Span, len(segs))
 	for i, s := range segs {
 		spans[i] = span(s)

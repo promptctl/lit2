@@ -34,7 +34,7 @@ func TestParseAtomForms(t *testing.T) {
 	}
 }
 
-// TestParseAtomRefusals: a form the grammar does not admit is refused as no
+// TestParseAtomRefusals: a form the grammar does not allow is refused as no
 // atom, and a regular expression that does not compile as no regular
 // expression; each beside a control the grammar reads.
 func TestParseAtomRefusals(t *testing.T) {
@@ -71,7 +71,7 @@ func TestAtomValues(t *testing.T) {
 	cases := []struct {
 		atom  string
 		found Found
-		want  Truth
+		want  bool
 	}{
 		{`status=backlog,impl`, Found{"impl"}, true},
 		{`status=backlog,impl`, Found{"review"}, false},
@@ -92,18 +92,18 @@ func TestAtomValues(t *testing.T) {
 			t.Errorf("ParseAtom(%q): %v", tc.atom, err)
 			continue
 		}
-		if got := a.Holds(Text{}, tc.found); got != tc.want {
+		if got := a.Matches(Text{}, tc.found); got != tc.want {
 			t.Errorf("%s holds %v against %v, want %v", tc.atom, got, tc.found, tc.want)
 		}
 	}
 }
 
-// TestHoldsTable: the truth of an atom against what the item holds.
-func TestHoldsTable(t *testing.T) {
+// TestMatchesTable: the truth of an atom against what the item holds.
+func TestMatchesTable(t *testing.T) {
 	found := Found{"ready", "external"}
 	cases := []struct {
 		atom string
-		want Truth
+		want bool
 	}{
 		{"labels", true},
 		{"labels=ready", true},
@@ -119,7 +119,7 @@ func TestHoldsTable(t *testing.T) {
 		if err != nil {
 			t.Fatalf("ParseAtom(%q): %v", tc.atom, err)
 		}
-		if got := a.Holds(Text{}, found); got != tc.want {
+		if got := a.Matches(Text{}, found); got != tc.want {
 			t.Errorf("%s holds %v against %v, want %v", tc.atom, got, found, tc.want)
 		}
 	}

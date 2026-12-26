@@ -15,7 +15,7 @@ import (
 	"github.com/promptctl/lit2/internal/evaluate"
 	"github.com/promptctl/lit2/internal/events"
 	"github.com/promptctl/lit2/internal/field"
-	"github.com/promptctl/lit2/internal/fold"
+	"github.com/promptctl/lit2/internal/replay"
 )
 
 // Verb is a write verb.
@@ -55,21 +55,21 @@ const Stdin = "-"
 // what it holds. A created item holds the zero Facts: every register
 // unset, every set empty, so a compile function reads both alike.
 type Subject struct {
-	At    Who
+	At    TargetNode
 	Place field.Place
 	In    config.Ancestry
-	Facts fold.Facts
+	Facts replay.Facts
 }
 
-// Who is a node a write is about.
+// TargetNode is a node a write is about.
 //
 //sumtype:decl
-type Who interface{ who() }
+type TargetNode interface{ isTargetNode() }
 
 // Existing is a node the state holds, an item or an element of one, as
 // its events name it, and its path as it renders.
 type Existing struct {
-	At       events.About
+	At       events.Target
 	Rendered string
 }
 
@@ -77,8 +77,8 @@ type Existing struct {
 // document order.
 type Created struct{ N int }
 
-func (Existing) who() {}
-func (Created) who()  {}
+func (Existing) isTargetNode() {}
+func (Created) isTargetNode()  {}
 
 // Source is where a write's value came from.
 //
@@ -145,7 +145,7 @@ func (newElement) piece() {}
 // rm a member or the deleted flag, so no command claims a set whole and a
 // member of it.
 type claim struct {
-	who    events.About
+	who    events.Target
 	path   field.Path
 	member string
 }
@@ -176,7 +176,7 @@ func refuse(reason string, format string, args ...any) *refusal {
 type creation struct {
 	n         int
 	placement events.Placement
-	in        fold.Container
+	in        replay.Container
 }
 
 // expanded is one operand as writes: its address, the items it creates,
@@ -196,7 +196,7 @@ type expanded struct {
 // step mutates state another reads, so a refused operand leaves nothing for
 // a later one to trip on. Standard input is read once, by whichever operand
 // asks first.
-func Compile(w World, verb Verb, operands []Operand, stdin func() (string, error)) Compiled {
+func Compile(w Context, verb Verb, operands []Operand, stdin func() (string, error)) Compiled {
 	var c Compiled
 	created := 0
 	read := sync.OnceValues(stdin)
@@ -236,7 +236,7 @@ func attributed(source Source, r *refusal) *refusal {
 
 // Compiled is a write command compiled:each operand's result, and when no
 // operand was refused, the drafts it mints and the changes the echo shows;
-// and once Gate has run, the requirements it judged, refused or not, which
+// and once Gate has run, the requirements it evaluated, refused or not, which
 // the command event records.
 type Compiled struct {
 	Operands []Result
@@ -292,7 +292,7 @@ func (Refused) result()  {}
 
 // operand compiles one operand: its result, and what it overwrites, which
 // the twice pass reads. A refused operand overwrites nothing.
-func (c *Compiled) operand(w World, verb Verb, n int, op Operand, stdin func() (string, error), created *int) (Result, []claim) {
+func (c *Compiled) operand(w Context, verb Verb, n int, op Operand, stdin func() (string, error), created *int) (Result, []claim) {
 	no := func(r *refusal) (Result, []claim) {
 		return Refused{Text: op.Path, Reason: r.reason, err: r.err, Detail: r.detail}, nil
 	}
@@ -325,13 +325,13 @@ func (c *Compiled) operand(w World, verb Verb, n int, op Operand, stdin func() (
 		switch who := wr.subject.At.(type) {
 		case Member:
 			for _, p := range pieces {
-				drafts = append(drafts, events.Act{About: events.Root{}, Payload: p.(fact).payload})
+				drafts = append(drafts, events.Action{Target: events.Root{}, Payload: p.(fact).payload})
 			}
 		case Existing:
 			for _, p := range pieces {
 				switch p := p.(type) {
 				case fact:
-					drafts = append(drafts, events.Act{About: who.At, Payload: p.payload})
+					drafts = append(drafts, events.Action{Target: who.At, Payload: p.payload})
 				case newElement:
 					// only an item's table has a list of elements
 					drafts = append(drafts, events.CreateElement{Of: who.At.(events.Item).ID, Payload: p.payload})
@@ -375,7 +375,7 @@ func (c *Compiled) operand(w World, verb Verb, n int, op Operand, stdin func() (
 
 // expand reads an operand into writes: its path, its value, and then what
 // its verb on that target writes.
-func expand(w World, verb Verb, op Operand, stdin func() (string, error), created *int) (expanded, *refusal) {
+func expand(w Context, verb Verb, op Operand, stdin func() (string, error), created *int) (expanded, *refusal) {
 	a, r := address.Parse(w.View, op.Path)
 	if r != nil {
 		return expanded{}, &refusal{reason: r.Reason(), err: r, detail: r.Error()}
@@ -457,7 +457,7 @@ func count(v field.Literal) int {
 // deleted flag set true, so a node is removable where the table gives it
 // one, an item and a comment; a member of the policy the policy without
 // it; and a set's member its removal.
-func (x *expanded) rm(w World) *refusal {
+func (x *expanded) rm(w Context) *refusal {
 	switch t := x.addr.Target.(type) {
 	case address.Whole:
 		if _, member := x.addr.Node.(address.Principal); member {
@@ -497,7 +497,7 @@ func Deletes(p events.Payload) bool {
 
 // existing is the subject an address names: a node the state holds, or a
 // member of the policy, which holds no fact.
-func existing(w World, a address.Address) Subject {
+func existing(w Context, a address.Address) Subject {
 	if m, ok := a.Node.(address.Principal); ok {
 		return Subject{At: Member(m), Place: a.Place}
 	}
@@ -583,7 +583,7 @@ func wrongVerb(verb Verb, path field.Path, r config.Row) *refusal {
 
 // children expands an add to children: each object a create, a write per
 // key it gives, and a write per template default it does not.
-func (x *expanded) children(w World, v field.Literal, created *int) *refusal {
+func (x *expanded) children(w Context, v field.Literal, created *int) *refusal {
 	var objects []field.Object
 	switch v := v.(type) {
 	case field.Object:
@@ -611,10 +611,10 @@ func (x *expanded) children(w World, v field.Literal, created *int) *refusal {
 // child is one object under x's node: placed by the node it is added to,
 // or under / by its level key, which placement reads before any key
 // becomes a write.
-func (x *expanded) child(w World, o field.Object, n int) *refusal {
+func (x *expanded) child(w Context, o field.Object, n int) *refusal {
 	var level events.Level
 	var placement events.Placement
-	var in fold.Container
+	var in replay.Container
 	pairs := o.Pairs
 	switch node := x.addr.Node.(type) {
 	case address.Root:
@@ -636,13 +636,13 @@ func (x *expanded) child(w World, o field.Object, n int) *refusal {
 			level = l
 			pairs = slices.Delete(slices.Clone(pairs), i, i+1)
 		}
-		placement, in = events.AtLevel{Level: level}, fold.DefaultParent{Holds: level}
+		placement, in = events.AtLevel{Level: level}, replay.DefaultParent{Holds: level}
 	case address.DefaultParent:
-		level, placement, in = node.Level, events.AtLevel{Level: node.Level}, fold.DefaultParent{Holds: node.Level}
+		level, placement, in = node.Level, events.AtLevel{Level: node.Level}, replay.DefaultParent{Holds: node.Level}
 	case address.Item:
 		above := x.addr.Place.(field.Node).Level
 		level, _ = above.Below()
-		placement, in = events.BelowParent{Parent: node.ID}, fold.Under{Parent: node.ID}
+		placement, in = events.BelowParent{Parent: node.ID}, replay.Under{Parent: node.ID}
 	case address.Element, address.Principal:
 		panic(fmt.Sprintf("verbs: %T's table has no children row", node))
 	}
@@ -688,7 +688,7 @@ func (x *expanded) child(w World, o field.Object, n int) *refusal {
 }
 
 // keyShape is what a key of a child object or a template default writes:
-// a register's value or a set's members, the two Keyable admits.
+// a register's value or a set's members, the two Keyable allows.
 func keyShape(d field.FieldDecl) shape {
 	if d.Multi == field.Set {
 		return addMember
@@ -698,7 +698,7 @@ func keyShape(d field.FieldDecl) shape {
 
 // keyed is the field a child object's key or a template default names at
 // a new item's place: found by the table, and one value or a set.
-func keyed(w World, p field.Place, path field.Path) (field.FieldDecl, *refusal) {
+func keyed(w Context, p field.Place, path field.Path) (field.FieldDecl, *refusal) {
 	r, err := w.Schema().Table().Find(p, path)
 	if err != nil {
 		var unknown config.UnknownField
