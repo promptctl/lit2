@@ -30,7 +30,7 @@ type Applies interface{ applies() }
 // Changes is the writes an event makes, each one a shape's.
 type Changes struct{ List []Change }
 
-// Misaddressed is an event about a node its kind does not write: Want says
+// Misaddressed is an event about a node its kind does not write: Want reports
 // what it should have been about.
 type Misaddressed struct{ Want string }
 
@@ -193,7 +193,7 @@ func (r Registry) Kinds() events.Kinds { return r.decode }
 //sumtype:decl
 type Change interface{ change() }
 
-// CreateItem creates New, placed as its create says.
+// CreateItem creates New, placed as its create reports.
 type CreateItem struct {
 	New   events.NewItem
 	Place events.Placement
@@ -205,23 +205,23 @@ type CreateElement struct {
 	In  events.Name
 }
 
-// Write writes Value to field Field of At, replacing the writes Over.
+// Write writes Value to field Field of At, replacing the writes Replaces.
 type Write struct {
-	At    Node
-	Field events.Name
-	Value events.Value
-	Over  []events.EventID
+	At       Node
+	Field    events.Name
+	Value    events.Value
+	Replaces []events.EventID
 }
 
 // Move writes column To to At's status with the Fields its transition
-// carries, replacing the writes Over: the one write of a status, so its
+// carries, replacing the writes Replaces: the one write of a status, so its
 // fields are the status write's and the next move replaces them
 // `[LAW:one-source-of-truth]`.
 type Move struct {
-	At     Node
-	To     events.Name
-	Fields []events.TransitionField
-	Over   []events.EventID
+	At       Node
+	To       events.Name
+	Fields   []events.TransitionField
+	Replaces []events.EventID
 }
 
 // Add adds Member to set Set of At.
@@ -240,11 +240,11 @@ type Remove struct {
 }
 
 // Apply makes the version Bytes, whose git id is Blob, the workspace's,
-// replacing the applies Over.
+// replacing the applies Replaces.
 type Apply struct {
-	Blob  git.ObjectID
-	Bytes []byte
-	Over  []events.EventID
+	Blob     git.ObjectID
+	Bytes    []byte
+	Replaces []events.EventID
 }
 
 // PolicyAct is what a policy event does: the intent of its kind, which

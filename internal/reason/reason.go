@@ -16,7 +16,7 @@ type Class uint8
 // The four classes. The zero Class is none of them, so a failure that never
 // chose a class cannot pass for one.
 const (
-	// ClassRefused: the workspace said no and nothing was written.
+	// ClassRefused: the operation was refused and nothing was written.
 	ClassRefused Class = iota + 1
 	// ClassUsage: the argv is not a lit2 command line.
 	ClassUsage

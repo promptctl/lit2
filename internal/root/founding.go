@@ -145,8 +145,8 @@ func unjudged(p fold.PolicyInForce, c git.Checkout) error {
 		return foundingAbsent{FoundingAbsent: p, pin: pinPath(c)}
 	case fold.FoundedUnread:
 		return foundedUnread(p)
-	case fold.FoundingCarried:
-		return foundingCarried{FoundingCarried: p, pin: pinPath(c)}
+	case fold.FoundingRejected:
+		return foundingRejected{FoundingRejected: p, pin: pinPath(c)}
 	case fold.Enrolled:
 		return nil
 	}
@@ -178,20 +178,20 @@ func (f foundedUnread) Error() string {
 func (foundedUnread) Class() reason.Class { return reason.ClassEnvironment }
 func (foundedUnread) Reason() string      { return "policy" }
 
-// foundingCarried is a store whose founding the fold carried: a release
+// foundingRejected is a store whose founding the fold rejected: a release
 // that knows its suite judges it, and no release judges a forged or
 // mistaken one.
-type foundingCarried struct {
-	fold.FoundingCarried
+type foundingRejected struct {
+	fold.FoundingRejected
 	pin string
 }
 
-func (f foundingCarried) Error() string {
-	return fmt.Sprintf("this store's founding, enrollment %s, is carried as %s, so no policy says who may write: if its suite is unknown, upgrade lit2; if the pin at %s names the wrong event, remove it: %s",
+func (f foundingRejected) Error() string {
+	return fmt.Sprintf("this store's founding, enrollment %s, was rejected (%s), so no policy is in force: if its suite is unknown, upgrade lit2; if the pin at %s names the wrong event, remove it: %s",
 		f.Enrollment, fold.ReasonName(f.Why), f.pin, afterUnpin())
 }
-func (foundingCarried) Class() reason.Class { return reason.ClassEnvironment }
-func (foundingCarried) Reason() string      { return "policy" }
+func (foundingRejected) Class() reason.Class { return reason.ClassEnvironment }
+func (foundingRejected) Reason() string      { return "policy" }
 
 // afterUnpin is what admin init does in a clone whose pin a person removed.
 func afterUnpin() string {

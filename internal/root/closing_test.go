@@ -11,10 +11,10 @@ import (
 // principal the owner has made a contributor: another member, on another
 // replica of the same store.
 func contributorBeside(s session) session {
-	beside := NewTwinBeside(*s.twin)
-	joiner := session{t: s.t, twin: &beside}
+	beside := NewPeerHarness(*s.h)
+	joiner := session{t: s.t, h: &beside}
 	joiner.ok("admin", "init")
-	s.ok("add", "/members", "{principal: \""+besideKey().Principal().String()+"\", role: contributor}")
+	s.ok("add", "/members", "{principal: \""+peerKey().Principal().String()+"\", role: contributor}")
 	return joiner
 }
 
@@ -52,13 +52,13 @@ func TestAContributorClosesAnotherMembersTicketByMovingIt(t *testing.T) {
 		}
 	}
 	if got := s.ok("get", "/integrity"); strings.Contains(got, "unauthorized") {
-		t.Errorf("the owner's /integrity is %q; want no close carried", got)
+		t.Errorf("the owner's /integrity is %q; want no close rejected", got)
 	}
 }
 
 // TestATransitionFieldIsItsMovesAlone: a reason is written only by the
 // move it explains, so it cannot be changed apart from one, a move into
-// the column the ticket is in says it again, and a reopen takes it away.
+// the column the ticket is in msg it again, and a reopen takes it away.
 func TestATransitionFieldIsItsMovesAlone(t *testing.T) {
 	s := newSession(t)
 	joiner := contributorBeside(s)

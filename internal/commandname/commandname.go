@@ -71,10 +71,10 @@ func Status() Name { return InGroup("config", "status") }
 // Unparsed names an argv that did not parse.
 func Unparsed() Name { return Verb("unparsed") }
 
-// Help names --help, asked anywhere on the line.
+// Help names --help, passed anywhere on the command line.
 func Help() Name { return Verb("help") }
 
-// Forged names a test's forged write, run by the twin, never by a person.
+// Forged names a test's forged write, run by the test harness, never by a user.
 func Forged() Name { return Verb("forge") }
 
 // Reserved is the names that are no row's: a command the log records by

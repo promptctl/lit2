@@ -47,7 +47,7 @@ func logOf(t *testing.T, bs ...Batch) ([]byte, []string) {
 	return log, rs
 }
 
-func TestABatchIsNeverEmptyNorOverAFrame(t *testing.T) {
+func TestNewBatchRejectsEmptyAndOversizedInputs(t *testing.T) {
 	// the control: one record of the most bytes a frame carries with its
 	// header, and a batch of an empty record and another
 	if _, err := NewBatch(make(Record, maxBody-recordHeader)); err != nil {
@@ -135,7 +135,7 @@ func framed(length uint32, body []byte) []byte {
 	return append(f, body...)
 }
 
-func TestEachRefusalSaysWhyItsBytesAreNoFrame(t *testing.T) {
+func TestScanFramesClassifiesMalformedFrameBytes(t *testing.T) {
 	good := Encode(mustBatch(t, "good"))
 	crc := Encode(mustBatch(t, "x"))
 	crc[len(crc)-1] ^= 1

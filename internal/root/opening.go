@@ -9,7 +9,7 @@ import (
 )
 
 // placeOf is where p's invocation runs, read by invoke's two stages,
-// Locate then identified, so the store the twin opens for a test is the
+// Locate then identified, so the store the in-memory fake opens for a test is the
 // one a run at p opens.
 func placeOf(p Process) command.Place { return identified(p, p.Locate()) }
 

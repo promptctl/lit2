@@ -13,7 +13,7 @@ import (
 // is a function of the event set, not of its arrival `[LAW:one-source-of-truth]`:
 //   - origin: the creates of a node, the first in total order its creator;
 //   - the register: a multi-value register, whose live writes are those no
-//     write names in Over;
+//     write names in Replaces;
 //   - the set: an observed-remove set, whose live adds are those no remove
 //     names in Observed.
 // Every record is immutable: a merge copies what it changes.
@@ -179,8 +179,8 @@ type Facts struct {
 // register is one field's multi-value register.
 type register struct {
 	name    events.Name
-	live    writeSet // every write; liveWrites says which hold
-	retired idSet    // every write some write named in Over
+	live    writeSet // every write; liveWrites reports which hold
+	retired idSet    // every write some write named in Replaces
 }
 
 // candidate is one write of a field, and for a status, the fields its
@@ -200,7 +200,7 @@ type set struct {
 // tally is one member's adds and the adds removed from it.
 type tally struct {
 	name    events.Name
-	adds    addSet // every add of the member; liveAdds says which hold
+	adds    addSet // every add of the member; liveAdds reports which hold
 	removed idSet  // every add some remove named
 }
 
@@ -222,12 +222,12 @@ func (r addRec) made() Stamp { return r.stamp }
 
 func (r addRec) key() events.EventID { return r.stamp.Event }
 
-// write is f with field written by c, replacing over. Over retires the
+// write is f with field written by c, replacing over. Replaces retires the
 // writes it names in either form, so one write settles a field whose kind
 // changed.
-func (f Facts) write(field events.Name, c candidate, over []events.EventID) Facts {
+func (f Facts) write(field events.Name, c candidate, replaces []events.EventID) Facts {
 	r := f.register(field)
-	r.retired = withIDs(r.retired, over)
+	r.retired = withIDs(r.retired, replaces)
 	if !hasID(r.retired, c.stamp.Event) {
 		r.live = r.live.set(c)
 	}
@@ -301,13 +301,13 @@ func liveOf[R interface {
 	return out
 }
 
-// liveWrites is the register's live writes: those no write names in Over.
+// liveWrites is the register's live writes: those no write names in Replaces.
 func (r register) liveWrites() []candidate { return liveOf(r.live, r.retired) }
 
 // settled is the register as a structural value, as Plain reads it.
 func (r register) settled() PlainField {
-	last, held := r.lastPlain()
-	if !held {
+	last, found := r.lastPlain()
+	if !found {
 		return Unset{}
 	}
 	return Settled{Value: last.value.(events.Plain).Canonical, By: last.stamp, Overruled: r.plain(last)}
@@ -317,17 +317,17 @@ func (r register) settled() PlainField {
 // write its settled value is, and false when it holds none.
 func (r register) lastPlain() (candidate, bool) {
 	var last candidate
-	held := false
+	found := false
 	for _, c := range r.liveWrites() {
 		if _, ok := c.value.(events.Plain); ok {
-			last, held = c, true
+			last, found = c, true
 		}
 	}
-	return last, held
+	return last, found
 }
 
-// Arrival is the fields the move the status settles on carried: none
-// when it carried none, or nothing has moved the item. It is the write
+// Arrival is the fields the move the status settles on included: none
+// when it included none, or nothing has moved the item. It is the write
 // Plain(Status) settles on, so a status and its fields always come from
 // one move `[LAW:one-source-of-truth]`.
 func (f Facts) Arrival() []events.TransitionField {
@@ -364,7 +364,7 @@ func (f Facts) memberCount() int {
 }
 
 // Live is every live write of field n, in either form, by total order:
-// what a write that replaces the field names in Over, so a write it did
+// what a write that replaces the field names in Replaces, so a write it did
 // not read stays live beside it. It holds writes of equal value too, which
 // a read of the settled value cannot list `[LAW:one-source-of-truth]`.
 func (f Facts) Live(n events.Name) []events.EventID {
@@ -426,18 +426,18 @@ func (r register) prose() []Candidate {
 	return out
 }
 
-// plain is the register's live plain writes that say other than
-// settled, each with the writes saying it, ordered by each one's first
-// write. A status says its column and the fields its move carried, so two
+// plain is the register's live plain writes that report other than
+// settled, each with the writes reporting it, ordered by each one's first
+// write. A status reports its column and the fields its move included, so two
 // closes into one column with different reasons contradict each other.
 func (r register) plain(settled candidate) []Candidate {
 	var out []Candidate
 	for _, c := range r.liveWrites() {
 		p, ok := c.value.(events.Plain)
-		if !ok || c.says(settled) {
+		if !ok || c.matches(settled) {
 			continue
 		}
-		i := slices.IndexFunc(out, func(o Candidate) bool { return c.says(candidate{value: o.Value, fields: o.Fields}) })
+		i := slices.IndexFunc(out, func(o Candidate) bool { return c.matches(candidate{value: o.Value, fields: o.Fields}) })
 		if i < 0 {
 			out = append(out, Candidate{Value: p, Fields: c.fields})
 			i = len(out) - 1

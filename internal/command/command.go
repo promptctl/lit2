@@ -82,36 +82,36 @@ func AgentOf(v Variable) events.Agent {
 type Ended interface{ ended() }
 
 // Recorded is a run whose event was made: the event, and the exit status
-// of its outcome, said under the recover that made it.
+// of its outcome, computed inside the recovery block that built it.
 type Recorded struct {
 	Event  Event
 	Status int
 }
 
 // Unrecorded is a run that made no event: a read the event is made of, at
-// its start or its end, broke, Broke. Said is what the run says of the
-// outcome it had, which no event keeps: its error line, when Say did not
-// deliver it, and the stack of a panic that ended it; nothing when it
+// its start or its end, broke, Broke. ErrorOutput holds any undelivered
+// outcome report when no event could be recorded: its error line, when WriteError
+// did not deliver it, and the stack of any panic that ended it; empty when it
 // broke before it had an outcome.
 type Unrecorded struct {
-	Said  string
-	Broke Internal
+	ErrorOutput string
+	Broke       Internal
 }
 
 func (Recorded) ended()   {}
 func (Unrecorded) ended() {}
 
-// Ending is how a run ended, as its event says it: Succeeded, or Failed,
-// with its failure and what became of the error line that said it, which
+// Ending records how a run terminated in its event: Succeeded, or Failed,
+// with its failure and the delivery status of its error line, which
 // only a failure has.
 //
 //sumtype:decl
 type Ending interface{ ending() }
 
-// Succeeded is a run that did what was asked.
+// Succeeded is a run that completed without error.
 type Succeeded struct{}
 
-// Failed is a run that ended in Failure, and what Say did with its line.
+// Failed is a run that ended in Failure, and what WriteError did with its line.
 type Failed struct {
 	Failure reason.Failure
 	Line    Delivery
@@ -120,27 +120,27 @@ type Failed struct {
 func (Succeeded) ending() {}
 func (Failed) ending()    {}
 
-// Delivery is what Say did with a failure's error line: took it; refused
+// Delivery records what WriteError did with a failure's error line: wrote it; failed
 // it, and why; or panicked, with the panic and its stack.
 //
 //sumtype:decl
 type Delivery interface{ delivery() }
 
-// Delivered is an error line Say took.
+// Delivered indicates WriteError wrote the error line.
 type Delivered struct{}
 
-// Refused is an error line Say refused, and why.
+// Refused indicates WriteError returned an error, and why.
 type Refused struct{ Why error }
 
-// SayPanicked is an error line Say panicked on.
-type SayPanicked struct{ Broke Internal }
+// ErrorWritePanicked indicates WriteError panicked.
+type ErrorWritePanicked struct{ Broke Internal }
 
-func (Delivered) delivery()   {}
-func (Refused) delivery()     {}
-func (SayPanicked) delivery() {}
+func (Delivered) delivery()          {}
+func (Refused) delivery()            {}
+func (ErrorWritePanicked) delivery() {}
 
 // ConfigFacts is the version in force a run read from its store's fold:
-// its config-ref and what it held. How many versions the log holds, and
+// its config-ref and what it stored. How many versions the log holds, and
 // how many contend, are the fold's counts.
 type ConfigFacts struct {
 	Facts config.Facts
@@ -148,9 +148,9 @@ type ConfigFacts struct {
 	Ref string
 }
 
-// Event is the command event: the invocation, the command it asked, how
-// far it got in reading its place and, once read, the place it ended in,
-// which says the store it opened, how long it took, what its store steps
+// Event is the command event: the invocation, the parsed command summary, how
+// far it got in locating its checkout and, once read, the place it ended in,
+// which records the store it opened, how long it took, what its store steps
 // did, the version it ran under, every git process it ran, and how it
 // ended. Config is nil when the run read no version, which the event
 // records as an absent config block; Git is empty when no git ran.
@@ -180,35 +180,35 @@ func (e Event) Outcome() cli.Outcome {
 
 // Stages is one invocation as Record runs it, in this order, each stage
 // handed what the one before it gave `[LAW:no-ambient-temporal-coupling]`:
-// Begin, the reads an event is made of; Ask, what the command line asks
-// and its answer, A; Locate, the checkout git finds; Identify, the place
-// that checkout is, its identity read; Answer, the answer run at that
-// place; End, the steps every run ends with, over the answer's outcome;
-// and Say, the outcome's error line put where the person who ran it reads
+// Begin, the initial reads an event requires; Parse, the parsed command summary
+// and handler A; Locate, the checkout git finds; Identify, the checkout's place
+// and identity; Answer, executing the handler at that
+// place; End, the finalizer run on the handler's outcome;
+// and WriteError, writing the outcome's error line to stderr
 // it, before the event is written, so a slow or hung log cannot hold the
 // line back.
 type Stages[A any] struct {
-	Begin    func() Invocation
-	Ask      func() (cli.Summary, A)
-	Locate   func() Located
-	Identify func(Located) Place
-	Answer   func(A, Run) cli.Outcome
-	End      func(Run, cli.Outcome) cli.Outcome
-	Say      func(line string) error
+	Begin      func() Invocation
+	Parse      func() (cli.Summary, A)
+	Locate     func() Located
+	Identify   func(Located) Place
+	Answer     func(A, Run) cli.Outcome
+	End        func(Run, cli.Outcome) cli.Outcome
+	WriteError func(line string) error
 }
 
 // Run is an invocation at its place, as Record hands it to Answer and End:
-// when it started, where it is, and where it says what its steps did, each
+// when it started, where it is, and where it records what its steps did, each
 // fact as soon as it is known, so a panic keeps the facts given before it.
 // Only Record makes a Run that holds a run; its zero value holds none.
 type Run struct{ r *run }
 
-// run is what Record holds of an invocation as its stages go: what was
-// asked, how far it got in reading its place, and the facts its steps
+// run holds the state of an invocation across stages: the parsed command
+// summary, how far it progressed in locating its checkout, and the facts its steps
 // gave.
 type run struct {
 	started time.Time
-	asked   cli.Summary
+	summary cli.Summary
 	where   func() Where
 	at      Place
 	stored  StoreFacts
@@ -236,10 +236,10 @@ func (r Run) Policy() *PolicyFacts { return &r.r.policy }
 // Configured is the version in force, once the fold has read it.
 func (r Run) Configured(c ConfigFacts) { r.r.config = &c }
 
-// Told is what the verb did; the last told is kept.
-func (r Run) Told(v VerbsFacts) { r.r.did = &v }
+// RecordVerbs records the verb execution facts; the latest call wins.
+func (r Run) RecordVerbs(v VerbsFacts) { r.r.did = &v }
 
-// Where is how far a run got in reading its place, as its event says it:
+// Where records how far a run progressed in locating its checkout:
 // PlaceUnread; a Located, the checkout found but its identity unread; or
 // the Place it read. A run's stages after Identify see only a Place, and
 // only an event holds a Where `[LAW:types-are-the-program]`.
@@ -247,7 +247,7 @@ func (r Run) Told(v VerbsFacts) { r.r.did = &v }
 //sumtype:decl
 type Where interface{ where() }
 
-// PlaceUnread is a run that ended, by a panic, before git said where it
+// PlaceUnread indicates a run that panicked before git located the checkout
 // is.
 type PlaceUnread struct{}
 
@@ -339,39 +339,39 @@ func (Internal) Reason() string { return "internal" }
 // on every path it takes. Each stage is caught, by Caught, and its panic
 // means what its place in the run makes it `[LAW:nothing-unseen]`:
 //   - a panic in Answer is its outcome, an Internal, which End runs over
-//     as over any other, so a run that crashed still says the durability of
+//     as for any other outcome, so a run that crashed still records the durability of
 //     what it wrote and the temps it left;
-//   - a panic from Ask through Identify, or in End, or in saying the
+//   - a panic from Parse through Identify, or in End, or while formatting the
 //     outcome's error line and status, is the run's outcome, an Internal,
 //     recorded with the facts given before it;
-//   - a panic in Say is a line it did not deliver, which the event says;
+//   - a panic in WriteError is recorded as an undelivered error line on the event;
 //   - a panic in Begin, or in the end's reads, the clock again for the
 //     duration and the git processes the run spawned, leaves no event to
-//     make: the run is Unrecorded, saying what Say did not, the line it
+//     make: the run is Unrecorded, carrying whatever WriteError did not deliver, the line it
 //     did not deliver and the stack of a panic that ended the outcome.
 func Record[A any](c Clock, spawns func() []git.Spawn, s Stages[A]) Ended {
 	return Caught(func() Ended {
 		inv := s.Begin()
-		r := &run{started: inv.Started, asked: cli.Unparsed(), where: func() Where { return PlaceUnread{} }}
-		end := Caught(func() said { return saying(through(r, s)) }, func(broke Internal) said { return saying(failedFor(broke)) })
-		// said before the end's reads, so the duration covers it
-		ended := ending(end, s.Say)
+		r := &run{started: inv.Started, summary: cli.Unparsed(), where: func() Where { return PlaceUnread{} }}
+		end := Caught(func() reportedOutcome { return formatOutcome(through(r, s)) }, func(broke Internal) reportedOutcome { return formatOutcome(failedFor(broke)) })
+		// write error output before reading the end timestamp so duration includes it
+		ended := ending(end, s.WriteError)
 		return Caught(func() Ended {
-			e := Event{Invocation: inv, Command: r.asked, Place: r.where(), Duration: c.Now().Sub(inv.Started), Store: r.stored, Config: r.config, Verbs: r.did, Policy: r.policy, Git: spawns(), Ending: ended}
+			e := Event{Invocation: inv, Command: r.summary, Place: r.where(), Duration: c.Now().Sub(inv.Started), Store: r.stored, Config: r.config, Verbs: r.did, Policy: r.policy, Git: spawns(), Ending: ended}
 			return Recorded{Event: e, Status: end.status}
 		}, func(broke Internal) Ended {
-			return Unrecorded{Said: unsaid(end, ended) + string(stackOf(end.outcome)), Broke: broke}
+			return Unrecorded{ErrorOutput: undeliveredError(end, ended) + string(stackOf(end.outcome)), Broke: broke}
 		})
 	}, func(broke Internal) Ended { return Unrecorded{Broke: broke} })
 }
 
-// through is s's stages from Ask, each given to r as it is known: what
-// was asked; what git found; then the place, held where the event reads
+// through executes s's stages from Parse onward, recording each into r: the
+// command summary; what git found; then the place stored for the event
 // it, so a place Answer moves is the place recorded; then End, over the
 // answer's outcome, whatever it was.
 func through[A any](r *run, s Stages[A]) cli.Outcome {
-	asked, answer := s.Ask()
-	r.asked = asked
+	summary, answer := s.Parse()
+	r.summary = summary
 	l := s.Locate()
 	r.where = func() Where { return l }
 	r.at = s.Identify(l)
@@ -380,25 +380,25 @@ func through[A any](r *run, s Stages[A]) cli.Outcome {
 	return s.End(at, Caught(func() cli.Outcome { return s.Answer(answer, at) }, failedFor))
 }
 
-// ending is the ending of a run that said end: a failure's line handed to
-// say, and what say did with it.
-func ending(end said, say func(string) error) Ending {
+// ending builds the Ending for end, passing any failure line to
+// writeError and recording its delivery result.
+func ending(end reportedOutcome, writeError func(string) error) Ending {
 	switch o := end.outcome.(type) {
 	case cli.Done:
 		return Succeeded{}
 	case cli.Failed:
 		return Failed{Failure: o.Failure, Line: Caught(func() Delivery {
-			if err := say(end.line); err != nil {
+			if err := writeError(end.line); err != nil {
 				return Refused{Why: err}
 			}
 			return Delivered{}
-		}, func(broke Internal) Delivery { return SayPanicked{Broke: broke} })}
+		}, func(broke Internal) Delivery { return ErrorWritePanicked{Broke: broke} })}
 	}
 	panic(fmt.Sprintf("command: %T is not an Outcome", end.outcome))
 }
 
-// unsaid is end's line when Say did not deliver it, as ended says.
-func unsaid(end said, ended Ending) string {
+// undeliveredError returns end's error line when WriteError failed to deliver it.
+func undeliveredError(end reportedOutcome, ended Ending) string {
 	switch e := ended.(type) {
 	case Succeeded:
 		return ""
@@ -406,7 +406,7 @@ func unsaid(end said, ended Ending) string {
 		switch e.Line.(type) {
 		case Delivered:
 			return ""
-		case Refused, SayPanicked:
+		case Refused, ErrorWritePanicked:
 			return end.line
 		}
 		panic(fmt.Sprintf("command: %T is not a Delivery", e.Line))
@@ -417,18 +417,18 @@ func unsaid(end said, ended Ending) string {
 // failedFor is the outcome of a run that broke.
 func failedFor(broke Internal) cli.Outcome { return cli.Failed{Failure: broke} }
 
-// said is an outcome with what it says: its error line and exit status.
-type said struct {
+// reportedOutcome pairs an outcome with its formatted error line and exit status.
+type reportedOutcome struct {
 	outcome cli.Outcome
 	line    string
 	status  int
 }
 
-// saying is o with its line and status. An Internal's are total: its
+// formatOutcome computes o's error line and exit status. An Internal's fields are total: its
 // class, reason and message are fixed when it is made, the panic's value
 // formatted by fmt, which catches a panicking Error or String.
-func saying(o cli.Outcome) said {
-	return said{outcome: o, line: cli.Report(o), status: cli.ExitCode(o)}
+func formatOutcome(o cli.Outcome) reportedOutcome {
+	return reportedOutcome{outcome: o, line: cli.Report(o), status: cli.ExitCode(o)}
 }
 
 // stackOf is the stack of the panic that ended o, when one did: an
@@ -443,7 +443,7 @@ func stackOf(o cli.Outcome) []byte {
 
 // Caught is f's value, or, when f panics, broke's of the Internal of that
 // panic, with its value and stack: the one place lit2 catches a panic, the
-// caller saying what the panic means `[LAW:single-enforcer]`.
+// caller mapping the panic into its domain value `[LAW:single-enforcer]`.
 func Caught[T any](f func() T, broke func(Internal) T) (v T) {
 	defer func() {
 		if r := recover(); r != nil {

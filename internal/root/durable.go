@@ -15,10 +15,10 @@ import (
 
 // A write whose bytes landed and whose sync then failed is written: every
 // later read sees it, so the command goes on as it would after a durable
-// write, says what it wrote, and only then fails, naming each such write
+// write, reports what it wrote, and only then fails, naming each such write
 // `[LAW:dataflow-not-control-flow]`.
 
-// writes is where a run's writes are said: each on its event, as the one
+// writes is where a run's writes are recorded: each on its event, as the one
 // value the write returned, from which its End judges their durability
 // `[LAW:one-source-of-truth]`.
 type writes struct{ stored *command.StoreFacts }
@@ -34,10 +34,10 @@ func (w writes) create(f onceFile, b []byte) error {
 	return nil
 }
 
-// created is c, said on the event.
+// created is c, recorded on the event.
 func (w writes) created(c command.Creation) { w.stored.Creates = append(w.stored.Creates, c) }
 
-// appended is a, said on the event. The error is an append that landed no
+// appended is a, recorded on the event. The error is an append that landed no
 // frame.
 func (w writes) appended(a store.Appending) error {
 	w.stored.Appends = append(w.stored.Appends, a)
@@ -47,7 +47,7 @@ func (w writes) appended(a store.Appending) error {
 	return nil
 }
 
-// durable is o, with every write stored says landed not durable: a run
+// durable is o, with every write stored reports landed not durable: a run
 // that was Done fails notDurable, and one that failed carries both
 // failures, its own class first. This is the one place a run's writes are
 // judged `[LAW:single-enforcer]`.
@@ -66,7 +66,7 @@ func durable(stored command.StoreFacts, o cli.Outcome) cli.Outcome {
 	panic(fmt.Sprintf("root: %T is not an Outcome", o))
 }
 
-// unsyncedOf is every write stored says landed with a sync that failed:
+// unsyncedOf is every write stored reports landed with a sync that failed:
 // each create placed not durable, each frame appended not durable, and
 // each log whose name's sync failed though its append landed no frame.
 func unsyncedOf(stored command.StoreFacts) []unsyncedWrite {
@@ -97,7 +97,7 @@ func unsyncedOf(stored command.StoreFacts) []unsyncedWrite {
 // never retried, since after one the kernel may already have dropped what
 // it did not write, and a later sync can succeed falsely; the process's
 // one keeper answers it to every later sync of that directory or file,
-// whichever port asks, and this run is the one that says it. Each write is kept as the value its call returned,
+// whichever port asks, and this run is the one that reports it. Each write is kept as the value its call returned,
 // and spelled only by Error, so its sync's error stays in the chain
 // `[LAW:types-are-the-program]`.
 type notDurable struct{ writes []unsyncedWrite }
@@ -214,11 +214,11 @@ func (o onceFiles) all() []onceFile { return []onceFile{o.id, o.key, o.pin, o.fo
 // leftovers is, for each directory of place's once files, through p's
 // ports, and its clone's store's logs' directory, the temps creates left
 // there, or that it was not scanned, and why, each listed once the run's
-// work is done, so a temp a create of the run reaped is not said as left.
+// work is done, so a temp a create of the run reaped is not reported as left.
 // Each port's directory is listed once, however many once files it holds.
 // A create reaps its name's temps once it is placed, and the once files
 // are created again only when a person reruns init, so a crash's temp is
-// said on every command until then `[LAW:no-silent-failure]`. The logs are
+// recorded on every command until then `[LAW:no-silent-failure]`. The logs are
 // every writer's, so they are scanned whether or not this checkout is
 // minted. Outside a checkout there is no directory to scan.
 func leftovers(p Process, place command.Place) (ls []command.Leftovers) {

@@ -19,12 +19,12 @@ import (
 	"github.com/promptctl/lit2/internal/store/storetest"
 )
 
-// Every command in a checkout says, for each directory of its own files,
+// Every command in a checkout msg, for each directory of its own files,
 // listed once however many it holds, the temps no create has reaped, a
 // crash's, or that it was not scanned, and why; and the same of its
 // store's logs, in a checkout not yet minted too. Never relying on git to
 // show them.
-func TestLeftoversSaysTheCheckoutsTemps(t *testing.T) {
+func TestLeftoversListsCheckoutTempFiles(t *testing.T) {
 	dir := checkout(t, nil)
 	place := placeAt(gittest.Runner(t), dir)
 	in, located := place.(command.InCheckout)
@@ -33,7 +33,7 @@ func TestLeftoversSaysTheCheckoutsTemps(t *testing.T) {
 	}
 	c := in.Checkout
 	u := files.NewDurability()
-	// the logs on disk, under the clone's lit repository held in memory:
+	// the logs on disk, under the clone's lit repository stored in memory:
 	// listing them reads only the directory
 	stores := func(c git.Checkout) store.Ports {
 		return store.RepositoryInMemory(files.At(store.LogsDir(c), u), storetest.Entropy(1))
@@ -100,26 +100,26 @@ func plant(t *testing.T, dir, name string) string {
 	return temp
 }
 
-// A run's event says the temps its Process's ports hold, the key's and
+// A run's event msg the temps its Process's ports hold, the key's and
 // the store's logs', by the directories the ports are of, each listed
-// once the run's work is done: the twin runs the one scan Main's runs do.
-// A directory with no temp is said scanned and empty.
-func TestARunsEventSaysTheTempsOfItsPorts(t *testing.T) {
+// once the run's work is done: the h runs the one scan Main's runs do.
+// A directory with no temp is errOut scanned and empty.
+func TestRunEventRecordsPortTempFiles(t *testing.T) {
 	shared, logs := t.TempDir(), t.TempDir()
 	u := files.NewDurability()
 	logsDir := files.DirAt(logs, files.MustName("log"))
-	twin := freshTwinOver(files.At(logsDir, u))
+	h := freshHarnessOver(files.At(logsDir, u))
 	sharedDir := files.DirAt(shared, files.MustName("lit"))
 	key := plant(t, sharedDir.Path(), command.NameOf(command.PrincipalFile{}).String())
-	log := plant(t, logsDir.Path(), store.LogName(twinID).String())
+	log := plant(t, logsDir.Path(), store.LogName(harnessID).String())
 	private := filestest.Memory()
-	twin.Process.IdentityFiles = func(git.Checkout) (files.Files, files.Files) { return files.At(sharedDir, u), private }
-	_, e := run(t, twin, "get", "lit-abc/title")
+	h.Process.IdentityFiles = func(git.Checkout) (files.Files, files.Files) { return files.At(sharedDir, u), private }
+	_, e := run(t, h, "get", "lit-abc/title")
 	want := []command.Leftovers{
 		command.TempsScanned{Dir: private.Dir().Path()},
 		command.TempsScanned{Dir: sharedDir.Path(), Temps: []string{key}},
-		command.TempsScanned{Dir: pinDir(twinCheckout).Path()},
-		command.TempsScanned{Dir: litDir(twinCheckout).Path()},
+		command.TempsScanned{Dir: pinDir(harnessCheckout).Path()},
+		command.TempsScanned{Dir: litDir(harnessCheckout).Path()},
 		command.TempsScanned{Dir: logsDir.Path(), Temps: []string{log}},
 	}
 	if !reflect.DeepEqual(e.Store.Temps, want) {
@@ -127,13 +127,13 @@ func TestARunsEventSaysTheTempsOfItsPorts(t *testing.T) {
 	}
 }
 
-// A log temp the run's own create reaped is said as reaped, and not as
+// A log temp the run's own create reaped is errOut as reaped, and not as
 // left: the logs are listed after the append, never from a listing taken
 // before it.
-func TestALogTempTheRunReapedIsNotSaidAsLeft(t *testing.T) {
+func TestReapedLogTempIsExcludedFromLeftovers(t *testing.T) {
 	logsDir := files.DirAt(t.TempDir(), files.MustName("log"))
 	s := sessionOver(t, files.At(logsDir, files.NewDurability()))
-	temp := plant(t, logsDir.Path(), store.LogName(twinID).String())
+	temp := plant(t, logsDir.Path(), store.LogName(harnessID).String())
 	r := s.lit("admin", "init")
 	if len(r.event.Store.Appends) == 0 {
 		t.Fatalf("init appended nothing: %+v", r.event.Store)

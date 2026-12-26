@@ -43,16 +43,16 @@ func AtMode(d Dir, mode fs.FileMode, u *Durability) Disk {
 // Durability is what one process knows of its fsyncs: for each directory
 // or file, by its path, that none has failed, or the first that did,
 // which every later sync of that path answers without syncing, since a
-// sync that failed may have dropped what it held and a second may pass
+// sync that failed may have dropped what it stored and a second may pass
 // over it. A failure of one path marks no other. It is the one keeper of
 // that rule `[LAW:single-enforcer]`: the composition root builds one per
 // process and hands it to every disk port and to lit's repository, so two
 // ports over one directory answer one failure. Its state is shared by the
 // pointer, never by a Dir, which is a value, nor by a package variable
 // `[LAW:no-shared-mutable-globals]`; its map is a sync.Map, whose lock is
-// never held across an fsync. It knows nothing across processes: a later
+// never stored across an fsync. It knows nothing across processes: a later
 // run whose sync passes cannot know an earlier one failed, so the run
-// that saw the failure is the run that says it.
+// that saw the failure is the run that reports it.
 type Durability struct {
 	// failed is each path's first failed fsync, an error by its path
 	failed sync.Map
@@ -65,7 +65,7 @@ func NewDurability() *Durability { return &Durability{} }
 // sync runs do, the fsync of the directory or file at path, unless a sync
 // of it failed before, and keeps the first failure for every later sync
 // of it to answer. A failure another sync of path kept while do ran is
-// answered too, so a sync that passed beside a failed one never says the
+// answered too, so a sync that passed beside a failed one never reports the
 // path durable.
 func (u *Durability) sync(path string, do func() error) error {
 	key := filepath.Clean(path)
@@ -133,7 +133,7 @@ func (walkedUnsynced) walking() {}
 // found it, since one found may be a racing writer's, not yet synced
 // `[LAW:dataflow-not-control-flow]`. A failed mkdir stops the walk; a
 // failed sync does not, since the entry is there to every later step:
-// the walk goes on and says it. The base is never made: it is a git dir
+// the walk goes on and reports it. The base is never made: it is a git dir
 // or a work tree, git's, which exists before lit2 runs, and its parent is
 // outside any root, so an entry made for it could not be synced.
 func (d Dir) walkMaking(u *Durability) walking {
@@ -307,7 +307,7 @@ func step[T io.Closer, R error](parent *os.Root, name, path string, k entry[T, R
 	return h, nil
 }
 
-// missing is err as NotFound when it says the file, or a directory on its
+// missing is err as NotFound when it reports the file, or a directory on its
 // way, does not exist.
 func missing(n Name, err error) error {
 	if errors.Is(err, fs.ErrNotExist) {
@@ -358,7 +358,7 @@ func (o Disk) Append(n Name, b []byte) Appending {
 		panic(fmt.Errorf("files: the offset after an append to %s: %w", o.dir.PathOf(n), err))
 	}
 	// [LAW:no-silent-failure] b has landed: from here every failure, of a
-	// sync or a close, leaves it there, so it is said beside the end, never
+	// sync or a close, leaves it there, so it is reported alongside the end, never
 	// as an append that wrote nothing, which a caller would write again.
 	// The name it is under was made durable by the step that established
 	// it, the create or a Sync, so the append fsyncs the file alone.
@@ -448,7 +448,7 @@ func (o Disk) CreateOnce(n Name, b []byte) Placing {
 		placed.Made, own = Created, o.dir.remove(r, temp)
 	case taken:
 		// a temp a winner's reap removed first is already gone to the
-		// removal, which says so
+		// removal, which reports so
 		if err := o.found(r, n); err != nil {
 			return unplaced(errors.Join(l.why, err))
 		}
@@ -458,7 +458,7 @@ func (o Disk) CreateOnce(n Name, b []byte) Placing {
 	placed.Reap.Left = append(placed.Reap.Left, own.left(temp)...)
 	// the name must survive a power loss as the appends to it will, and the
 	// reaps and removals with it; a parent's failed sync and the
-	// directory's own are of two paths, so each is said
+	// directory's own are of two paths, so each is reported
 	synced := o.durability.syncDir(o.dir, r, o.dir.Path())
 	if why := errors.Join(unsynced, synced, r.Close()); why != nil {
 		return PlacedNotDurable{Placed: placed, Why: why}

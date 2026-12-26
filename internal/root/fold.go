@@ -18,7 +18,7 @@ import (
 func foldEnv(workers int) fold.Env {
 	env, err := fold.NewEnv(fold.NewRegistry(fold.FirstFacts()...), events.NewSuites(events.Ed25519()), workers)
 	if err != nil {
-		// [LAW:no-silent-failure] GOMAXPROCS and the twin's count are at
+		// [LAW:no-silent-failure] GOMAXPROCS and the in-memory fake's count are at
 		// least one; another is a build fault, refused before any step runs
 		panic(fmt.Sprintf("root: %v", err))
 	}
@@ -112,9 +112,9 @@ func (o opened) mint(drafts []events.Draft, ref git.ObjectID) (events.Minted, er
 	return m, nil
 }
 
-// append writes m's frame to the store, said by w. Only a frame that
+// append writes m's frame to the store, recorded by w. Only a frame that
 // never landed fails it: one that landed and whose sync failed is written,
-// which every later read sees, so the caller goes on and says what it
+// which every later read sees, so the caller goes on and reports what it
 // wrote, and w then ends the run notDurable.
 func (o opened) append(m events.Minted) error {
 	return o.writes().appended(o.store.Append(m.Batch))
@@ -133,7 +133,7 @@ func (storeFailure) Reason() string      { return "store" }
 type unenrolled struct{}
 
 func (unenrolled) Error() string {
-	return fmt.Sprintf("this clone names no founding enrollment, so no policy says who may write: lit2 %s founds the store, or adopts the one %s names", commandname.Init(), foundingPath())
+	return fmt.Sprintf("this clone names no founding enrollment, so no policy is in force: lit2 %s founds the store, or adopts the one %s names", commandname.Init(), foundingPath())
 }
 func (unenrolled) Class() reason.Class { return reason.ClassEnvironment }
 func (unenrolled) Reason() string      { return "policy" }

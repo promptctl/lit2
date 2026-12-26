@@ -39,7 +39,7 @@ func (s Stamp) equal(o Stamp) bool {
 func (f Facts) equal(o Facts) bool {
 	return slices.EqualFunc(f.registers(), o.registers(), func(a, b register) bool {
 		return a.name == b.name && slices.Equal(sortedIDs(a.retired), sortedIDs(b.retired)) &&
-			slices.EqualFunc(a.liveWrites(), b.liveWrites(), func(x, y candidate) bool { return x.stamp.equal(y.stamp) && x.says(y) })
+			slices.EqualFunc(a.liveWrites(), b.liveWrites(), func(x, y candidate) bool { return x.stamp.equal(y.stamp) && x.matches(y) })
 	}) && slices.EqualFunc(f.setsByName(), o.setsByName(), func(a, b set) bool {
 		return a.name == b.name && slices.EqualFunc(a.members.sorted(byKey[string, tally]), b.members.sorted(byKey[string, tally]), func(x, y tally) bool {
 			return x.name == y.name && slices.Equal(sortedIDs(x.removed), sortedIDs(y.removed)) && slices.EqualFunc(x.liveAdds(), y.liveAdds(), Stamp.equal)
@@ -47,13 +47,13 @@ func (f Facts) equal(o Facts) bool {
 	})
 }
 
-// says is whether c and o say one thing: one value, and for a status the
-// same fields its move carried.
-func (c candidate) says(o candidate) bool {
+// matches reports whether c and o hold identical values and transition
+// fields.
+func (c candidate) matches(o candidate) bool {
 	return valueEqual(c.value, o.value) && SameArrival(c.fields, o.fields)
 }
 
-// SameArrival is whether two moves carried the same fields, each in name
+// SameArrival is whether two moves included the same fields, each in name
 // order as a transition holds them.
 func SameArrival(a, b []events.TransitionField) bool {
 	return slices.EqualFunc(a, b, func(x, y events.TransitionField) bool { return x.Field == y.Field && valueEqual(x.Value, y.Value) })
@@ -72,9 +72,9 @@ func valueEqual(a, b events.Value) bool {
 }
 
 func (in integrity) equal(o integrity) bool {
-	return slices.EqualFunc(in.carriedList(), o.carriedList(), func(a, b carriedAt) bool {
-		return a.order == b.order && a.carried.Event == b.carried.Event && a.carried.Writer == b.carried.Writer &&
-			a.carried.Principal == b.carried.Principal && a.carried.RecordedAt.Equal(b.carried.RecordedAt) && ReasonEqual(a.carried.Reason, b.carried.Reason)
+	return slices.EqualFunc(in.rejectedList(), o.rejectedList(), func(a, b rejectedAt) bool {
+		return a.order == b.order && a.rejected.Event == b.rejected.Event && a.rejected.Writer == b.rejected.Writer &&
+			a.rejected.Principal == b.rejected.Principal && a.rejected.RecordedAt.Equal(b.rejected.RecordedAt) && ReasonEqual(a.rejected.Reason, b.rejected.Reason)
 	}) && slices.EqualFunc(in.unappliedList(), o.unappliedList(), func(a, b Unapplied) bool {
 		return a.Stamp.equal(b.Stamp) && a.Kind == b.Kind && a.About == b.About && whyEqual(a.Why, b.Why)
 	}) && slices.Equal(in.malformedList(), o.malformedList())
@@ -99,7 +99,7 @@ func whyEqual(a, b UnappliedWhy) bool {
 	return false
 }
 
-// ReasonEqual is whether two carried reasons say the same: a refusal
+// ReasonEqual is whether two rejection reasons report the same: a refusal
 // compares by its intent's path and each miss's capability and failures,
 // which hold lists, and every other reason by value.
 func ReasonEqual(a, b Reason) bool {

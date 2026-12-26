@@ -99,7 +99,7 @@ func (l Level) Below() (Level, bool) {
 //sumtype:decl
 type Placement interface{ placement() }
 
-// AtLevel is a top-level item at Level, in the synthetic home of that
+// AtLevel is a top-level item at Level, in the default_parent container of that
 // level.
 type AtLevel struct {
 	Level   Level
@@ -193,13 +193,13 @@ type ItemCreate struct {
 }
 
 // FieldSet is field.set: About is the item or element whose field is
-// written. Over is the writes the writer read for this field, which this
+// written. Replaces is the writes the writer read for this field, which this
 // one replaces: a write that names none is concurrent with every other.
 type FieldSet struct {
-	Field   Name
-	Value   Value
-	Over    []EventID
-	unknown wire.Unknown
+	Field    Name
+	Value    Value
+	Replaces []EventID
+	unknown  wire.Unknown
 }
 
 // MemberAdd is member.add: About is the item, and Member joins its set
@@ -222,18 +222,18 @@ type MemberRm struct {
 }
 
 // Transition is transition: About is the item, which moves from column
-// From to column To. Over is the writes of its status the writer read, as
-// a field.set's Over is; From is the column the writer saw it in, kept as
-// history (§3.2). Fields is what the move says about its arrival, such as
+// From to column To. Replaces is the writes of its status the writer read, as
+// a field.set's Replaces is; From is the column the writer saw it in, kept as
+// history (§3.2). Fields is what the move reports about its arrival, such as
 // the reason a ticket is closed: part of the one write the move is, so
 // whoever may move the item may give them, and the next move replaces
 // them.
 type Transition struct {
-	From    Name
-	To      Name
-	Over    []EventID
-	Fields  []TransitionField
-	unknown wire.Unknown
+	From     Name
+	To       Name
+	Replaces []EventID
+	Fields   []TransitionField
+	unknown  wire.Unknown
 }
 
 // TransitionField is one field a transition carries: its name, under the
@@ -252,23 +252,23 @@ type CommentAdd struct {
 
 // WorkspaceApply is workspace.apply: About is the root, and the version
 // it applies, the whole bytes of a `.lit/workspace.toml`, becomes the
-// model in force (§3.15). Over is the applies the writer saw in force,
-// which it replaces, as a field.set's Over is; an apply naming every live
+// model in force (§3.15). Replaces is the applies the writer saw in force,
+// which it replaces, as a field.set's Replaces is; an apply naming every live
 // one resolves a conflict. The blob is git's id for the bytes, so the log
-// alone says what is in force; only NewWorkspaceApply and the reader make
+// alone reports what is in force; only NewWorkspaceApply and the reader make
 // one, and both hash the bytes, so a blob that names other bytes is
 // unrepresentable `[LAW:one-source-of-truth]`.
 type WorkspaceApply struct {
-	version []byte
-	blob    git.ObjectID
-	Over    []EventID
-	unknown wire.Unknown
+	version  []byte
+	blob     git.ObjectID
+	Replaces []EventID
+	unknown  wire.Unknown
 }
 
 // NewWorkspaceApply is an apply of version, its blob in the code
 // repository's object format f, replacing over.
-func NewWorkspaceApply(version []byte, f git.ObjectFormat, over []EventID) WorkspaceApply {
-	return WorkspaceApply{version: version, blob: git.HashBlob(f, version), Over: over}
+func NewWorkspaceApply(version []byte, f git.ObjectFormat, replaces []EventID) WorkspaceApply {
+	return WorkspaceApply{version: version, blob: git.HashBlob(f, version), Replaces: replaces}
 }
 
 // Version is the applied version's bytes.
@@ -366,7 +366,7 @@ func ReadPlacement(b []byte) (Placement, error) { return placements.read(b) }
 func (p FieldSet) AppendTo(w *wire.Writer) {
 	w.Bytes(1, nameWire(p.Field))
 	w.Bytes(2, p.Value.wire())
-	WriteIDs(w, 3, p.Over)
+	WriteIDs(w, 3, p.Replaces)
 	w.Keep(p.unknown)
 }
 
@@ -377,7 +377,7 @@ var fieldSets = declare("a field.set", []field[FieldSet]{
 		p.Value, err = readValue(r.Bytes())
 		return err
 	}},
-	idsField(3, partOver, many, func(p *FieldSet) *[]EventID { return &p.Over }),
+	idsField(3, partReplaces, many, func(p *FieldSet) *[]EventID { return &p.Replaces }),
 }, func(p *FieldSet, u wire.Unknown) (Versioned, error) {
 	p.unknown = u
 	return *p, nil
@@ -428,11 +428,11 @@ func ReadMemberRm(r *wire.Reader) (Versioned, error) { return memberRms.decode(r
 
 // transition = 1:from 2:to 3:over (an event id, repeated) 4:field
 // (repeated) · unknown…. A transition with no fields is the bytes it was
-// before transitions carried any.
+// before transitions included any.
 func (p Transition) AppendTo(w *wire.Writer) {
 	w.Bytes(1, nameWire(p.From))
 	w.Bytes(2, nameWire(p.To))
-	WriteIDs(w, 3, p.Over)
+	WriteIDs(w, 3, p.Replaces)
 	for _, f := range p.Fields {
 		w.Bytes(4, f.wire())
 	}
@@ -443,13 +443,13 @@ func (p Transition) AppendTo(w *wire.Writer) {
 var errFieldOrder = errors.New("a transition's fields out of strict name order")
 
 // transitions is transition at version 1. Its fields are in strict name
-// order, so a field named twice is refused, since one move says one thing
-// about each, and two moves that say the same compare equal.
+// order, so a field named twice is refused, since one move reports one thing
+// about each, and two moves that report the same compare equal.
 var transitions = declare("a transition", []field[Transition]{
 	nameField(1, partFrom, one, func(p *Transition) *Name { return &p.From }),
 	nameField(2, partTo, one, func(p *Transition) *Name { return &p.To }),
-	idsField(3, partOver, many, func(p *Transition) *[]EventID { return &p.Over }),
-	{4, partCarried, many, func(p *Transition, r *wire.Reader) error {
+	idsField(3, partReplaces, many, func(p *Transition) *[]EventID { return &p.Replaces }),
+	{4, partTransitionField, many, func(p *Transition, r *wire.Reader) error {
 		f, err := readTransitionField(r.Bytes())
 		if err != nil {
 			return err
@@ -515,7 +515,7 @@ func ReadCommentAdd(r *wire.Reader) (Versioned, error) { return commentAdds.deco
 func (p WorkspaceApply) AppendTo(w *wire.Writer) {
 	w.Bytes(1, p.version)
 	w.Bytes(2, objectIDWire(p.blob, "version's blob"))
-	WriteIDs(w, 3, p.Over)
+	WriteIDs(w, 3, p.Replaces)
 	w.Keep(p.unknown)
 }
 
@@ -533,7 +533,7 @@ var workspaceApplies = declare("a workspace.apply", []field[WorkspaceApply]{
 		p.blob, err = readObjectID(r.Bytes(), "the version's blob")
 		return err
 	}},
-	idsField(3, partOver, many, func(p *WorkspaceApply) *[]EventID { return &p.Over }),
+	idsField(3, partReplaces, many, func(p *WorkspaceApply) *[]EventID { return &p.Replaces }),
 }, func(p *WorkspaceApply, u wire.Unknown) (Versioned, error) {
 	if git.HashBlob(p.blob.Format(), p.version) != p.blob {
 		return nil, fmt.Errorf("its blob %s: %w", p.blob, errBlobNotVersion)

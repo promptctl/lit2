@@ -4,7 +4,7 @@
 // any other directory `[LAW:decomposition]`.
 //
 // Its layer in ARCHITECTURE.md: below git, importing nothing of lit2's.
-// One Files port has an adapter on disk, At, and a twin in memory, Memory.
+// One Files port has an adapter on disk, At, and an in-memory fake, Memory.
 package files
 
 import (
@@ -125,7 +125,7 @@ func (d Dir) Sub(n Name) Dir {
 	return Dir{base: d.base, elems: append(slices.Clone(d.elems), n), seams: d.seams}
 }
 
-// ErrNoParent is the parent asked of a Dir of one element, whose parent is
+// ErrNoParent is the parent requested from a Dir of one element, whose parent is
 // its base, a path, which no Dir names.
 var ErrNoParent = errors.New("no Dir is the parent of a Dir of one element")
 
@@ -189,7 +189,7 @@ type Files interface {
 	// or the temp of a create that has lost. On disk this needs hard
 	// links, since link(2) is the one call that both refuses an existing
 	// name and puts whole bytes under it; a filesystem without them fails
-	// the first create, saying so. A name that holds anything but a
+	// the first create, reporting so. A name that holds anything but a
 	// regular file is NotPlaced, NotAFile, never Existing, as it is for
 	// every other call.
 	CreateOnce(n Name, b []byte) Placing
@@ -197,10 +197,10 @@ type Files interface {
 	// created, and may not have synced yet, survives a power loss. Once a
 	// sync of the directory has failed, through any port of the process,
 	// every later one answers that failure,
-	// since the failed one may have dropped what it held and a second may
+	// since the failed one may have dropped what it stored and a second may
 	// pass over it; that is what one process knows, and a later run that
 	// syncs again may pass, so the run that saw the failure is the run
-	// that says it.
+	// that reports it.
 	Sync() error
 	// Dir is the directory the port is of, which names its files.
 	Dir() Dir
@@ -218,7 +218,7 @@ type Files interface {
 
 // Appending is what an append did: wrote nothing whole, or landed b
 // whole, durable or not. Its three states are its three variants, so no
-// caller reads an end without saying which `[LAW:types-are-the-program]`.
+// caller reads an end without reporting which `[LAW:types-are-the-program]`.
 //
 //sumtype:decl
 type Appending interface{ appending() }
@@ -235,7 +235,7 @@ type Appended struct{ End uint64 }
 // sync on its way failed: b is there to every read, and may not be after
 // a power loss. No later sync of the file in the process is trusted over
 // it, since one
-// that failed may have dropped the bytes it held and a second may pass
+// that failed may have dropped the bytes it stored and a second may pass
 // over them.
 type AppendedNotDurable struct {
 	Appended
@@ -302,7 +302,7 @@ type Leftover struct {
 // Listing is a directory's entries: its files, sorted; the temporary
 // files of create-onces, sorted, which a create of their name reaps; and
 // each entry that is no file of the port, refused, so an entry that should
-// have been a file is said, never dropped `[LAW:no-silent-failure]`.
+// have been a file is reported, never dropped `[LAW:no-silent-failure]`.
 type Listing struct {
 	Names   []Name
 	Temps   []string

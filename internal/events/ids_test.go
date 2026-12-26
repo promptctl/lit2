@@ -306,7 +306,7 @@ func TestKDraftsTakeTheKPositionsPastTheFrontierAndAnObserverSortsAfter(t *testi
 	x := mint(t, context(1, Frontier{highest: 7}, Known{}), keyOf(1), 1, act).Events[0]
 	y := mint(t, context(1, Frontier{highest: 7}, Known{}), keyOf(1), 2, act).Events[0]
 	if x.Header().Position() != y.Header().Position() || Compare(x.Order(), y.Order()) == 0 || x.ID() == y.ID() {
-		t.Errorf("two commands at one position are not told apart by the order")
+		t.Errorf("two commands at one position are not observed apart by the order")
 	}
 }
 
@@ -318,7 +318,7 @@ func TestAnEventIDReadsBackAndAShortOneIsRefused(t *testing.T) {
 	_, err := ReadEventID(id[1:])
 	if !errors.Is(err, wrongSize{What: partEventID}) {
 		t.Errorf("a short event id reads with %v; want an event id of the wrong length", err)
-	} else if says := fmt.Sprintf("%d bytes, not %d", len(id)-1, len(id)); !strings.Contains(err.Error(), says) {
-		t.Errorf("a short event id is refused as %q; want it to say %s", err, says)
+	} else if rendered := fmt.Sprintf("%d bytes, not %d", len(id)-1, len(id)); !strings.Contains(err.Error(), rendered) {
+		t.Errorf("a short event id is refused as %q; want it to render %s", err, rendered)
 	}
 }

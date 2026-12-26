@@ -19,8 +19,7 @@ func story(t *testing.T, b *book) (feature, story string) {
 // TestAMoveUnderTheDefaultProfile walks one story through the shipped
 // lists: off the graph refused naming where the column is entered from;
 // out of the backlog refused, every unmet ready test named at once, until
-// the story is groomed; into impl refused on the plan's verdict, which no
-// review gives at this slice; and closed through a universal edge whose
+// the story is groomed; moved into impl; and closed through a universal edge whose
 // entry the same command's reason meets.
 func TestAMoveUnderTheDefaultProfile(t *testing.T) {
 	b := newBook(t, string(assets.DefaultWorkspace.Bytes()))
@@ -46,13 +45,13 @@ func TestAMoveUnderTheDefaultProfile(t *testing.T) {
 	if echo := b.do(verbs.Set, op(s+"/status", "plan")); echo != s+"/status backlog → plan\n  requirements: 5 evaluated · 5 met · 0 unmet (warning) · 0 unmet (error)\n" {
 		t.Errorf("a groomed story's move echoes %q", echo)
 	}
-	if got := b.refusedAs("gate", verbs.Set, op(s+"/status", "impl")); !strings.Contains(got, "refused by impl/entry") || !strings.Contains(got, "plan/verdict=pass  found (none)") {
-		t.Errorf("a move into impl with no plan verdict is refused as %q", got)
+	if echo := b.do(verbs.Set, op(s+"/status", "impl")); echo != s+"/status plan → impl\n" {
+		t.Errorf("a move from plan into impl echoes %q", echo)
 	}
-	if got := b.refusedAs("gate", verbs.Set, op(s+"/status", "wontfix")); !strings.Contains(got, s+"/status plan → wontfix refused by wontfix/entry") {
+	if got := b.refusedAs("gate", verbs.Set, op(s+"/status", "wontfix")); !strings.Contains(got, s+"/status impl → wontfix refused by wontfix/entry") {
 		t.Errorf("closing with no reason is refused as %q", got)
 	}
-	if echo := b.do(verbs.Set, op(s+"/status", `{column: wontfix, reason: "not needed"}`)); !strings.Contains(echo, s+"/status plan → wontfix\n  requirements: 1 evaluated · 1 met · 0 unmet (warning) · 0 unmet (error)\n"+s+"/status/reason (unset) → \"not needed\"\n") {
+	if echo := b.do(verbs.Set, op(s+"/status", `{column: wontfix, reason: "not needed"}`)); !strings.Contains(echo, s+"/status impl → wontfix\n  requirements: 1 evaluated · 1 met · 0 unmet (warning) · 0 unmet (error)\n"+s+"/status/reason (unset) → \"not needed\"\n") {
 		t.Errorf("closing with a reason in the move echoes %q", echo)
 	}
 	if got := b.get(s + "/stage"); got != "terminal\n" {
@@ -177,12 +176,12 @@ func TestANodesStageAndRollupAreItsLeaves(t *testing.T) {
 	}
 }
 
-// TestAStatusNamingItsColumnKeepsWhatItsMoveSaid: a status written as the
+// TestStatusNamingCurrentColumnPreservesTransitionFields: a status written as the
 // column the ticket is in, with no fields, keeps the fields of the move it
 // settles on: it settles two concurrent closes on one reason rather than
-// dropping both, and a close sent again says nothing new and drafts
+// dropping both, and a close sent again msg nothing new and drafts
 // nothing.
-func TestAStatusNamingItsColumnKeepsWhatItsMoveSaid(t *testing.T) {
+func TestStatusNamingCurrentColumnPreservesTransitionFields(t *testing.T) {
 	b := newBook(t, string(assets.DefaultWorkspace.Bytes()))
 	_, s := story(t, b)
 	s0 := b.st
@@ -197,7 +196,7 @@ func TestAStatusNamingItsColumnKeepsWhatItsMoveSaid(t *testing.T) {
 	}
 	for _, again := range []string{"obsolete", "{column: obsolete}", `{column: obsolete, reason: "` + reason + `"}`} {
 		if echo := b.do(verbs.Set, op(s+"/status", again)); echo != "" {
-			t.Errorf("writing %s over what the ticket says drafts %q", again, echo)
+			t.Errorf("writing %s matching the current ticket state drafts %q", again, echo)
 		}
 	}
 }

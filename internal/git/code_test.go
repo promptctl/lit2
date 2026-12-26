@@ -127,10 +127,10 @@ func TestAGraftHidesNoBlobFromTheHistory(t *testing.T) {
 	}
 }
 
-// TestAShallowCloneSaysWhatItCannotKnow: a blob before the boundary is
+// TestShallowCloneRefusesIndeterminateHistoryCheck: a blob before the boundary is
 // found; one the walk must pass the boundary for is unknown, refused naming
 // the shallow clone, never answered no.
-func TestAShallowCloneSaysWhatItCannotKnow(t *testing.T) {
+func TestShallowCloneRefusesIndeterminateHistoryCheck(t *testing.T) {
 	const path = ".lit/workspace.toml"
 	one, two := []byte("prefix = \"a\"\n"), []byte("prefix = \"b\"\n")
 	repo := gittest.NewRepo(t)
@@ -150,6 +150,6 @@ func TestAShallowCloneSaysWhatItCannotKnow(t *testing.T) {
 	if ever, err := code.EverAt(path, git.HashBlob(git.SHA1, one)); !errors.Is(err, git.ErrShallow) {
 		t.Errorf("EverAt(a blob past the boundary) = %v, %v; want ErrShallow", ever, err)
 	} else if !strings.Contains(err.Error(), "shallow") {
-		t.Errorf("EverAt(a blob past the boundary) = %v; want it to say the clone is shallow", err)
+		t.Errorf("EverAt(a blob past the boundary) = %v; want it to report that the clone is shallow", err)
 	}
 }

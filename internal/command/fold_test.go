@@ -34,11 +34,11 @@ func TestAFoldOfNothingIsEveryCountZeroAndPresent(t *testing.T) {
 		}
 	}
 	zeros := map[string][]string{
-		"decoded":   {"readable", "erased", "uncommitted", "malformed"},
-		"verdicts":  {"valid", "invalid", "unknown_suite"},
-		"counts":    {"items", "comments", "members", "prose_conflicts", "overruled", "mixed_forms", "collisions", "uncreated", "versions", "contending"},
-		"carried":   {"bad_signature", "unknown_suite"},
-		"unapplied": {"unread", "erased", "uncommitted", "misaddressed"},
+		"decoded":    {"readable", "erased", "uncommitted", "malformed"},
+		"signatures": {"valid", "invalid", "unknown_suite"},
+		"counts":     {"items", "comments", "members", "prose_conflicts", "overruled", "mixed_forms", "collisions", "uncreated", "versions", "contending"},
+		"rejected":   {"bad_signature", "unknown_suite"},
+		"unapplied":  {"unread", "erased", "uncommitted", "misaddressed"},
 	}
 	for obj, keys := range zeros {
 		m, ok := block[obj].(map[string]any)

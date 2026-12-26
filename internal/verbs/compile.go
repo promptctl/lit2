@@ -29,7 +29,7 @@ type Wrote struct {
 }
 
 // Moved is a status written: a move from the column the subject reads to
-// another, or into the one it reads again saying something new, which the
+// another, or into the same column with updated transition fields, which the
 // gate judges once the command's events fold; each field the move carries
 // is a Wrote beside it. Op is the operand that wrote it, and Judged what
 // the gate found.
@@ -140,7 +140,7 @@ func compile(w World, wr write) ([]piece, []Change, []claim, *refusal) {
 
 // one sets a register. A status is a move, which move compiles; any other
 // register a field.set, of prose for text and of the canonical value
-// otherwise. Over is every live write of the register, so the write
+// otherwise. Replaces lists every live write of the register, so the write
 // replaces what it read and leaves a write it did not read live beside
 // it. A write that changes nothing, the field already reading exactly
 // this value by at most one live write, drafts nothing.
@@ -165,16 +165,16 @@ func one(w World, wr write) ([]piece, []Change, *refusal) {
 		return nil, nil, nil
 	}
 	_, prose := v.(events.Prose)
-	set := events.FieldSet{Field: name, Value: v, Over: live}
+	set := events.FieldSet{Field: name, Value: v, Replaces: live}
 	return []piece{fact{set}}, []Change{Wrote{Who: wr.subject.At, Path: wr.path, Prose: prose, Before: before, After: canon, Source: wr.source}}, nil
 }
 
 // move writes a status: a transition between the columns of the graph
 // the subject is judged under, carrying the fields its value gives. A
 // value that names the column the item reads and no fields keeps what
-// its move said, so one that says what the item already says changes
-// nothing, or settles a conflicted register and arrives nowhere; one that
-// says something new arrives again, and its entry list judges it.
+// its prior transition fields, so repeating the current column and fields changes
+// nothing (or settles a conflicted register without re-entering); changing
+// transition fields triggers a new arrival evaluated against entry requirements.
 func move(w World, wr write) ([]piece, []Change, *refusal) {
 	to, given, r := destination(w, wr)
 	if r != nil {
@@ -191,19 +191,19 @@ func move(w World, wr write) ([]piece, []Change, *refusal) {
 	facts := wr.subject.Facts
 	live := facts.Live(fold.Status)
 	from := evaluate.ColumnIn(eff, facts)
-	said := facts.Arrival()
+	priorFields := facts.Arrival()
 	fields := make([]events.TransitionField, len(given))
 	for i, c := range given {
 		fields[i] = c.field
 	}
 	if from.Name == col.Name() && len(given) == 0 {
-		fields = said
+		fields = priorFields
 	}
-	stays := from.Name == col.Name() && fold.SameArrival(fields, said)
+	stays := from.Name == col.Name() && fold.SameArrival(fields, priorFields)
 	if stays && len(live) <= 1 {
 		return nil, nil, nil
 	}
-	t := events.Transition{From: events.MustName(from.Name), To: events.MustName(col.Name()), Over: live, Fields: fields}
+	t := events.Transition{From: events.MustName(from.Name), To: events.MustName(col.Name()), Replaces: live, Fields: fields}
 	if stays {
 		return []piece{fact{t}}, []Change{Wrote{Who: wr.subject.At, Path: wr.path, Before: []string{from.Name}, After: from.Name, Source: wr.source}}, nil
 	}
@@ -211,13 +211,13 @@ func move(w World, wr write) ([]piece, []Change, *refusal) {
 	for _, c := range given {
 		path := wr.path.Under(c.field.Field.String())
 		_, prose := c.field.Value.(events.Prose)
-		changes = append(changes, Wrote{Who: wr.subject.At, Path: path, Prose: prose, Before: w.arrived(said, path, c.kind), After: w.text(c.kind, c.field.Value), Source: wr.source})
+		changes = append(changes, Wrote{Who: wr.subject.At, Path: path, Prose: prose, Before: w.arrived(priorFields, path, c.kind), After: w.text(c.kind, c.field.Value), Source: wr.source})
 	}
 	return []piece{fact{t}}, changes, nil
 }
 
-// carried is one field a move's value gives, and the kind it reads by.
-type carried struct {
+// transitionFieldValue pairs a transition field payload with its declared kind.
+type transitionFieldValue struct {
 	field events.TransitionField
 	kind  field.Kind
 }
@@ -227,7 +227,7 @@ type carried struct {
 // place below the status, which the configuration makes a transition
 // field, read by its kind, in name order. An item it names is another
 // than the one that moves.
-func destination(w World, wr write) (string, []carried, *refusal) {
+func destination(w World, wr write) (string, []transitionFieldValue, *refusal) {
 	spelled := func(why string, a ...any) *refusal {
 		return refuse("value", "%s is a column, or {column: <column>, <field>: <value>…}: %s", wr.path, fmt.Sprintf(why, a...))
 	}
@@ -249,7 +249,7 @@ func destination(w World, wr write) (string, []carried, *refusal) {
 		pairs = v.Pairs
 	}
 	var to string
-	var fields []carried
+	var fields []transitionFieldValue
 	for _, p := range pairs {
 		s, ok := p.Value.(field.Scalar)
 		if !ok {
@@ -280,12 +280,14 @@ func destination(w World, wr write) (string, []carried, *refusal) {
 				return "", nil, refuse("value", "%s names %s, the item that moves", path, moving.Rendered)
 			}
 		}
-		fields = append(fields, carried{field: events.TransitionField{Field: events.MustName(p.Key), Value: v}, kind: d.Kind})
+		fields = append(fields, transitionFieldValue{field: events.TransitionField{Field: events.MustName(p.Key), Value: v}, kind: d.Kind})
 	}
 	if to == "" {
 		return "", nil, spelled("it names no column")
 	}
-	slices.SortFunc(fields, func(a, b carried) int { return strings.Compare(a.field.Field.String(), b.field.Field.String()) })
+	slices.SortFunc(fields, func(a, b transitionFieldValue) int {
+		return strings.Compare(a.field.Field.String(), b.field.Field.String())
+	})
 	return to, fields, nil
 }
 
@@ -309,7 +311,7 @@ func add(wr write) ([]piece, []Change, []events.Name, *refusal) {
 		return nil, nil, nil, refuse("value", "%s takes a member or a list of them", wr.path)
 	}
 	name := events.MustName(string(wr.path))
-	held := wr.subject.Facts.Members(name)
+	existingMembers := wr.subject.Facts.Members(name)
 	var pieces []piece
 	var changes []Change
 	var members []events.Name
@@ -326,7 +328,7 @@ func add(wr write) ([]piece, []Change, []events.Name, *refusal) {
 			return nil, nil, nil, refuse("twice", "%s/%s is written twice in this command", wr.path, m)
 		}
 		members = append(members, m)
-		if slices.ContainsFunc(held, func(h fold.Member) bool { return h.Name == m }) {
+		if slices.ContainsFunc(existingMembers, func(h fold.Member) bool { return h.Name == m }) {
 			continue
 		}
 		pieces = append(pieces, fact{events.MemberAdd{Field: name, Member: m}})
@@ -335,8 +337,8 @@ func add(wr write) ([]piece, []Change, []events.Name, *refusal) {
 	return pieces, changes, members, nil
 }
 
-// remove removes a member. A held one is removed whatever the version now
-// declares, so a label dropped from the file can come off; one not held
+// remove removes a member. A existingMembers one is removed whatever the version now
+// declares, so a label dropped from the file can come off; one not existingMembers
 // that the kind admits changes nothing; and one the kind refuses is a
 // value refused, which is how a typo shows.
 func remove(wr write) ([]piece, []Change, *refusal) {
@@ -373,7 +375,7 @@ func replace(wr write) ([]piece, []Change, *refusal) {
 		}
 		rm := wr
 		rm.value = field.Scalar{Text: h.Name.String()}
-		ps, chs, _ := remove(rm) // a held member is removed whatever its kind reads
+		ps, chs, _ := remove(rm) // a existingMembers member is removed whatever its kind reads
 		pieces, changes = append(pieces, ps...), append(changes, chs...)
 	}
 	return pieces, changes, nil

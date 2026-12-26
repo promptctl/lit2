@@ -70,8 +70,8 @@ func TestThePhraseIsTheBIP39MnemonicOfTheSeedAsEntropy(t *testing.T) {
 	}
 }
 
-func TestABadWordOrChecksumIsRefusedAndNoRefusalCarriesItsInput(t *testing.T) {
-	// each refusal is built from two phrases, so a refusal that carried any
+func TestInvalidMnemonicOrChecksumIsRefusedWithoutLeakingInput(t *testing.T) {
+	// each refusal is built from two phrases, so a refusal that included any
 	// part of its input would differ between them
 	phrases := [2]string{bip39[5][1], bip39[6][1]}
 	for name, c := range map[string]struct {
@@ -90,7 +90,7 @@ func TestABadWordOrChecksumIsRefusedAndNoRefusalCarriesItsInput(t *testing.T) {
 		"23 words":              {func(ws []string) string { return strings.Join(ws[:23], " ") }, errPhraseLength},
 		"capitals":              {func(ws []string) string { return strings.ToUpper(strings.Join(ws, " ")) }, errNotAWord},
 	} {
-		var said [2]string
+		var errTexts [2]string
 		for i, p := range phrases {
 			if _, err := ParsePhrase(p); err != nil {
 				t.Fatalf("the control phrase %d does not read: %v", i, err)
@@ -101,18 +101,18 @@ func TestABadWordOrChecksumIsRefusedAndNoRefusalCarriesItsInput(t *testing.T) {
 				t.Errorf("%s reads as %v, %v; want %v", name, k, err, c.want)
 				continue
 			}
-			said[i] = err.Error()
+			errTexts[i] = err.Error()
 			// past the refusal's own fixed text, no word of the input, of
 			// any length, appears
-			rest := strings.Replace(said[i], c.want.Error(), "", 1)
+			rest := strings.Replace(errTexts[i], c.want.Error(), "", 1)
 			for _, w := range strings.Fields(phrase) {
 				if strings.Contains(rest, w) {
 					t.Errorf("%s: the refusal %q carries the word %q", name, err, w)
 				}
 			}
 		}
-		if said[0] != said[1] {
-			t.Errorf("%s: two phrases are refused as %q and %q; want one refusal, carrying neither", name, said[0], said[1])
+		if errTexts[0] != errTexts[1] {
+			t.Errorf("%s: two phrases are refused as %q and %q; want one refusal, carrying neither", name, errTexts[0], errTexts[1])
 		}
 	}
 	files := [2]string{string(keyOf(7).FileText()), string(keyOf(8).FileText())}
@@ -127,7 +127,7 @@ func TestABadWordOrChecksumIsRefusedAndNoRefusalCarriesItsInput(t *testing.T) {
 		"empty":          {func(string, string) string { return "" }, errKeyFileLength},
 		"twice":          {func(file, _ string) string { return file + file }, errKeyFileLength},
 	} {
-		var said [2]string
+		var errTexts [2]string
 		for i, file := range files {
 			if _, err := ParseKeyFile([]byte(file)); err != nil {
 				t.Fatalf("the control key file %d does not read: %v", i, err)
@@ -138,11 +138,11 @@ func TestABadWordOrChecksumIsRefusedAndNoRefusalCarriesItsInput(t *testing.T) {
 				t.Errorf("a key file with %s reads as %v, %v; want %v", name, got, err, c.want)
 				continue
 			}
-			said[i] = err.Error()
+			errTexts[i] = err.Error()
 		}
 		// two seeds refused alike: no part of either seed is in the refusal
-		if said[0] != said[1] {
-			t.Errorf("a key file with %s is refused as %q and %q; want one refusal, carrying neither seed", name, said[0], said[1])
+		if errTexts[0] != errTexts[1] {
+			t.Errorf("a key file with %s is refused as %q and %q; want one refusal, carrying neither seed", name, errTexts[0], errTexts[1])
 		}
 	}
 }
@@ -155,10 +155,10 @@ var didKeys = [][2]string{
 	{"aa19f750f580107930df0f2b0201c0c7f4210b0e2f4a4493f72dac472ae0e551", "did:key:z6MkhWqdDBPojHA7cprTGTt5yHv5yUi1B8cnXn8ReLumkw6E"},
 }
 
-// A key file of another suite is refused as one, saying what is wrong with
+// A key file of another suite is refused as one, reporting what is wrong with
 // it: that it does not start with its suite. The key's own file is the
 // control.
-func TestAKeyFileOfAnotherSuiteSaysItDoesNotStartWithItsSuite(t *testing.T) {
+func TestKeyFileOfAnotherSuiteReportsPrefixMismatch(t *testing.T) {
 	file := string(keyOf(7).FileText())
 	if _, err := ParseKeyFile([]byte(file)); err != nil {
 		t.Fatalf("the control key file does not read: %v", err)
@@ -168,7 +168,7 @@ func TestAKeyFileOfAnotherSuiteSaysItDoesNotStartWithItsSuite(t *testing.T) {
 		t.Fatalf("a key file of suite ed25518 reads with %v; want errKeyFileSuite", err)
 	}
 	if !strings.Contains(err.Error(), "does not start with its suite, ed25519") {
-		t.Errorf("a key file of another suite is refused as %q; want it to say it does not start with its suite, ed25519", err)
+		t.Errorf("a key file of another suite is refused as %q; want it to report that it does not start with its suite, ed25519", err)
 	}
 }
 
@@ -240,12 +240,12 @@ func TestAKeyAndItsSignerPrintTheirPrincipalNeverTheSeed(t *testing.T) {
 			}
 		}
 	}
-	held := struct {
+	parsed := struct {
 		K Key
 		S Signer
 	}{k, k.Signer()}
 	for _, verb := range []string{"%v", "%+v", "%#v"} {
-		got := fmt.Sprintf(verb, held)
+		got := fmt.Sprintf(verb, parsed)
 		if strings.Count(got, k.Principal().String()) != 2 || strings.Contains(got, hex.EncodeToString(k.seed[:])) {
 			t.Errorf("a struct holding a key and its signer prints %q under %s; want the principal twice, never the seed", got, verb)
 		}

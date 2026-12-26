@@ -139,11 +139,11 @@ func TestTheIntegrityRecordGrowsLinearly(t *testing.T) {
 	}
 	w.append(b.ref(), must(store.NewBatch(junk...)))
 	// A signs, so its unknown kinds are unapplied; B's suite is unknown, so
-	// its are carried
+	// its are rejected
 	got := fold.Replay(env, w.founding, w.scans())
 	in := got.State.Integrity()
-	if len(in.Unapplied) != n || len(in.Carried) != n || len(in.Malformed) != n {
-		t.Fatalf("the fold holds %d unapplied, %d carried, %d malformed; want %d each", len(in.Unapplied), len(in.Carried), len(in.Malformed), n)
+	if len(in.Unapplied) != n || len(in.Rejected) != n || len(in.Malformed) != n {
+		t.Fatalf("the fold holds %d unapplied, %d rejected, %d malformed; want %d each", len(in.Unapplied), len(in.Rejected), len(in.Malformed), n)
 	}
 	if !slices.IsSortedFunc(in.Unapplied, func(x, y fold.Unapplied) int { return events.Compare(x.Stamp.Order, y.Stamp.Order) }) {
 		t.Error("the unapplied events are not in total order")

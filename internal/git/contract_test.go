@@ -7,7 +7,7 @@ import (
 )
 
 // The port contracts' runs: lit's repository's two ports and the code
-// repository's, each over git on disk and its twin.
+// repository's, each over git on disk and its in-memory fake.
 
 func TestObjectsContract(t *testing.T) { gittest.Objects(t) }
 

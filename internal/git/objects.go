@@ -72,7 +72,7 @@ var (
 	errSumSize  = errors.New("a sum not of its format's length")
 )
 
-// ObjectIDFrom reads an object id held as its format and its sum, the
+// ObjectIDFrom reads an object id stored as its format and its sum, the
 // form Sum gives: the sum is the format's length in bytes.
 func ObjectIDFrom(f ObjectFormat, sum []byte) (ObjectID, error) {
 	switch f {
@@ -92,7 +92,7 @@ func ObjectIDFrom(f ObjectFormat, sum []byte) (ObjectID, error) {
 func (id ObjectID) Format() ObjectFormat { return id.format }
 
 // Sum is the id's hash, the format's length in bytes. The zero id has no
-// format and no sum, and asking for one panics.
+// format and no sum, and requesting one panics.
 func (id ObjectID) Sum() []byte { return slices.Clone(id.sum[:id.format.size()]) }
 
 // String is the id in lowercase hex, as git prints it. The zero id names
@@ -105,7 +105,7 @@ func (id ObjectID) String() string {
 	return "(no object id)"
 }
 
-// Stored says whether a Put added the object or found it already there.
+// Stored reports whether a Put added the object or found it already there.
 type Stored uint8
 
 // The two answers of a Put.
@@ -190,7 +190,7 @@ type Refs interface {
 	// listed as one, never the listing's failure.
 	List(prefix RefName) (Listing, error)
 	// Replace points name at to, an object the repository holds, if name
-	// still is what from says; otherwise it refuses with Moved, whose Now
+	// still is what from reports; otherwise it refuses with Moved, whose Now
 	// is the ref's state as read after git refused. A refusal that reads
 	// the ref still naming from is git's own failure, Refused, not Moved.
 	Replace(name RefName, from Was, to ObjectID) error
@@ -213,7 +213,7 @@ func (Absent) was() {}
 // String is the object the ref names.
 func (n Named) String() string { return n.Target.String() }
 
-// String says there is no ref, so a refusal naming a ref's state reads it
+// String reports there is no ref, so a refusal naming a ref's state reads it
 // in words.
 func (Absent) String() string { return "absent" }
 
@@ -256,7 +256,7 @@ func parsePrefix(p RefName) error {
 	return parseRefName(RefName(strings.TrimSuffix(string(p), "/")))
 }
 
-// under says whether n is named by prefix p, as git for-each-ref matches
+// under reports whether n is named by prefix p, as git for-each-ref matches
 // one: n is p, or p's next component begins it.
 func under(n, p RefName) bool {
 	return n == p || strings.HasPrefix(string(n), strings.TrimSuffix(string(p), "/")+"/")
@@ -283,7 +283,7 @@ func (m MissingObject) Error() string {
 }
 
 // NotLit is an object the repository holds that lit did not write: of
-// another kind than asked for, ErrWrongKind, or of a shape lit's encoding
+// another kind than requested, ErrWrongKind, or of a shape lit's encoding
 // never makes, errForeignShape.
 type NotLit struct {
 	ID  ObjectID
@@ -294,14 +294,14 @@ func (n NotLit) Error() string { return fmt.Sprintf("object %s is %v", n.ID, n.W
 
 func (n NotLit) Unwrap() error { return n.Why }
 
-// ErrWrongKind is an object of another kind than the one asked for.
+// ErrWrongKind is an object of another kind than the one requested.
 var ErrWrongKind = errors.New("an object of another kind")
 
 // errForeignShape is a tree or commit of a shape lit's encoding never
 // writes.
 var errForeignShape = errors.New("an object of a shape lit never writes")
 
-// ForeignFormat is an id of another format than the repository it is asked
+// ForeignFormat is an id of another format than the repository it is queried
 // of, the zero id's included: it names nothing there, so it is refused,
 // never answered as an object missing.
 type ForeignFormat struct {

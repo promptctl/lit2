@@ -10,7 +10,7 @@ import (
 
 // versions is the workspace's applied versions (§3.15): every apply
 // folded, kept whole for the prefixes a version once declared, and the
-// applies some apply named in Over. It is the register's rule over
+// applies some apply named in Replaces. It is the register's rule over
 // versions: an apply retires what it names, and the rest stay live.
 type versions struct {
 	applied table[events.EventID, applyRec, byEvent]
@@ -31,12 +31,12 @@ func (a applyRec) version() Version { return Version{Stamp: a.stamp, Blob: a.blo
 
 // with is v with st's apply of c folded in.
 func (v versions) with(st Stamp, c Apply) versions {
-	v.retired = withIDs(v.retired, c.Over)
+	v.retired = withIDs(v.retired, c.Replaces)
 	v.applied = v.applied.set(applyRec{stamp: st, blob: c.Blob, bytes: c.Bytes})
 	return v
 }
 
-// Version is one applied version: the apply that carried it, git's id
+// Version is one applied version: the apply event that wrote it, git's id
 // for its bytes, and the bytes. The fold reads none of them (decision H).
 type Version struct {
 	Stamp Stamp
@@ -44,7 +44,7 @@ type Version struct {
 	Bytes []byte
 }
 
-// Workspace is which version is in force, as the folded applies say.
+// Workspace is which version is in force, as the folded applies report.
 //
 //sumtype:decl
 type Workspace interface{ workspace() }
@@ -58,7 +58,7 @@ type NoVersion struct{}
 // same one. Contending is every other blob a live apply holds, once, at its
 // first apply in total order: two applies that named one parent, a conflict
 // until an apply names them all. Two live applies of one blob agree. Live is every
-// live apply, what the next apply names in Over; Applied is every apply
+// live apply, what the next apply names in Replaces; Applied is every apply
 // folded, in total order.
 type InForce struct {
 	Active     Version

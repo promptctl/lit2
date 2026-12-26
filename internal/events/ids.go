@@ -36,7 +36,7 @@ const (
 	fullWidth = 26
 )
 
-// ItemID names one item: 128 random bits minted at its create and carried
+// ItemID names one item: 128 random bits minted at its create and rejected
 // in it, so where the create lands is no part of the item's identity
 // (§3.2). It is comparable, so it keys a map.
 type ItemID struct{ b [16]byte }
@@ -89,17 +89,17 @@ func parseFull(s string) ([16]byte, error) {
 		return b, fmt.Errorf("a full id is %d lowercase Crockford base32 digits: %w", fullWidth, errNotFullID)
 	}
 	var acc uint32
-	var held, at int
+	var matched, at int
 	for i := range len(s) {
 		acc = acc<<5 | uint32(strings.IndexByte(crockford, s[i]))
-		held += 5
-		if held >= 8 {
-			held -= 8
-			b[at] = byte(acc >> held)
+		matched += 5
+		if matched >= 8 {
+			matched -= 8
+			b[at] = byte(acc >> matched)
 			at++
 		}
 	}
-	if acc&(1<<held-1) != 0 {
+	if acc&(1<<matched-1) != 0 {
 		return [16]byte{}, fmt.Errorf("a full id's last digit holds three bits and two zeros: %w", errPadBits)
 	}
 	return b, nil

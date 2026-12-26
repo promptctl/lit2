@@ -232,7 +232,7 @@ func (p *parser) readLevels(raw map[string]any, builtins map[field.Path]field.Fi
 			continue
 		}
 		lv := Level{Template: map[field.Path][]string{}}
-		p.unknown(m, at, "name", "home", "fields", "template")
+		p.unknown(m, at, "name", "default_parent", "fields", "template")
 		if name, ok := p.need(m, at, "name", ReasonMissingKey, "a level has a name"); ok {
 			lv.Name = name
 			if name == "" {
@@ -244,18 +244,18 @@ func (p *parser) readLevels(raw map[string]any, builtins map[field.Path]field.Fi
 				}
 			}
 		}
-		hasHome := p.has(m, "home")
+		hasDefaultParent := p.has(m, "default_parent")
 		switch {
-		case n == 1 && hasHome:
-			p.fail(keyed(at, "home"), ReasonHomeOnLeaf, "level 1 is the leaf and holds no home")
-		case n > 1 && !hasHome:
-			p.fail(at, ReasonMissingHome, "level %d names its home: home = \"unfiled\" or another name", n)
-		case hasHome:
-			if home, ok := p.text(m, at, "home"); ok {
-				if !isName(home) {
-					p.fail(keyed(at, "home"), ReasonBadHome, "%q is not a home name: a lowercase word", home)
+		case n == 1 && hasDefaultParent:
+			p.fail(keyed(at, "default_parent"), ReasonDefaultParentOnLeaf, "level 1 is the leaf and has no default_parent")
+		case n > 1 && !hasDefaultParent:
+			p.fail(at, ReasonMissingDefaultParent, "level %d requires default_parent: default_parent = \"unfiled\" or another name", n)
+		case hasDefaultParent:
+			if defaultParent, ok := p.text(m, at, "default_parent"); ok {
+				if !isName(defaultParent) {
+					p.fail(keyed(at, "default_parent"), ReasonBadDefaultParent, "%q is not a default_parent name: expected a lowercase word", defaultParent)
 				}
-				lv.Home = home
+				lv.DefaultParent = defaultParent
 			}
 		}
 		if fieldsTbl, ok := p.tableAt(m, at, "fields"); ok {
@@ -277,31 +277,31 @@ func (p *parser) readLevels(raw map[string]any, builtins map[field.Path]field.Fi
 		}
 		levels[i] = lv
 	}
-	p.checkHomes(levels, nums)
+	p.checkDefaultParents(levels, nums)
 	return levels, nums
 }
 
-// checkHomes refuses a home that repeats another home or a level's name, which
-// would make `[nodes.<home>]` name two things. nums[i] is levels[i]'s number.
-func (p *parser) checkHomes(levels []Level, nums []int) {
-	homes := map[string]int{}
+// checkDefaultParents refuses a default_parent that repeats another default_parent or a level's name, which
+// would make `[nodes.<default_parent>]` name two things. nums[i] is levels[i]'s number.
+func (p *parser) checkDefaultParents(levels []Level, nums []int) {
+	defaultParents := map[string]int{}
 	names := map[string]bool{}
 	for _, lv := range levels {
 		names[lv.Name] = true
 	}
 	for i, lv := range levels {
-		if lv.Home == "" {
+		if lv.DefaultParent == "" {
 			continue
 		}
-		at := keyed(keyed("levels", strconv.Itoa(nums[i])), "home")
-		if names[lv.Home] {
-			p.fail(at, ReasonHomeCollides, "home %s is also a level's name", lv.Home)
+		at := keyed(keyed("levels", strconv.Itoa(nums[i])), "default_parent")
+		if names[lv.DefaultParent] {
+			p.fail(at, ReasonDefaultParentCollides, "default_parent %s collides with a level name", lv.DefaultParent)
 		}
-		if j, dup := homes[lv.Home]; dup {
-			p.fail(at, ReasonDuplicateHome, "home %s is level %d's and level %d's", lv.Home, j, nums[i])
+		if j, dup := defaultParents[lv.DefaultParent]; dup {
+			p.fail(at, ReasonDuplicateDefaultParent, "default_parent %s is declared on both level %d and level %d", lv.DefaultParent, j, nums[i])
 			continue
 		}
-		homes[lv.Home] = nums[i]
+		defaultParents[lv.DefaultParent] = nums[i]
 	}
 }
 
@@ -844,20 +844,20 @@ func (p *parser) severity(m map[string]any, at KeyPath) (Severity, bool) {
 }
 
 // sections reads the node sections: per-node columns and claim lifetimes,
-// keyed by an item's full id or a declared home.
+// keyed by an item's full id or a declared default_parent.
 func (p *parser) sections(raw map[string]any, levels []Level) map[NodeKey]Section {
 	tbl, _ := p.tableAt(raw, "", "nodes")
-	homes := map[string]bool{}
+	defaultParents := map[string]bool{}
 	for _, lv := range levels {
-		if lv.Home != "" {
-			homes[lv.Home] = true
+		if lv.DefaultParent != "" {
+			defaultParents[lv.DefaultParent] = true
 		}
 	}
 	sections := map[NodeKey]Section{}
 	for _, key := range sortedKeys(tbl) {
-		node, ok := nodeKey(key, homes)
+		node, ok := nodeKey(key, defaultParents)
 		if !ok {
-			p.fail(keyed("nodes", `"`+key+`"`), ReasonBadNodeKey, "%q is neither a declared home nor an item's full id, its 26 digits bare; a section never names its item by a short id, which can come to name two", key)
+			p.fail(keyed("nodes", `"`+key+`"`), ReasonBadNodeKey, "%q is neither a declared default_parent nor an item's full id, its 26 digits bare; a section never names its item by a short id, which can come to name two", key)
 			continue
 		}
 		at := keyed("nodes", nodeSegment(node))
@@ -877,13 +877,13 @@ func (p *parser) sections(raw map[string]any, levels []Level) map[NodeKey]Sectio
 	return sections
 }
 
-// nodeKey reads a section key: a declared home, or else an item's full id,
+// nodeKey reads a section key: a declared default_parent, or else an item's full id,
 // bare, its one spelling. A committed file outlives every sync, and a
 // segment two offline writers fixed for two items names neither, so a key
 // is the item's identity, never its short form (§3.2).
-func nodeKey(key string, homes map[string]bool) (NodeKey, bool) {
-	if homes[key] {
-		return HomeNode(key), true
+func nodeKey(key string, defaultParents map[string]bool) (NodeKey, bool) {
+	if defaultParents[key] {
+		return DefaultParentNode(key), true
 	}
 	id, err := events.ParseItemID(key)
 	return ItemNode(id), err == nil
@@ -912,8 +912,8 @@ func isName(s string) bool {
 
 // nodeSegment is a section key as it is written in the file.
 func nodeSegment(n NodeKey) string {
-	if n.home != "" {
-		return n.home
+	if n.defaultParent != "" {
+		return n.defaultParent
 	}
 	return `"` + n.item.String() + `"`
 }

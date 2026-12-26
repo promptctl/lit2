@@ -49,23 +49,23 @@ type Found struct{ Enroll events.Enroll }
 // Listed is a principal the policy in force lists, in Role.
 type Listed struct{ Role events.Name }
 
-// Ask is a principal the policy does not list and that has not asked:
-// it requests membership, which an owner grants by adding it.
-type Ask struct{}
+// RequestMembership indicates a principal not in the policy that has not yet
+// requested membership.
+type RequestMembership struct{}
 
-// Asked is a principal that requested membership and is not yet a member.
-type Asked struct{}
+// MembershipRequested indicates a principal with a pending membership request.
+type MembershipRequested struct{}
 
 // Unjudged is a store whose founding the clone names and the fold put no
-// policy in force by, Policy saying why: init can neither join it nor
+// policy in force, with Policy recording the reason: init can neither join it nor
 // found another.
 type Unjudged struct{ Policy fold.PolicyInForce }
 
-func (Found) initStep()    {}
-func (Listed) initStep()   {}
-func (Ask) initStep()      {}
-func (Asked) initStep()    {}
-func (Unjudged) initStep() {}
+func (Found) initStep()               {}
+func (Listed) initStep()              {}
+func (RequestMembership) initStep()   {}
+func (MembershipRequested) initStep() {}
+func (Unjudged) initStep()            {}
 
 // Bootstrap is admin init's step for me over st, the local fold: a store
 // whose checkout names its founding joins it, and only one that names none
@@ -74,7 +74,7 @@ func Bootstrap(st fold.State, me events.PrincipalID) InitStep {
 	switch p := st.Policy().(type) {
 	case fold.Unenrolled:
 		return Found{Enroll: events.Enroll{Owner: Owner, Roles: DefaultRoles()}}
-	case fold.FoundingAbsent, fold.FoundedUnread, fold.FoundingCarried:
+	case fold.FoundingAbsent, fold.FoundedUnread, fold.FoundingRejected:
 		return Unjudged{Policy: p}
 	case fold.Enrolled:
 		if role, ok := p.Policy.Role(me); ok {
@@ -82,10 +82,10 @@ func Bootstrap(st fold.State, me events.PrincipalID) InitStep {
 		}
 		for _, r := range st.Requests() {
 			if r.Principal == me {
-				return Asked{}
+				return MembershipRequested{}
 			}
 		}
-		return Ask{}
+		return RequestMembership{}
 	}
 	panic(fmt.Sprintf("verbs: %T is not a PolicyInForce", st.Policy()))
 }

@@ -14,9 +14,9 @@ type (
 		Duplicates int            `json:"duplicates"`
 		Decoded    decodedLine    `json:"decoded"`
 		Checked    int            `json:"checked"`
-		Verdicts   verdictsLine   `json:"verdicts"`
+		Signatures signaturesLine `json:"signatures"`
 		Applied    int            `json:"applied"`
-		Carried    map[string]int `json:"carried"`
+		Rejected   map[string]int `json:"rejected"`
 		Unapplied  map[string]int `json:"unapplied"`
 		Counts     stateLine      `json:"counts"`
 	}
@@ -27,7 +27,7 @@ type (
 		Uncommitted int            `json:"uncommitted"`
 		Malformed   int            `json:"malformed"`
 	}
-	verdictsLine struct {
+	signaturesLine struct {
 		Valid        int `json:"valid"`
 		Invalid      int `json:"invalid"`
 		UnknownSuite int `json:"unknown_suite"`
@@ -51,10 +51,10 @@ func foldBlock(fs []fold.FoldFacts) []foldLine {
 	for _, f := range fs {
 		l := foldLine{
 			Records: f.Records, Torn: f.Torn, Duplicates: f.Duplicates,
-			Decoded:  decodedLine{Readable: f.Decoded.Readable, Unread: f.Decoded.Unread, Erased: f.Decoded.Erased, Uncommitted: f.Decoded.Uncommitted, Malformed: f.Decoded.Malformed},
-			Checked:  f.Checked,
-			Verdicts: verdictsLine{Valid: f.Verdicts.Valid, Invalid: f.Verdicts.Invalid, UnknownSuite: f.Verdicts.UnknownSuite},
-			Applied:  f.Applied, Carried: f.Carried, Unapplied: f.Unapplied,
+			Decoded:    decodedLine{Readable: f.Decoded.Readable, Unread: f.Decoded.Unread, Erased: f.Decoded.Erased, Uncommitted: f.Decoded.Uncommitted, Malformed: f.Decoded.Malformed},
+			Checked:    f.Checked,
+			Signatures: signaturesLine{Valid: f.Signatures.Valid, Invalid: f.Signatures.Invalid, UnknownSuite: f.Signatures.UnknownSuite},
+			Applied:    f.Applied, Rejected: f.Rejected, Unapplied: f.Unapplied,
 			Counts: stateLine{
 				Items: f.Counts.Items, Comments: f.Counts.Comments, Members: f.Counts.Members,
 				ProseConflicts: f.Counts.ProseConflicts, Overruled: f.Counts.Overruled, MixedForms: f.Counts.MixedForms,

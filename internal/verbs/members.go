@@ -88,7 +88,7 @@ var governedReads = map[field.Path]func(World, address.Node) []string{
 // shortDigest is a digest as a reader names it: a prefix any command resolves.
 func shortDigest(d events.Digest) string { return d.String()[:12] }
 
-// requestsRow is /members/requests: each principal that asked to join.
+// requestsRow formats /members/requests: each principal with a pending membership request.
 func requestsRow(w World, _ address.Node) ([]string, error) {
 	var out []string
 	for _, r := range w.State().Requests() {
@@ -113,22 +113,22 @@ func proposalsRow(w World, _ address.Node) ([]string, error) {
 	return out, nil
 }
 
-// integrityRow is /integrity: each event the fold carried, and a count per
+// integrityRow formats /integrity: each event rejected by the fold, and a count per
 // reason.
 func integrityRow(w World, _ address.Node) ([]string, error) {
-	carried := w.State().Integrity().Carried
+	rejected := w.State().Integrity().Rejected
 	var out []string
 	count := map[string]int{}
-	for _, c := range carried {
+	for _, c := range rejected {
 		reason := fold.ReasonName(c.Reason)
 		count[reason]++
 		out = append(out, fmt.Sprintf("%s by %s (checkout %s) at %s: %s", c.Event, c.Principal, c.Writer, c.RecordedAt.Format("2006-01-02T15:04:05Z07:00"), reason))
 	}
 	for _, r := range slices.Sorted(maps.Keys(count)) {
-		out = append(out, fmt.Sprintf("carried %s: %d", r, count[r]))
+		out = append(out, fmt.Sprintf("rejected %s: %d", r, count[r]))
 	}
-	if len(carried) == 0 {
-		out = append(out, "carried: none")
+	if len(rejected) == 0 {
+		out = append(out, "rejected: none")
 	}
 	return out, nil
 }
@@ -258,8 +258,8 @@ func memberOf(in events.Policy, v field.Literal) (events.PrincipalID, events.Nam
 	if !slices.Contains(have, "principal") || !slices.Contains(have, "role") {
 		return events.PrincipalID{}, events.Name{}, refuse("value", `a member is {principal: "did:key:…", role: …}`)
 	}
-	if held, ok := in.Role(id); ok {
-		return events.PrincipalID{}, events.Name{}, refuse("value", "%s is already a member, as %s: %s /members/%s/role moves it", id, held, Set, id)
+	if existingRole, ok := in.Role(id); ok {
+		return events.PrincipalID{}, events.Name{}, refuse("value", "%s is already a member, as %s: %s /members/%s/role moves it", id, existingRole, Set, id)
 	}
 	return id, role, nil
 }
@@ -306,9 +306,9 @@ func approve(w World, wr write) ([]piece, []Change, []claim, *refusal) {
 		[]claim{{who: events.Root{}, path: approvalsPath, member: d.String()}}, nil
 }
 
-// standing is what became of a proposal once the command's events folded
+// proposalStatus formats the status of a proposal after the command's events folded
 // into w: the next version in force, or what it still waits on.
-func (w World) standing(d events.Digest, base events.PolicyVersion) string {
+func (w World) proposalStatus(d events.Digest, base events.PolicyVersion) string {
 	if v := w.inForce().Version(); v > base {
 		return fmt.Sprintf("⇒ policy version %d in force\n", v)
 	}

@@ -41,21 +41,21 @@ var (
 // beginning is a start that reads as inv.
 func beginning(inv Invocation) func() Invocation { return func() Invocation { return inv } }
 
-// summary is the command line that asked for name.
+// summary is the command line that requested name.
 func summary(name commandname.Name) cli.Summary { return cli.Summary{Name: name} }
 
-// stages is a run begun as inv, asked s, its checkout found and placed at
+// stages is a run begun as inv, given s, its checkout found and placed at
 // at, answering answer and ending with the answer's outcome, its line
-// taken by a say that keeps nothing.
+// taken by a report that keeps nothing.
 func stages(s cli.Summary, at Place, answer func(Run) cli.Outcome) Stages[struct{}] {
 	return Stages[struct{}]{
-		Begin:    beginning(inv),
-		Ask:      func() (cli.Summary, struct{}) { return s, struct{}{} },
-		Locate:   func() Located { return AtCheckout{Checkout: checkout} },
-		Identify: func(Located) Place { return at },
-		Answer:   func(_ struct{}, r Run) cli.Outcome { return answer(r) },
-		End:      func(_ Run, o cli.Outcome) cli.Outcome { return o },
-		Say:      func(string) error { return nil },
+		Begin:      beginning(inv),
+		Parse:      func() (cli.Summary, struct{}) { return s, struct{}{} },
+		Locate:     func() Located { return AtCheckout{Checkout: checkout} },
+		Identify:   func(Located) Place { return at },
+		Answer:     func(_ struct{}, r Run) cli.Outcome { return answer(r) },
+		End:        func(_ Run, o cli.Outcome) cli.Outcome { return o },
+		WriteError: func(string) error { return nil },
 	}
 }
 
@@ -69,14 +69,14 @@ func recordedOf(t *testing.T, e Ended) Recorded {
 	return r
 }
 
-// record is the event of answer, asked s, run at at.
+// record is the event of answer, given s, run at at.
 func record(t *testing.T, c Clock, spawns func() []git.Spawn, s cli.Summary, at Place, answer func(Run) cli.Outcome) Event {
 	t.Helper()
 	return recordedOf(t, Record(c, spawns, stages(s, at, answer))).Event
 }
 
 // The place recorded is how far the run got and, once read, where it is
-// held: where the answer moved it, a panic after the move included.
+// stored: where the answer moved it, a panic after the move included.
 func TestTheEventKeepsHowFarTheRunGotInReadingItsPlace(t *testing.T) {
 	unminted := InCheckout{Checkout: checkout, Identity: Unminted{Missing: Both{}}}
 	for _, tc := range []struct {
@@ -105,36 +105,36 @@ func TestTheEventKeepsHowFarTheRunGotInReadingItsPlace(t *testing.T) {
 		where  Where
 		line   string
 	}{
-		{"before git said where the run is", locating, PlaceUnread{}, `"place":{"unread":{}}`},
+		{"before git located the checkout", locating, PlaceUnread{}, `"place":{"unread":{}}`},
 		{"between finding the checkout and its identity", identifying, found, `"identity":{"unread":{}}`},
 	} {
 		e := recordedOf(t, Record(&FixedClock{At: t0}, noGit, tc.stages)).Event
 		line, err := encode(e, stateHomeUsed{Dir: "/state"})
 		if e.Place != tc.where || err != nil || !strings.Contains(string(line), tc.line) {
-			t.Errorf("a panic %s recorded %#v, said %s; want %#v, saying %s", tc.name, e.Place, line, tc.where, tc.line)
+			t.Errorf("a panic %s recorded %#v, line %s; want %#v, line %s", tc.name, e.Place, line, tc.where, tc.line)
 		}
 	}
 }
 
-// What was asked is what Ask gave; a panic in Ask leaves it unparsed.
-func TestTheEventKeepsWhatWasAsked(t *testing.T) {
-	said := cli.Summary{Name: commandname.Get(), Paths: []cli.PathText{"x"}}
-	after := stages(said, here, nil)
-	after.Locate = func() Located { panic("after asking") }
-	if e := recordedOf(t, Record(&FixedClock{At: t0}, noGit, after)).Event; !reflect.DeepEqual(e.Command, said) {
-		t.Errorf("a panic after asking recorded %#v; want %#v", e.Command, said)
+// The command summary comes from Parse; a panic in Parse leaves it unparsed.
+func TestEventRecordsParsedCommandSummary(t *testing.T) {
+	writtenLines := cli.Summary{Name: commandname.Get(), Paths: []cli.PathText{"x"}}
+	after := stages(writtenLines, here, nil)
+	after.Locate = func() Located { panic("after parse") }
+	if e := recordedOf(t, Record(&FixedClock{At: t0}, noGit, after)).Event; !reflect.DeepEqual(e.Command, writtenLines) {
+		t.Errorf("a panic after parse recorded %#v; want %#v", e.Command, writtenLines)
 	}
-	asking := stages(said, here, nil)
-	asking.Ask = func() (cli.Summary, struct{}) { panic("asking") }
-	if e := recordedOf(t, Record(&FixedClock{At: t0}, noGit, asking)).Event; !reflect.DeepEqual(e.Command, cli.Unparsed()) {
-		t.Errorf("a panic while asking recorded %#v; want unparsed", e.Command)
+	parseStage := stages(writtenLines, here, nil)
+	parseStage.Parse = func() (cli.Summary, struct{}) { panic("parse panicked") }
+	if e := recordedOf(t, Record(&FixedClock{At: t0}, noGit, parseStage)).Event; !reflect.DeepEqual(e.Command, cli.Unparsed()) {
+		t.Errorf("a panic during parse recorded %#v; want unparsed", e.Command)
 	}
 }
 
 // End runs over an answer that panicked as over any other outcome, so a
-// run that crashed still says what its End finds; a panic in End is the
+// run that crashed still msg what its End finds; a panic in End is the
 // run's outcome.
-func TestEndRunsOverAnAnswerThatPanicked(t *testing.T) {
+func TestEndRunsAfterAnswerPanics(t *testing.T) {
 	scanned := []Leftovers{TempsScanned{Dir: "/w/.git/lit/checkout"}}
 	answering := stages(summary(commandname.Get()), here, func(Run) cli.Outcome { panic("the answer broke") })
 	var given cli.Outcome
@@ -164,38 +164,38 @@ func TestAPanickedErrorStaysInTheChain(t *testing.T) {
 	}
 }
 
-// The line and the status are the outcome's, said under the recover: a
+// The line and the status are the outcome's, writtenLines under the recover: a
 // failure whose rendering panics ends as the Internal of that panic.
 func TestALineThatPanicsToRenderEndsInternal(t *testing.T) {
 	s := stages(summary(commandname.Get()), here, func(Run) cli.Outcome { return cli.Failed{Failure: unsayable{}} })
 	var line string
-	s.Say = func(l string) error { line += l; return nil }
+	s.WriteError = func(l string) error { line += l; return nil }
 	ended := recordedOf(t, Record(&FixedClock{At: t0}, noGit, s))
 	in, ok := ended.Event.Outcome().(cli.Failed).Failure.(Internal)
 	if !ok || !strings.Contains(in.Error(), "no words for it") || ended.Status != 70 || !strings.Contains(line, "no words for it") {
-		t.Errorf("a failure that cannot be said ended %#v, saying %q; want an Internal of its panic, said, exit 70", ended, line)
+		t.Errorf("a failure that cannot be formatted ended %#v, line %q; want an Internal of its panic, reported, exit 70", ended, line)
 	}
 }
 
-// What became of a failure's error line is the event's: a line Say took
+// What became of a failure's error line is the event's: a line WriteError took
 // and one it refused or panicked on make events that differ in that alone,
-// and a run that succeeded hands Say nothing.
-func TestTheEventSaysWhetherItsErrorLineWasDelivered(t *testing.T) {
+// and a run that succeeded hands WriteError nothing.
+func TestEventRecordsErrorLineDelivery(t *testing.T) {
 	refused := cli.Failed{Failure: Broke(errors.New("refused"))}
-	run := func(o cli.Outcome, say func(string) error) Event {
+	run := func(o cli.Outcome, writeErr func(string) error) Event {
 		s := stages(summary(commandname.Get()), here, func(Run) cli.Outcome { return o })
-		s.Say = say
+		s.WriteError = writeErr
 		return recordedOf(t, Record(&FixedClock{At: t0}, noGit, s)).Event
 	}
 	stderrGone := errors.New("stderr is closed")
-	var said []string
-	taking := func(l string) error { said = append(said, l); return nil }
+	var writtenLines []string
+	taking := func(l string) error { writtenLines = append(writtenLines, l); return nil }
 	took := run(refused, taking)
 	refusedLine := run(refused, func(string) error { return stderrGone })
 	panicked := run(refused, func(string) error { panic("stderr broke") })
 	done := run(cli.Done{}, taking)
-	if !slices.Equal(said, []string{cli.Report(refused)}) || done.Ending != (Succeeded{}) {
-		t.Errorf("say was handed %q and the done run ended %#v; want the refused run's line once, and the done run succeeded", said, done.Ending)
+	if !slices.Equal(writtenLines, []string{cli.Report(refused)}) || done.Ending != (Succeeded{}) {
+		t.Errorf("writeErr was handed %q and the done run ended %#v; want the refused run's line once, and the done run succeeded", writtenLines, done.Ending)
 	}
 	lineOf := func(e Event) Delivery { return e.Ending.(Failed).Line }
 	if lineOf(took) != (Delivered{}) {
@@ -204,8 +204,8 @@ func TestTheEventSaysWhetherItsErrorLineWasDelivered(t *testing.T) {
 	if u, ok := lineOf(refusedLine).(Refused); !ok || !errors.Is(u.Why, stderrGone) {
 		t.Errorf("a refused line is %#v; want refused, and why", lineOf(refusedLine))
 	}
-	if u, ok := lineOf(panicked).(SayPanicked); !ok || !strings.Contains(u.Broke.Error(), "stderr broke") || len(u.Broke.Stack()) == 0 {
-		t.Errorf("a say that panicked is %#v; want its panic and stack", lineOf(panicked))
+	if u, ok := lineOf(panicked).(ErrorWritePanicked); !ok || !strings.Contains(u.Broke.Error(), "stderr broke") || len(u.Broke.Stack()) == 0 {
+		t.Errorf("a writeErr that panicked is %#v; want its panic and stack", lineOf(panicked))
 	}
 	same := refusedLine
 	same.Ending = took.Ending
@@ -227,14 +227,14 @@ func TestTheEventSaysWhetherItsErrorLineWasDelivered(t *testing.T) {
 			}
 		}
 	}
-	if m := decode(t, panicked); m["error_line_delivery"] != "say_panicked" || m["error_line_why"] != "panic: stderr broke" || !strings.Contains(fmt.Sprint(m["error_line_stack"]), "goroutine") {
-		t.Errorf("a say that panicked writes %v, %v, stack %v; want say_panicked, with the panic and its stack", m["error_line_delivery"], m["error_line_why"], m["error_line_stack"])
+	if m := decode(t, panicked); m["error_line_delivery"] != "error_write_panicked" || m["error_line_why"] != "panic: stderr broke" || !strings.Contains(fmt.Sprint(m["error_line_stack"]), "goroutine") {
+		t.Errorf("a writeErr that panicked writes %v, %v, stack %v; want error_write_panicked, with the panic and its stack", m["error_line_delivery"], m["error_line_why"], m["error_line_stack"])
 	}
 }
 
 // A read the event is made of that panics leaves no event: at the start
-// there is no outcome to say; at the end Say has had the outcome's line,
-// so the Unrecorded says only the stack of a panic that ended it, which no
+// there is no outcome to report; at the end WriteError has had the outcome's line,
+// so the Unrecorded msg only the stack of a panic that ended it, which no
 // event keeps.
 func TestAReadTheEventIsMadeOfThatPanicsIsUnrecorded(t *testing.T) {
 	refused := cli.Failed{Failure: Broke(errors.New("refused"))}
@@ -245,12 +245,12 @@ func TestAReadTheEventIsMadeOfThatPanicsIsUnrecorded(t *testing.T) {
 	spawnsBroke := func() []git.Spawn { panic("the spawns broke") }
 	line := []string{cli.Report(refused)}
 	for _, tc := range []struct {
-		name   string
-		clock  Clock
-		spawns func() []git.Spawn
-		stages Stages[struct{}]
-		told   func([]string) bool
-		said   func(string) bool
+		name          string
+		clock         Clock
+		spawns        func() []git.Spawn
+		stages        Stages[struct{}]
+		recordedVerbs func([]string) bool
+		writtenLines  func(string) bool
 	}{
 		{"the start", &FixedClock{At: t0}, noGit, starting, func(l []string) bool { return len(l) == 0 }, func(s string) bool { return s == "" }},
 		{"the clock at the end", panicking{}, noGit, refusing, func(l []string) bool { return slices.Equal(l, line) }, func(s string) bool { return s == "" }},
@@ -261,35 +261,35 @@ func TestAReadTheEventIsMadeOfThatPanicsIsUnrecorded(t *testing.T) {
 				return strings.Contains(s, "goroutine") && !strings.Contains(s, "the answer broke")
 			}},
 	} {
-		var told []string
-		tc.stages.Say = func(l string) error { told = append(told, l); return nil }
+		var recordedVerbs []string
+		tc.stages.WriteError = func(l string) error { recordedVerbs = append(recordedVerbs, l); return nil }
 		e, ok := Record(tc.clock, tc.spawns, tc.stages).(Unrecorded)
-		if !ok || !tc.told(told) || !tc.said(e.Said) || !strings.Contains(e.Broke.Error(), "broke") || len(e.Broke.Stack()) == 0 {
-			t.Errorf("%s panicking ended %#v, Say handed %q; want unrecorded with its panic and stack, the line said once, by Say", tc.name, e, told)
+		if !ok || !tc.recordedVerbs(recordedVerbs) || !tc.writtenLines(e.ErrorOutput) || !strings.Contains(e.Broke.Error(), "broke") || len(e.Broke.Stack()) == 0 {
+			t.Errorf("%s panicking ended %#v, WriteError received %q; want unrecorded with its panic and stack, the line delivered once by WriteError", tc.name, e, recordedVerbs)
 		}
 	}
 }
 
-// A line Say did not deliver is the Unrecorded's to say, when a read at the
-// end leaves no event to say it was not delivered.
-func TestALineSayDidNotDeliverIsSaidByTheUnrecorded(t *testing.T) {
+// A line WriteError did not deliver is the Unrecorded's to report, when a read at the
+// end leaves no event to report it was not delivered.
+func TestUndeliveredErrorLineIsIncludedInUnrecorded(t *testing.T) {
 	refused := cli.Failed{Failure: Broke(errors.New("refused"))}
 	s := stages(summary(commandname.Get()), here, func(Run) cli.Outcome { return refused })
-	s.Say = func(string) error { return errors.New("stderr is closed") }
+	s.WriteError = func(string) error { return errors.New("stderr is closed") }
 	e, ok := Record(&FixedClock{At: t0}, func() []git.Spawn { panic("the spawns broke") }, s).(Unrecorded)
-	if !ok || e.Said != cli.Report(refused) {
-		t.Errorf("a refused line before the spawns broke ended %#v; want unrecorded, saying the line", e)
+	if !ok || e.ErrorOutput != cli.Report(refused) {
+		t.Errorf("a refused line before the spawns broke ended %#v; want unrecorded, preserving the error line", e)
 	}
 }
 
-// A run's duration covers Say: the clock read for it is read after Say
+// A run's duration covers WriteError: the clock read for it is read after WriteError
 // had the line.
-func TestTheDurationCoversSayingTheErrorLine(t *testing.T) {
+func TestDurationIncludesErrorLineWrite(t *testing.T) {
 	clock := &FixedClock{At: t0}
 	s := stages(summary(commandname.Get()), here, func(Run) cli.Outcome { return cli.Failed{Failure: Broke(errors.New("refused"))} })
-	s.Say = func(string) error { clock.At = clock.At.Add(3 * time.Second); return nil }
+	s.WriteError = func(string) error { clock.At = clock.At.Add(3 * time.Second); return nil }
 	if e := recordedOf(t, Record(clock, noGit, s)).Event; e.Duration != 3*time.Second {
-		t.Errorf("a run whose Say took 3s lasted %v; want 3s", e.Duration)
+		t.Errorf("a run whose WriteError took 3s lasted %v; want 3s", e.Duration)
 	}
 }
 
@@ -323,12 +323,12 @@ func TestRecordYieldsTheEventOfDoneAndOfFailed(t *testing.T) {
 	}
 }
 
-func TestAPanickingBodyKeepsWhatWasAsked(t *testing.T) {
+func TestPanickingAnswerPreservesCommandSummary(t *testing.T) {
 	p, err := cli.Parse(cli.Lit2(), []string{"get", "x"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := record(t, &FixedClock{At: t0}, noGit, p.Asked, here, func(Run) cli.Outcome {
+	e := record(t, &FixedClock{At: t0}, noGit, p.Summary, here, func(Run) cli.Outcome {
 		panic("the body broke")
 	})
 	if e.Command.Name != commandname.Get() || len(e.Command.Paths) != 1 || e.Command.Paths[0] != "x" {
@@ -392,7 +392,7 @@ func decode(t *testing.T, e Event) map[string]any {
 	return m
 }
 
-func TestTheLineCarriesTheDefaultFieldsAndZeroCounts(t *testing.T) {
+func TestEncodedLineIncludesDefaultFieldsAndZeroCounts(t *testing.T) {
 	m := decode(t, Event{Invocation: inv, Command: summary(commandname.Help()), Place: here, Ending: Succeeded{}})
 	for _, field := range []string{"event", "trace_id", "service", "started_at", "duration_ms", "outcome", "exit_code", "version", "command", "counts", "place"} {
 		if _, ok := m[field]; !ok {
@@ -411,7 +411,7 @@ func TestTheLineCarriesTheDefaultFieldsAndZeroCounts(t *testing.T) {
 	}
 }
 
-func TestAVerbsLineSaysWhetherTheStoreTookAnAppend(t *testing.T) {
+func TestVerbsBlockRecordsWhetherAppendLanded(t *testing.T) {
 	for _, tc := range []struct {
 		appends []store.Appending
 		want    bool
@@ -429,14 +429,14 @@ func TestAVerbsLineSaysWhetherTheStoreTookAnAppend(t *testing.T) {
 	}
 }
 
-func TestAFailedLineSaysWhy(t *testing.T) {
+func TestFailedLineRecordsFailureDetails(t *testing.T) {
 	m := decode(t, Event{Invocation: inv, Command: summary(commandname.Unparsed()), Place: here, Ending: Failed{Failure: Broke(errors.New("broke")), Line: Delivered{}}})
 	if m["outcome"] != "internal" || m["reason"] != "internal" || m["error"] != "broke" || m["exit_code"] != 70.0 {
 		t.Errorf("the line is %v; want internal, internal, broke, 70", m)
 	}
 }
 
-func TestTheLineSaysWhereAndWho(t *testing.T) {
+func TestEncodedLineRecordsCheckoutAndIdentity(t *testing.T) {
 	m := decode(t, Event{Invocation: Invocation{
 		LitAgent: Set{Value: "claude"},
 		Started:  t0,
@@ -449,13 +449,13 @@ func TestTheLineSaysWhereAndWho(t *testing.T) {
 }
 
 // LIT_AGENT unset and set empty both leave a run unlabeled, and its line
-// says which; a label is said as the agent, with no why.
-func TestTheLineSaysWhyARunIsUnlabeled(t *testing.T) {
+// msg which; a label is writtenLines as the agent, with no why.
+func TestEncodedLineRecordsUnlabeledAgentState(t *testing.T) {
 	for _, tc := range []struct {
-		name      string
-		v         Variable
-		agent     events.Agent
-		said, why any
+		name              string
+		v                 Variable
+		agent             events.Agent
+		writtenLines, why any
 	}{
 		{"unset", Unset{}, events.Unlabeled{}, nil, "unset"},
 		{"set empty", Set{Value: ""}, events.Unlabeled{}, nil, `set to ""`},
@@ -464,8 +464,8 @@ func TestTheLineSaysWhyARunIsUnlabeled(t *testing.T) {
 		in := inv
 		in.LitAgent = tc.v
 		m := decode(t, Event{Invocation: in, Command: summary(commandname.Help()), Place: here, Ending: Succeeded{}})
-		if AgentOf(tc.v) != tc.agent || m["agent"] != tc.said || m["agent_unlabeled"] != tc.why {
-			t.Errorf("LIT_AGENT %s labels %#v, and the line says agent %v, unlabeled %v; want %#v, %v, %v", tc.name, AgentOf(tc.v), m["agent"], m["agent_unlabeled"], tc.agent, tc.said, tc.why)
+		if AgentOf(tc.v) != tc.agent || m["agent"] != tc.writtenLines || m["agent_unlabeled"] != tc.why {
+			t.Errorf("LIT_AGENT %s labels %#v, and the line records agent %v, unlabeled %v; want %#v, %v, %v", tc.name, AgentOf(tc.v), m["agent"], m["agent_unlabeled"], tc.agent, tc.writtenLines, tc.why)
 		}
 	}
 }

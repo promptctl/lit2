@@ -8,15 +8,15 @@ import (
 	"github.com/promptctl/lit2/internal/events"
 )
 
-// checked is an event and its signature's verdict. Only check makes one,
+// checked is an event and its signature check result. Only check makes one,
 // so no event reaches step unjudged `[LAW:parse-dont-validate]`.
 type checked struct {
-	event   events.Event
-	verdict events.SignatureVerdict
+	event     events.Event
+	sigResult events.SignatureResult
 }
 
 // check judges each event's signature, in order, by the Env's suites, on its
-// workers. A verdict reads only the event's bytes, so the result does not
+// workers. Verification reads only the event's bytes, so the result does not
 // depend on the schedule.
 func check(e Env, evs []events.Event) []checked {
 	cs := make([]checked, len(evs))
@@ -29,7 +29,7 @@ func check(e Env, evs []events.Event) []checked {
 		wg.Go(func() {
 			for i := range chunk {
 				ev := chunk[i].event
-				chunk[i].verdict = e.suites.Check(ev.Header().Attribution().Principal, ev.SignedBytes(), ev.Signature())
+				chunk[i].sigResult = e.suites.Check(ev.Header().Attribution().Principal, ev.SignedBytes(), ev.Signature())
 			}
 		})
 	}
@@ -46,7 +46,7 @@ type Extended struct {
 
 // Extend folds evs, in the order given, onto s by the rule Replay applies
 // to every event `[LAW:single-enforcer]`: what a writer runs on the events
-// it minted before it appends them, so the verdict at the write is the one
+// it minted before it appends them, so the decision at write time is the one
 // every replica reaches.
 func Extend(e Env, s State, evs []events.Event) Extended {
 	out := Extended{State: s}
@@ -71,36 +71,36 @@ type Applied struct {
 	Grant  Grant
 }
 
-// CarriedFor is an event the fold carried, Why.
-type CarriedFor struct{ Why Reason }
+// RejectedFor is an event the fold rejected, Why.
+type RejectedFor struct{ Why Reason }
 
-// LeftFor is a verified event the fold left unapplied, Why.
-type LeftFor struct{ Why UnappliedWhy }
+// UnappliedFor is a verified event the fold left unapplied, Why.
+type UnappliedFor struct{ Why UnappliedWhy }
 
-func (Applied) outcome()    {}
-func (CarriedFor) outcome() {}
-func (LeftFor) outcome()    {}
+func (Applied) outcome()      {}
+func (RejectedFor) outcome()  {}
+func (UnappliedFor) outcome() {}
 
 // step folds one checked event into s, in this order, the first failure
-// its outcome (§3.20): a signature that does not verify is carried; an
-// event the policy cannot judge from its header is carried; a verified
-// event whose payload no rule applies is carried when no member wrote it,
+// its outcome (§3.20): a signature that does not verify is rejected; an
+// event the policy cannot judge from its header is rejected; a verified
+// event whose payload no rule applies is rejected when no member wrote it,
 // and observed and left unapplied otherwise; its intent is judged under
-// the policy in force, and a refused one carried; the rest are observed
-// and applied. A carried event moves neither the frontier nor the names.
+// the policy in force, and a refused one rejected; the rest are observed
+// and applied. A rejected event moves neither the frontier nor the names.
 func (r Registry) step(s State, c checked) (State, Outcome) {
 	e, h := c.event, c.event.Header()
-	switch c.verdict {
+	switch c.sigResult {
 	case events.Valid:
 	case events.Invalid:
-		return s.carry(e, BadSignature{}), CarriedFor{Why: BadSignature{}}
+		return s.reject(e, BadSignature{}), RejectedFor{Why: BadSignature{}}
 	case events.UnknownSuite:
-		return s.carry(e, UnknownSuite{}), CarriedFor{Why: UnknownSuite{}}
+		return s.reject(e, UnknownSuite{}), RejectedFor{Why: UnknownSuite{}}
 	default:
-		panic(fmt.Sprintf("fold: %s is not a verdict Check gives", c.verdict))
+		panic(fmt.Sprintf("fold: unexpected signature result %s", c.sigResult))
 	}
 	if why := s.policy.admits(e.ID(), h); why != nil {
-		return s.carry(e, why), CarriedFor{Why: why}
+		return s.reject(e, why), RejectedFor{Why: why}
 	}
 	st := stampOf(e)
 	changes, intent, why := r.changes(st, h, e.Body())
@@ -109,17 +109,17 @@ func (r Registry) step(s State, c checked) (State, Outcome) {
 		// writer is the founder
 		if p := s.policy.active; p != nil {
 			if _, listed := p.Policy.Role(st.By.Principal); !listed {
-				return s.carry(e, NotAMemberWrote{}), CarriedFor{Why: NotAMemberWrote{}}
+				return s.reject(e, NotAMemberWrote{}), RejectedFor{Why: NotAMemberWrote{}}
 			}
 		}
 		s.frontier = s.frontier.Observe(h)
 		s.policy = s.policy.cites(h)
-		return s.leave(Unapplied{Stamp: st, Kind: h.Kind(), About: h.About(), Why: why}), LeftFor{Why: why}
+		return s.recordUnapplied(Unapplied{Stamp: st, Kind: h.Kind(), About: h.About(), Why: why}), UnappliedFor{Why: why}
 	}
 	under := s.policy.version()
 	grant, refused := s.ruling(st, intent)
 	if refused != nil {
-		return s.carry(e, refused), CarriedFor{Why: refused}
+		return s.reject(e, refused), RejectedFor{Why: refused}
 	}
 	s.frontier = s.frontier.Observe(h)
 	s.policy = s.policy.cites(h)
@@ -134,7 +134,7 @@ func (r Registry) step(s State, c checked) (State, Outcome) {
 	return s, Applied{Under: under, Intent: intent, Grant: grant}
 }
 
-// ruling is the verdict of the policy in force on an event's intent: a
+// ruling is the decision of the policy in force on an event's intent: a
 // path write by the writer's role, a policy act by the policy rule. An
 // enrollment is judged by the policy rule alone, since no policy is in
 // force before it.
@@ -189,12 +189,12 @@ func (r Registry) changes(st Stamp, h events.Header, b events.Body) ([]Change, I
 	panic(fmt.Sprintf("fold: %s's rule applies nothing", h.Kind()))
 }
 
-// containerOf is where a create placed at p puts its item: the home of
+// containerOf is where a create placed at p puts its item: the default_parent of
 // its level, or under its parent.
 func containerOf(p events.Placement) Container {
 	switch p := p.(type) {
 	case events.AtLevel:
-		return Home{Holds: p.Level}
+		return DefaultParent{Holds: p.Level}
 	case events.BelowParent:
 		return Under{Parent: p.Parent}
 	}
@@ -215,10 +215,10 @@ func (s State) apply(st Stamp, c Change) State {
 			})
 		})
 	case Write:
-		return s.facts(c.At, func(f Facts) Facts { return f.write(c.Field, candidate{stamp: st, value: c.Value}, c.Over) })
+		return s.facts(c.At, func(f Facts) Facts { return f.write(c.Field, candidate{stamp: st, value: c.Value}, c.Replaces) })
 	case Move:
 		return s.facts(c.At, func(f Facts) Facts {
-			return f.write(Status, candidate{stamp: st, value: events.Plain{Canonical: c.To.String()}, fields: c.Fields}, c.Over)
+			return f.write(Status, candidate{stamp: st, value: events.Plain{Canonical: c.To.String()}, fields: c.Fields}, c.Replaces)
 		})
 	case Add:
 		return s.facts(c.At, func(f Facts) Facts { return f.add(st, c.Set, c.Member) })
@@ -255,14 +255,14 @@ func (s State) update(id events.ItemID, f func(*item) *item) State {
 	return s
 }
 
-func (s State) carry(e events.Event, why Reason) State {
+func (s State) reject(e events.Event, why Reason) State {
 	h := e.Header()
-	c := carriedAt{order: e.Order(), carried: Carried{Event: e.ID(), Writer: h.Attribution().Checkout, Principal: h.Attribution().Principal, RecordedAt: h.RecordedAt(), Reason: why}}
-	s.integrity.carried = s.integrity.carried.set(c)
+	c := rejectedAt{order: e.Order(), rejected: Rejected{Event: e.ID(), Writer: h.Attribution().Checkout, Principal: h.Attribution().Principal, RecordedAt: h.RecordedAt(), Reason: why}}
+	s.integrity.rejected = s.integrity.rejected.set(c)
 	return s
 }
 
-func (s State) leave(u Unapplied) State {
+func (s State) recordUnapplied(u Unapplied) State {
 	s.integrity.unapplied = s.integrity.unapplied.set(u)
 	return s
 }

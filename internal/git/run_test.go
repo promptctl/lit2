@@ -6,9 +6,9 @@ import (
 	"testing"
 )
 
-// The event carries stderr's tail, git's verdict, and no credential a URL
-// held.
-func TestScrubKeepsTheVerdictAndDropsCredentials(t *testing.T) {
+// The event carries stderr's tail, git's final error line, and no credential a URL
+// stored.
+func TestScrubPreservesTrailingErrorAndRedactsCredentials(t *testing.T) {
 	if got := scrub([]byte("fatal: unable to access 'https://ann:s3cret@example.com/r.git/': denied\n")); strings.Contains(got, "s3cret") || !strings.Contains(got, "https://***@example.com") {
 		t.Errorf("scrub = %q; want the credentials replaced and the rest kept", got)
 	}
@@ -21,9 +21,9 @@ func TestScrubKeepsTheVerdictAndDropsCredentials(t *testing.T) {
 	if got := scrub([]byte(straddled)); strings.Contains(got, "s3cret") {
 		t.Errorf("scrub of a URL the cap cuts kept its password: %q", got[:40])
 	}
-	long := strings.Repeat("x", 2*stderrCap) + "fatal: the verdict"
-	if got := scrub([]byte(long)); len(got) > stderrCap+len("…") || !strings.HasSuffix(got, "fatal: the verdict") {
-		t.Errorf("scrub of %d bytes kept %d, ending %q; want at most %d, ending with git's verdict", len(long), len(got), got[len(got)-20:], stderrCap)
+	long := strings.Repeat("x", 2*stderrCap) + "fatal: repository not found"
+	if got := scrub([]byte(long)); len(got) > stderrCap+len("…") || !strings.HasSuffix(got, "fatal: repository not found") {
+		t.Errorf("scrub of %d bytes kept %d, ending %q; want at most %d, ending with git's fatal error", len(long), len(got), got[len(got)-20:], stderrCap)
 	}
 }
 

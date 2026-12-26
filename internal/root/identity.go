@@ -30,10 +30,10 @@ const identityMode fs.FileMode = 0o600
 var errIdentityUnreadable = errors.New("an unreadable identity file")
 
 // Minting is what MintIdentity did, each with the creates it ran and the
-// identity its files held once it ended, read once: minted nothing; found
+// identity its files stored once it ended, read once: minted nothing; found
 // the clone's key there; created the key, and read the identity back; or
 // created the key and could not read it back. A key this call created is
-// carried whatever came after it landed, so its phrase is shown once, and
+// included whatever came after it landed, so its phrase is shown once, and
 // no failure after, a readback's or a sync's, may lose it
 // `[LAW:no-silent-failure]` `[LAW:types-are-the-program]`. admin init's
 // place after its mint is built from that identity, never from a second
@@ -47,7 +47,7 @@ type Minting interface {
 }
 
 // NotMinted is a mint that placed no identity file of the two, or found
-// one that does not read; Read is what the files held after it.
+// one that does not read; Read is what the files stored after it.
 type NotMinted struct {
 	Creates []command.Creation
 	Read    command.Identity
@@ -93,10 +93,10 @@ func (m MadeUnread) identity() command.Identity    { return m.Read }
 // key, each once, then reads both back, so a worktree that loses a race to
 // create the clone's key signs with the winner's. It prints nothing. A
 // create whose sync failed is landed, and the mint goes on; its Creation
-// says so. However it ends, it reads the files once, last.
+// reports so. However it ends, it reads the files once, last.
 func MintIdentity(id, key onceFile, entropy io.Reader) Minting {
 	var creates []command.Creation
-	// a mint that stops early says what the files hold all the same
+	// a mint that stops early reports what the files hold all the same
 	stopped := func(why error) Minting {
 		return NotMinted{Creates: creates, Read: readIdentity(key.files, id.files), Why: why}
 	}

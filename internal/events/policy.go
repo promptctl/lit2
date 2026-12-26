@@ -108,7 +108,7 @@ const (
 
 // Condition is a fact a capability's subject must hold. Every condition is
 // judged from facts the fold holds, so every verifier reaches the writer's
-// verdict; a column stage, which only the writer's file knows, is never
+// result; a column stage, which only the writer's file knows, is never
 // one (D3) `[LAW:single-enforcer]`.
 //
 //sumtype:decl
@@ -141,7 +141,7 @@ type Capability struct {
 //	atom       := 'level' ('=' | '!=') 1..5
 //
 // A final `*` in the glob is the subtree; one before it is any one
-// segment. The subject matches items and homes, never the root, so no
+// segment. The subject matches items and default_parent containers, never the root, so no
 // capability reaches a root path: those are the owner role's alone.
 func ParseCapability(text string) (Capability, error) {
 	fail := func(why error) (Capability, error) {
@@ -224,7 +224,7 @@ func ParseCapability(text string) (Capability, error) {
 }
 
 // The capability grammar's refusals, one per part of it; the grammar each
-// part keeps is said where it is refused.
+// part keeps is reported where it is refused.
 var (
 	errNoPath     = errors.New("a capability with no path after its verb")
 	errVerb       = errors.New("a verb outside a capability's")

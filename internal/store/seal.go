@@ -96,7 +96,7 @@ func tile(spans []Span) error {
 	return nil
 }
 
-// Prior is what a publication kept of the one its ref held before it.
+// Prior is what a publication kept of the one its ref stored before it.
 //
 //sumtype:decl
 type Prior interface{ prior() }
@@ -111,7 +111,7 @@ type NoPrior struct{}
 
 // Resealed is a ref whose publication could not be kept, holding none or
 // of another log, so sealing started at 0: the log derives it again
-// (the store's decision 11), and Why says why
+// (the store's decision 11), and Why reports why
 // `[LAW:nothing-unseen]`.
 type Resealed struct{ Why error }
 
@@ -129,7 +129,7 @@ type SegmentBound uint32
 // DefaultSegmentBound is 1 MiB, the bound the composition root passes.
 const DefaultSegmentBound SegmentBound = 1 << 20
 
-// Tail is a log's bytes from where sealing resumes, which keepWithin says.
+// Tail is a log's bytes from where sealing resumes, which keepWithin reports.
 type Tail struct {
 	From  Offset
 	Bytes []byte

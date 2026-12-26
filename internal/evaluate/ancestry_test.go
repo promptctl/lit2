@@ -60,13 +60,13 @@ func create(p events.Placement) events.Draft {
 }
 
 // TestAncestryIsTheItemThenWhatItSitsIn: a story under a feature filed in
-// unfiled reads through itself, the feature, and the home.
+// unfiled reads through itself, the feature, and the default_parent.
 func TestAncestryIsTheItemThenWhatItSitsIn(t *testing.T) {
 	s := founded
 	s, feature := mint(t, s, s.Known(), create(events.AtLevel{Level: must(events.ParseLevel(2))}), [16]byte{0x10})
 	s, story := mint(t, s, s.Known(), create(events.BelowParent{Parent: feature}), [16]byte{0x20})
 	got := ItemAncestry(s, schema, story)
-	want := config.Ancestry{config.ItemNode(story), config.ItemNode(feature), config.HomeNode("unfiled")}
+	want := config.Ancestry{config.ItemNode(story), config.ItemNode(feature), config.DefaultParentNode("unfiled")}
 	if !slices.Equal(got, want) {
 		t.Errorf("the story's ancestry = %v; want %v", got, want)
 	}

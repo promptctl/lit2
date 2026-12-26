@@ -27,12 +27,12 @@ func FirstFacts() []Kind {
 			return Changes{List: []Change{CreateItem{New: f.At.(OnNewItem).New, Place: f.Payload.Place}}}
 		}, func(f Fact[events.ItemCreate]) Intent {
 			// a child create's subject is its parent, named only in its
-			// placement; a top-level item's is its level's home
+			// placement; a top-level item's is its level's default_parent
 			switch p := f.Payload.Place.(type) {
 			case events.BelowParent:
 				return PathWrite{Verb: events.Add, At: OfItem{ID: p.Parent}, Field: []string{children}}
 			case events.AtLevel:
-				return PathWrite{Verb: events.Add, At: OfHome{Holds: p.Level}, Field: []string{children}}
+				return PathWrite{Verb: events.Add, At: OfDefaultParent{Holds: p.Level}, Field: []string{children}}
 			}
 			panic("fold: a create placed nowhere decoded")
 		}, events.ReadItemCreate),
@@ -42,7 +42,7 @@ func FirstFacts() []Kind {
 				// transition's alone, so it only ever holds a column's name
 				return Misaddressed{Want: "a field other than status, which a transition writes"}
 			}
-			return Changes{List: []Change{Write{At: f.At.(Node), Field: f.Payload.Field, Value: f.Payload.Value, Over: f.Payload.Over}}}
+			return Changes{List: []Change{Write{At: f.At.(Node), Field: f.Payload.Field, Value: f.Payload.Value, Replaces: f.Payload.Replaces}}}
 		}, func(f Fact[events.FieldSet]) Intent {
 			// rm x is the write of its deleted flag, so any write of the
 			// flag is judged as the rm it is: restoring a node is removing
@@ -64,7 +64,7 @@ func FirstFacts() []Kind {
 			return PathWrite{Verb: events.Rm, At: OfItem{ID: f.At.(OnItem).ID}, Field: []string{f.Payload.Field.String(), f.Payload.Member.String()}}
 		}, events.ReadMemberRm),
 		On(Items, func(f Fact[events.Transition]) Applies {
-			return Changes{List: []Change{Move{At: f.At.(Node), To: f.Payload.To, Fields: f.Payload.Fields, Over: f.Payload.Over}}}
+			return Changes{List: []Change{Move{At: f.At.(Node), To: f.Payload.To, Fields: f.Payload.Fields, Replaces: f.Payload.Replaces}}}
 		}, func(f Fact[events.Transition]) Intent {
 			return PathWrite{Verb: events.Set, At: OfItem{ID: f.At.(OnItem).ID}, Field: []string{Status.String()}}
 		}, events.ReadTransition),
@@ -78,7 +78,7 @@ func FirstFacts() []Kind {
 			return PathWrite{Verb: events.Add, At: OfItem{ID: f.At.(OnNewElement).New.Of}, Field: []string{comments.String()}}
 		}, events.ReadCommentAdd),
 		On(Root, func(f Fact[events.WorkspaceApply]) Applies {
-			return Changes{List: []Change{Apply{Blob: f.Payload.Blob(), Bytes: f.Payload.Version(), Over: f.Payload.Over}}}
+			return Changes{List: []Change{Apply{Blob: f.Payload.Blob(), Bytes: f.Payload.Version(), Replaces: f.Payload.Replaces}}}
 		}, func(Fact[events.WorkspaceApply]) Intent {
 			return PathWrite{Verb: events.Set, At: OfRoot{}, Field: []string{"workspace"}}
 		}, events.ReadWorkspaceApply),

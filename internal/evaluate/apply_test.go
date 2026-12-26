@@ -13,10 +13,10 @@ import (
 )
 
 // version is a two-level workspace whose root columns are columns, with
-// more appended: backlog → audit → done unless a test says otherwise.
+// more appended: backlog → audit → done unless a test msg otherwise.
 func version(t *testing.T, columns, more string) config.Schema {
 	t.Helper()
-	text := "prefix = \"lit\"\nclaim_ttl = \"6h\"\n[levels.1]\nname = \"story\"\n[levels.2]\nname = \"feature\"\nhome = \"unfiled\"\n" + columns + more
+	text := "prefix = \"lit\"\nclaim_ttl = \"6h\"\n[levels.1]\nname = \"story\"\n[levels.2]\nname = \"feature\"\ndefault_parent = \"unfiled\"\n" + columns + more
 	return must(config.Parse([]byte(text), "fixture", running))
 }
 
@@ -55,20 +55,20 @@ func reasons(rs []config.Refusal) []config.Reason {
 }
 
 // A version that drops a column a ticket is in refuses, naming the column's
-// key path, the ticket, and the aliases line that would say where it goes.
-func TestDroppingAHeldColumnIsRefusedWithTheAliasesLine(t *testing.T) {
+// key path, the ticket, and the aliases line that would report where it goes.
+func TestDroppingAnInUseColumnIsRefusedWithAliasGuidance(t *testing.T) {
 	s, story := inAudit(t)
 	got := CheckApply(s, []config.Schema{version(t, withAudit, "")}, version(t, withoutAudit, ""))
-	if len(got) != 1 || got[0].Reason != config.ReasonColumnHeld || got[0].Key != "columns.audit" {
-		t.Fatalf("dropping audit while a story is in it is %v; want one column-held at columns.audit", got)
+	if len(got) != 1 || got[0].Reason != config.ReasonColumnInUse || got[0].Key != "columns.audit" {
+		t.Fatalf("dropping audit while a story is in it is %v; want one column-in-use at columns.audit", got)
 	}
 	rendered := events.Render(must(events.ParsePrefix("lit")), story, s.Path(story))
 	if m := got[0].Message; !strings.Contains(m, rendered) || !strings.Contains(m, "`columns.<column>.aliases = [\"audit\"]`") {
-		t.Errorf("the refusal says %q; want the ticket %s and the aliases line", m, rendered)
+		t.Errorf("the refusal message = %q; want the ticket %s and the aliases line", m, rendered)
 	}
 }
 
-func TestAnAliasSayingWhereTheTicketsGoPasses(t *testing.T) {
+func TestColumnAliasMigratesExistingTickets(t *testing.T) {
 	s, _ := inAudit(t)
 	next := version(t, withoutAudit, "aliases = [\"audit\"]\n")
 	if got := CheckApply(s, []config.Schema{version(t, withAudit, "")}, next); len(got) != 0 {
@@ -94,8 +94,8 @@ func TestAColumnNoLiveVersionReadsBlocksNothing(t *testing.T) {
 func TestAColumnAContendingVersionDeclaresIsGuarded(t *testing.T) {
 	s, _ := inAudit(t)
 	live := []config.Schema{version(t, withoutAudit, ""), version(t, withAudit, "")}
-	if got := reasons(CheckApply(s, live, version(t, withoutAudit, ""))); len(got) != 1 || got[0] != config.ReasonColumnHeld {
-		t.Errorf("dropping a contending version's held column is %v; want column-held", got)
+	if got := reasons(CheckApply(s, live, version(t, withoutAudit, ""))); len(got) != 1 || got[0] != config.ReasonColumnInUse {
+		t.Errorf("dropping a contending version's in-use column is %v; want column-in-use", got)
 	}
 }
 
@@ -115,7 +115,7 @@ func TestATicketUnderARemovedNodeHoldsNoColumn(t *testing.T) {
 	s, _ = mint(t, s, s.Known(), events.Act{About: events.Item{ID: story}, Payload: events.Transition{From: events.MustName("backlog"), To: events.MustName("audit")}}, [16]byte{})
 	s, _ = mint(t, s, s.Known(), events.Act{About: events.Item{ID: feature}, Payload: events.FieldSet{Field: events.MustName("deleted"), Value: events.Plain{Canonical: "true"}}}, [16]byte{1})
 	if got := CheckApply(s, []config.Schema{version(t, withAudit, "")}, version(t, withoutAudit, "")); len(got) != 0 {
-		t.Errorf("a column held under a removed node is guarded: %v", got)
+		t.Errorf("a column in use under a removed node is guarded: %v", got)
 	}
 }
 
@@ -137,7 +137,7 @@ func TestTheViewKnowsEveryPrefixAVersionDeclared(t *testing.T) {
 
 // An item section whose item this store has not seen has no ancestry to be
 // judged on here, so it refuses nothing: read alone, over the root, its
-// next to a column only its home declares would refuse a valid version.
+// next to a column only its default_parent declares would refuse a valid version.
 func TestAnUnseenItemsSectionIsNotJudgedAlone(t *testing.T) {
 	more := "[nodes.unfiled.columns.qa]\nterminal = true\n[nodes.k7k20000000000000000000000.columns.audit]\nnext = [\"qa\"]\n"
 	if got := CheckApply(fold.State{}, nil, version(t, withAudit, more)); len(got) != 0 {
@@ -149,7 +149,7 @@ func TestAnUnseenItemsSectionIsNotJudgedAlone(t *testing.T) {
 // ancestry are refused at apply, each with its key path. (A root next only
 // a section declares is Parse's to refuse: the root graph stands alone.)
 func TestAStackedGraphThatDoesNotResolveIsRefused(t *testing.T) {
-	epic := "[levels.3]\nname = \"epic\"\nhome = \"unassigned\"\n"
+	epic := "[levels.3]\nname = \"epic\"\ndefault_parent = \"unassigned\"\n"
 	for _, c := range []struct {
 		name, more string
 		want       config.Reason

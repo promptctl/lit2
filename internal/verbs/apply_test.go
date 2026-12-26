@@ -23,10 +23,10 @@ func (b *book) apply(w store.CheckoutID, seen fold.State, version string) {
 	b.mint(w, seen, []events.Draft{act})
 }
 
-// TestTwoAppliesOverOneParentContendUntilOneNamesBoth: the board names the
+// TestConcurrentAppliesContendUntilResolved: the board names the
 // version contending with the one in force and its writer, and the next
 // apply names every live apply, which resolves them (§3.15).
-func TestTwoAppliesOverOneParentContendUntilOneNamesBoth(t *testing.T) {
+func TestConcurrentAppliesContendUntilResolved(t *testing.T) {
 	b := newBook(t, profile(""))
 	b.apply(one, b.st, profile(""))
 	seen := b.st
@@ -39,18 +39,18 @@ func TestTwoAppliesOverOneParentContendUntilOneNamesBoth(t *testing.T) {
 	}
 	line := verbs.Workspace(b.st, verbs.OnDisk{Blob: git.HashBlob(git.SHA1, []byte(a))})
 	if !strings.Contains(line, "contended by "+in.Contending[0].Blob.String()[:7]+", by ") || !strings.Contains(line, "lit2 config commit resolves") {
-		t.Errorf("the board says %q; want the contending blob named", line)
+		t.Errorf("the board output = %q; want the contending blob named", line)
 	}
 	act, err := verbs.Admit(b.st, []byte(a), git.SHA1, running)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if over := act.Payload.(events.WorkspaceApply).Over; len(over) != 2 {
-		t.Errorf("the resolving apply names %d applies; want both live ones", len(over))
+	if replaces := act.Payload.(events.WorkspaceApply).Replaces; len(replaces) != 2 {
+		t.Errorf("the resolving apply names %d applies; want both live ones", len(replaces))
 	}
 	b.mint(one, b.st, []events.Draft{act})
 	if line := verbs.Workspace(b.st, verbs.NoFile{}); strings.Contains(line, "contended") || !strings.Contains(line, "is absent") {
-		t.Errorf("after the resolution the board says %q", line)
+		t.Errorf("after the resolution the board output = %q", line)
 	}
 }
 

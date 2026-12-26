@@ -19,8 +19,8 @@ import (
 	"github.com/promptctl/lit2/internal/git/gittest"
 )
 
-// minted is the twin's identity, as its two files hold it.
-var minted = map[command.File]string{command.IDFile{}: string(twinID.FileText()), command.PrincipalFile{}: string(twinKey().FileText())}
+// minted is the h's identity, as its two files hold it.
+var minted = map[command.File]string{command.IDFile{}: string(harnessID.FileText()), command.PrincipalFile{}: string(harnessKey().FileText())}
 
 // checkout makes a main worktree in a temporary directory, at its physical
 // path, holding each identity file given with its text and no other.
@@ -52,8 +52,8 @@ func identityAt(t *testing.T, dir string) command.Identity {
 
 func TestTheIdentityFilesGiveTheWriterAndItsKey(t *testing.T) {
 	got, ok := identityAt(t, checkout(t, minted)).(command.Minted)
-	if !ok || got.Checkout != twinID || got.Key.Principal() != twinKey().Principal() {
-		t.Errorf("the identity is %#v; want Minted %s, signing as %s", got, twinID, twinKey())
+	if !ok || got.Checkout != harnessID || got.Key.Principal() != harnessKey().Principal() {
+		t.Errorf("the identity is %#v; want Minted %s, signing as %s", got, harnessID, harnessKey())
 	}
 }
 
@@ -103,22 +103,22 @@ func TestOutsideACheckoutIsNoCheckout(t *testing.T) {
 	}
 }
 
-func TestAnUnwritableLogIsSaidAndTheStatusStands(t *testing.T) {
+func TestUnwritableCommandLogReportsWarningAndPreservesExitCode(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "file")
 	if err := os.WriteFile(file, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	twin := NewTwin()
-	twin.Process.Commands = command.NewLog(command.Set{Value: file}, noHome)
-	if status := Run(twin.Process, []string{"--help"}); status != 0 {
+	h := NewHarness()
+	h.Process.Commands = command.NewLog(command.Set{Value: file}, noHome)
+	if status := Run(h.Process, []string{"--help"}); status != 0 {
 		t.Errorf("--help with an unwritable log exited %d; want 0", status)
 	}
-	if !strings.HasPrefix(twin.Err.String(), "lit2: command event not recorded: ") {
-		t.Errorf("stderr is %q; want the unrecorded line", twin.Err)
+	if !strings.HasPrefix(h.Err.String(), "lit2: command event not recorded: ") {
+		t.Errorf("stderr is %q; want the unrecorded line", h.Err)
 	}
-	status := Run(twin.Process, []string{"frobnicate"})
-	if status != 64 || !strings.Contains(twin.Err.String(), "error (reason=unknown_verb)") || strings.Count(twin.Err.String(), "not recorded") != 2 {
-		t.Errorf("frobnicate with an unwritable log: status %d, stderr %q", status, twin.Err)
+	status := Run(h.Process, []string{"frobnicate"})
+	if status != 64 || !strings.Contains(h.Err.String(), "error (reason=unknown_verb)") || strings.Count(h.Err.String(), "not recorded") != 2 {
+		t.Errorf("frobnicate with an unwritable log: status %d, stderr %q", status, h.Err)
 	}
 }
 
@@ -129,16 +129,16 @@ func TestAnUnremovableOldDayFileStillLeavesTheRecord(t *testing.T) {
 	state := t.TempDir()
 	dir := filepath.Join(state, "lit", "commands")
 	// a directory named as a day file is not one, so pruning passes it by
-	// and says so; something in it would make its removal fail
-	if err := os.MkdirAll(filepath.Join(dir, "2026-09-02.jsonl", "held"), 0o700); err != nil {
+	// and msg so; something in it would make its removal fail
+	if err := os.MkdirAll(filepath.Join(dir, "2026-09-02.jsonl", "stored"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	twin := NewTwin()
-	twin.Process.Commands = command.NewLog(command.Set{Value: state}, noHome)
-	if status := Run(twin.Process, []string{"--help"}); status != 0 || twin.Err.String() != "lit2: command log: kept 2026-09-02.jsonl: not a day file, so never pruned\n" {
-		t.Fatalf("--help beside a directory named as an old day file: status %d, stderr %q", status, twin.Err)
+	h := NewHarness()
+	h.Process.Commands = command.NewLog(command.Set{Value: state}, noHome)
+	if status := Run(h.Process, []string{"--help"}); status != 0 || h.Err.String() != "lit2: command log: kept 2026-09-02.jsonl: not a day file, so never pruned\n" {
+		t.Fatalf("--help beside a directory named as an old day file: status %d, stderr %q", status, h.Err)
 	}
-	twin.Err.Reset()
+	h.Err.Reset()
 	if err := os.WriteFile(filepath.Join(dir, "2026-09-01.jsonl"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -151,33 +151,33 @@ func TestAnUnremovableOldDayFileStillLeavesTheRecord(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	if status := Run(twin.Process, []string{"--help"}); status != 0 || !strings.HasPrefix(twin.Err.String(), "lit2: command log: removing 2026-09-01.jsonl, older than its retention, failed: ") {
-		t.Errorf("--help with an unremovable old day file: status %d, stderr %q", status, twin.Err)
+	if status := Run(h.Process, []string{"--help"}); status != 0 || !strings.HasPrefix(h.Err.String(), "lit2: command log: removing 2026-09-01.jsonl, older than its retention, failed: ") {
+		t.Errorf("--help with an unremovable old day file: status %d, stderr %q", status, h.Err)
 	}
 	if b, err := os.ReadFile(filepath.Join(dir, "2026-11-11.jsonl")); err != nil || strings.Count(string(b), "\n") != 2 {
 		t.Errorf("the log holds %q, %v; want both lines", b, err)
 	}
 	// the event is in the log, so a stderr that will not take what pruning
-	// left changes no status: the next write says it again
-	twin.Process.Err = refusing{errors.New("stderr gone")}
-	if status := Run(twin.Process, []string{"--help"}); status != 0 {
+	// left changes no status: the next write msg it again
+	h.Process.Err = refusing{errors.New("stderr gone")}
+	if status := Run(h.Process, []string{"--help"}); status != 0 {
 		t.Errorf("--help with an unremovable old day file and a refusing stderr: status %d; want 0, its event kept", status)
 	}
 }
 
 // A relative XDG_STATE_HOME is ignored as an unset one is, for
-// ~/.local/state, and the line says which it was, the relative value with
+// ~/.local/state, and the line msg which it was, the relative value with
 // it.
-func TestARelativeXDGStateHomeIsIgnoredAndSaidApartFromAnUnsetOne(t *testing.T) {
+func TestRelativeXDGStateHomeIsIgnoredAndDistinguishedFromUnset(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	file := filepath.Join(home, ".local", "state", "lit", "commands", "2026-11-11.jsonl")
 	chose := func(set func()) any {
 		set()
-		twin := NewTwin()
-		twin.Process.Commands = commandLog()
-		if status := Run(twin.Process, []string{"--help"}); status != 0 || twin.Err.Len() != 0 {
-			t.Fatalf("--help: status %d, stderr %q", status, twin.Err)
+		h := NewHarness()
+		h.Process.Commands = commandLog()
+		if status := Run(h.Process, []string{"--help"}); status != 0 || h.Err.Len() != 0 {
+			t.Fatalf("--help: status %d, stderr %q", status, h.Err)
 		}
 		b, err := os.ReadFile(file)
 		if err != nil {
@@ -198,10 +198,10 @@ func TestARelativeXDGStateHomeIsIgnoredAndSaidApartFromAnUnsetOne(t *testing.T) 
 		}
 	})
 	if want := map[string]any{"xdg_state_home": "relative", "ignored": "relative-state"}; !reflect.DeepEqual(relative, want) {
-		t.Errorf("a relative XDG_STATE_HOME's line says %v; want %v", relative, want)
+		t.Errorf("a relative XDG_STATE_HOME's line records %v; want %v", relative, want)
 	}
 	if want := map[string]any{"xdg_state_home": "unset"}; !reflect.DeepEqual(unset, want) {
-		t.Errorf("an unset XDG_STATE_HOME's line says %v; want %v", unset, want)
+		t.Errorf("an unset XDG_STATE_HOME's line records %v; want %v", unset, want)
 	}
 	if _, err := os.Stat("relative-state"); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("a relative XDG_STATE_HOME was used: %v", err)
@@ -213,9 +213,9 @@ func TestARelativeXDGStateHomeIsIgnoredAndSaidApartFromAnUnsetOne(t *testing.T) 
 func TestAnUnsetAndAnEmptyLitAgentAreRecordedApart(t *testing.T) {
 	read := func(set func()) command.Event {
 		set()
-		twin := NewTwin()
-		twin.Process.LitAgent = variable("LIT_AGENT")
-		_, e := run(t, twin, "--help")
+		h := NewHarness()
+		h.Process.LitAgent = variable("LIT_AGENT")
+		_, e := run(t, h, "--help")
 		return e
 	}
 	empty := read(func() { t.Setenv("LIT_AGENT", "") })
@@ -229,11 +229,11 @@ func TestAnUnsetAndAnEmptyLitAgentAreRecordedApart(t *testing.T) {
 	}
 }
 
-// An event that panics to encode is lost to the log, said with its
+// An event that panics to encode is lost to the log, errOut with its
 // panic: the line never reached the file.
 func TestAnEventThatPanicsToEncodeIsLost(t *testing.T) {
 	dir := t.TempDir()
-	e := recordedOf(t, invoke(NewTwin().Process, asking(cli.Lit2, "--help"))).Event
+	e := recordedOf(t, invoke(NewHarness().Process, parseWith(cli.Lit2, "--help"))).Event
 	e.Ending = command.Failed{Failure: unsayable{}, Line: command.Delivered{}}
 	lost, ok := recorded(command.NewLog(command.Set{Value: dir}, noHome), e).(command.Lost)
 	var in command.Internal

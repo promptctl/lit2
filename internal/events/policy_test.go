@@ -11,7 +11,7 @@ import (
 func TestACapabilityReadsBackAsItsText(t *testing.T) {
 	for _, text := range []string{
 		"add */children", "add own/*", "set own/*", "set */status", "add */comments", "rm own/* (level=1)",
-		"set */*", "add */*", "rm */*/*", "set assignee/pr/verdict", "rm own-or-assignee/* (level!=2 level=1)",
+		"set */*", "add */*", "rm */*/*", "set assignee/status", "rm own-or-assignee/* (level!=2 level=1)",
 	} {
 		c, err := ParseCapability(text)
 		if err != nil {
@@ -23,7 +23,7 @@ func TestACapabilityReadsBackAsItsText(t *testing.T) {
 	}
 }
 
-func TestATextThatIsNoCapabilityIsRefusedSayingWhy(t *testing.T) {
+func TestInvalidCapabilityTextIsRefusedWithReason(t *testing.T) {
 	// the controls, each the refused text with the one respect mended
 	for _, text := range []string{"set */*", "set own/*", "set own/a/b", "rm own/* (level=1)"} {
 		if _, err := ParseCapability(text); err != nil {
@@ -33,8 +33,8 @@ func TestATextThatIsNoCapabilityIsRefusedSayingWhy(t *testing.T) {
 	// each refusal is named by its identity, then its message tells the
 	// person the grammar of the part refused
 	for text, c := range map[string]struct {
-		want error
-		says string
+		want    error
+		wantErr string
 	}{
 		"set":                {errNoPath, "a verb, a subject and a field glob"},
 		"get */*":            {errVerb, "set, add or rm"},
@@ -52,8 +52,8 @@ func TestATextThatIsNoCapabilityIsRefusedSayingWhy(t *testing.T) {
 			t.Errorf("%s: %v, want %v", text, err, c.want)
 			continue
 		}
-		if !strings.Contains(err.Error(), c.says) {
-			t.Errorf("%s: %v, want it to say %q", text, err, c.says)
+		if !strings.Contains(err.Error(), c.wantErr) {
+			t.Errorf("%s: %v, want error containing %q", text, err, c.wantErr)
 		}
 	}
 }

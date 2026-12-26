@@ -13,7 +13,7 @@ import (
 )
 
 // clone is one clone's shared identity dir and two worktrees' private
-// ones, over the disk adapter or its twin.
+// ones, over the disk adapter or its h.
 type clone struct {
 	shared   files.Files
 	worktree [2]files.Files
@@ -33,36 +33,36 @@ func identityContract(t *testing.T, fresh func(*testing.T) clone) {
 		c := fresh(t)
 		// The window that could make two keys is the first minter's, between
 		// drawing its key and that key landing in the shared dir. The first
-		// is held there while the second mints whole, so the second's key
+		// is stored there while the second mints whole, so the second's key
 		// lands first; only a create-once that refuses an existing file, and
 		// a mint that signs with what the file then holds, keep one key.
 		// [LAW:no-ambient-temporal-coupling] the interleaving is forced by a
 		// gate, not hoped for from two goroutines' timing.
-		held := heldAtKeyCreate(c.shared)
+		stored := filesAtKeyCreate(c.shared)
 		first := make(chan Minting, 1)
 		go func() {
-			first <- MintIdentity(onceIn(c.worktree[0], command.IDFile{}), onceIn(held, command.PrincipalFile{}), entropy(0))
+			first <- MintIdentity(onceIn(c.worktree[0], command.IDFile{}), onceIn(stored, command.PrincipalFile{}), entropy(0))
 		}()
 		// a first mint that ends before the gate, failed or not, never
 		// reaches it, so the test fails with what it did and does not wait
 		select {
-		case <-held.reached:
+		case <-stored.reached:
 		case m := <-first:
-			t.Fatalf("the first mint ended before its key landed, as %#v; want it held at the gate", m)
+			t.Fatalf("the first mint ended before its key landed, as %#v; want it stored at the gate", m)
 		}
 		second := mint(c.shared, c.worktree[1], 1)
-		close(held.release)
-		heldMint := <-first
-		found, isFound := heldMint.(Found)
+		close(stored.release)
+		initialMint := <-first
+		found, isFound := initialMint.(Found)
 		made, isMade := second.(Made)
 		if !isFound || !isMade {
-			t.Fatalf("the held mint is %#v and the other %#v; want the other's key Made and the held one's Found", heldMint, second)
+			t.Fatalf("the stored mint is %#v and the other %#v; want the other's key Made and the stored one's Found", initialMint, second)
 		}
 		if found.Minted.Key.Principal() != made.Minted.Key.Principal() || found.Minted.Checkout == made.Minted.Checkout {
 			t.Errorf("two worktrees minted %v and %v; want one principal and two checkout ids", found.Minted, made.Minted)
 		}
 		if !placed(found.Creates, files.Created, files.Existing) || !placed(made.Creates, files.Created, files.Created) {
-			t.Errorf("the held mint made %+v and the other %+v; want the other's key created, the held one's found, and each its own checkout id", found.Creates, made.Creates)
+			t.Errorf("the stored mint made %+v and the other %+v; want the other's key created, the stored one's found, and each its own checkout id", found.Creates, made.Creates)
 		}
 	})
 	t.Run("a second mint returns the first identity", func(t *testing.T) {
@@ -101,19 +101,19 @@ func identityContract(t *testing.T, fresh func(*testing.T) clone) {
 	})
 }
 
-// heldFiles is a Files that holds the one CreateOnce of the key file before
-// it reaches the files beneath: it says so on reached, then waits for
+// storedFiles is a Files that holds the one CreateOnce of the key file before
+// it reaches the files beneath: it msg so on reached, then waits for
 // release.
-type heldFiles struct {
+type storedFiles struct {
 	files.Files
 	reached, release chan struct{}
 }
 
-func heldAtKeyCreate(fs files.Files) heldFiles {
-	return heldFiles{Files: fs, reached: make(chan struct{}), release: make(chan struct{})}
+func filesAtKeyCreate(fs files.Files) storedFiles {
+	return storedFiles{Files: fs, reached: make(chan struct{}), release: make(chan struct{})}
 }
 
-func (h heldFiles) CreateOnce(p files.Name, b []byte) files.Placing {
+func (h storedFiles) CreateOnce(p files.Name, b []byte) files.Placing {
 	if p == command.NameOf(command.PrincipalFile{}) {
 		close(h.reached)
 		<-h.release

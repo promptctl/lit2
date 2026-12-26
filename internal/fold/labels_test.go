@@ -39,8 +39,8 @@ func TestAConcurrentRemoveLeavesAFreshAdd(t *testing.T) {
 func TestCommentsListInCreationOrder(t *testing.T) {
 	w, id := item(t)
 	seen := w.state()
-	fromA := w.mint(a, seen, comment(id, "A says"))[0]
-	fromB := w.mint(b, seen, comment(id, "B says"))[0]
+	fromA := w.mint(a, seen, comment(id, "A note"))[0]
+	fromB := w.mint(b, seen, comment(id, "B note"))[0]
 	third := w.mint(a, w.state(), comment(id, "A again"))[0]
 	first, second := fromA, fromB
 	if later(fromA, fromB).ID() == fromA.ID() {

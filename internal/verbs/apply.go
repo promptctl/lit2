@@ -18,8 +18,8 @@ import (
 
 // Admit judges applying version, in the code repository's object format f,
 // to st: it parses under running, then passes CheckApply against every
-// live version, and is the apply's draft, naming every live apply in Over,
-// so it resolves any conflict standing (§3.15). It is the one judge of an
+// live version, and returns the apply draft naming every live apply in Replaces,
+// resolving any contending versions (§3.15). It is the single validator for
 // apply, whether init applies version one, `config commit` the committed
 // file, or a later promote a sandbox's last draft. Every fault comes in one
 // refusal, none overridable.
@@ -29,11 +29,11 @@ func Admit(st fold.State, version []byte, f git.ObjectFormat, running config.Rea
 		return events.Act{}, VersionRefused{Refused: err.(*config.Refused)}
 	}
 	var live []config.Schema
-	var over []events.EventID
+	var replaces []events.EventID
 	switch w := st.Workspace().(type) {
 	case fold.NoVersion:
 	case fold.InForce:
-		over = w.Live
+		replaces = w.Live
 		for _, v := range liveVersions(w) {
 			l, err := config.Load(v.Bytes, running)
 			if err != nil {
@@ -45,7 +45,7 @@ func Admit(st fold.State, version []byte, f git.ObjectFormat, running config.Rea
 	if faults := evaluate.CheckApply(st, live, next); len(faults) > 0 {
 		return events.Act{}, VersionRefused{Refused: &config.Refused{Source: "the workspace version", Refusals: faults}}
 	}
-	return events.Act{About: events.Root{}, Payload: events.NewWorkspaceApply(version, f, over)}, nil
+	return events.Act{About: events.Root{}, Payload: events.NewWorkspaceApply(version, f, replaces)}, nil
 }
 
 // liveVersions is the active version and each contending one; the live
@@ -123,7 +123,7 @@ func workspace(w World, _ address.Node) ([]string, error) {
 
 // Workspace is the one line on the version in force: its blob, whether the
 // file matches it, and every version contending with it. It is the one
-// place drift is said, on the board and by config status; no other command
+// place drift is reported, on the board and by config status; no other command
 // mentions it.
 func Workspace(st fold.State, f File) string {
 	in, ok := st.Workspace().(fold.InForce)

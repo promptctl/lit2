@@ -112,7 +112,7 @@ func TestAChangedHeaderPrincipalOrSuiteFailsTheSignature(t *testing.T) {
 	k := keyOf(1)
 	e := mint(t, context(1, Frontier{}, Known{}), k, 1, Act{About: Root{}, Payload: note{Text: text("the header is signed")}}).Events[0]
 	// a flip that still decodes reaches the signature check; one that does
-	// not is malformed, said why. Some flips must decode, or the check
+	// not is malformed, with its reason. Some flips must decode, or the check
 	// below is never run and the test proves nothing about the signature
 	checked := 0
 	for i := range len(e.raw) {
@@ -146,23 +146,23 @@ func TestAChangedHeaderPrincipalOrSuiteFailsTheSignature(t *testing.T) {
 	}
 	// a second suite that accepts what Ed25519 accepts: a signature claiming
 	// it under an Ed25519 principal is invalid, since a signature's suite is
-	// its principal's, and the twin's own principal is the control that holds
-	both := NewSuites(Ed25519(), twin{})
-	claimed := Signature{Suite: twin{}.ID(), Bytes: e.Signature().Bytes}
-	if v := both.Check(PrincipalID{suite: twin{}.ID(), key: k.Principal().key}, e.SignedBytes(), claimed); v != Valid {
-		t.Fatalf("the twin suite's own principal checks %s; the control must be valid", v)
+	// its principal's, and the peerSuite's own principal is the control that holds
+	both := NewSuites(Ed25519(), peerSuite{})
+	claimed := Signature{Suite: peerSuite{}.ID(), Bytes: e.Signature().Bytes}
+	if v := both.Check(PrincipalID{suite: peerSuite{}.ID(), key: k.Principal().key}, e.SignedBytes(), claimed); v != Valid {
+		t.Fatalf("the peerSuite suite's own principal checks %s; the control must be valid", v)
 	}
 	if v := both.Check(k.Principal(), e.SignedBytes(), claimed); v != Invalid {
 		t.Errorf("a signature of another suite under an Ed25519 principal checks %s; want invalid", v)
 	}
 }
 
-// twin is a second suite that verifies as Ed25519 does, so only the suite a
+// peerSuite is a second suite that verifies as Ed25519 does, so only the suite a
 // signature names sets it apart.
-type twin struct{}
+type peerSuite struct{}
 
-func (twin) ID() SuiteID                          { return SuiteEd25519 + 1 }
-func (twin) Verify(key, message, sig []byte) bool { return Ed25519().Verify(key, message, sig) }
+func (peerSuite) ID() SuiteID                          { return SuiteEd25519 + 1 }
+func (peerSuite) Verify(key, message, sig []byte) bool { return Ed25519().Verify(key, message, sig) }
 
 func TestANewerRecordKeepsTheFieldsThisBinaryDoesNotKnow(t *testing.T) {
 	k := keyOf(1)

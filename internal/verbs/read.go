@@ -32,13 +32,13 @@ type World struct {
 // field reads through stored, on an item or a comment alike; comments
 // read the item's elements rm has not removed, since only a check's test
 // reads a list here and get lists each element itself; children what is placed there; a derived
-// field its derivation; a check its verdict. Only an item's table has the
+// field its derivation; a check its result. Only an item's table has the
 // rows that are no stored field. A status the configuration cannot judge
 // is its refusal, as a write's is.
 func Read(w World, n address.Node, path field.Path, row config.Row) ([]string, error) {
 	if c, ok := row.(config.CheckRow); ok {
 		unmet, err := Judge(w, n.(address.Item).ID, c.Check.Tests)
-		return verdict(unmet), err
+		return checkResult(unmet), err
 	}
 	d := row.(config.FieldRow).Decl
 	switch {
@@ -61,7 +61,7 @@ func Read(w World, n address.Node, path field.Path, row config.Row) ([]string, e
 		}
 		return out, nil
 	}
-	_, in, facts := w.held(n)
+	_, in, facts := w.storedNode(n)
 	if d.Writability == field.OnTransition {
 		// the field of the move the status settles on, as the status is
 		return w.arrived(facts.Arrival(), path, d.Kind), nil
@@ -69,10 +69,10 @@ func Read(w World, n address.Node, path field.Path, row config.Row) ([]string, e
 	return stored(w.Schema(), facts, in, path, d)
 }
 
-// held is the node n names, which exists, as a write and a read of its
+// storedNode resolves existing node n into its event target, ancestry, and facts for
 // stored fields take it: as its events name it, the ancestry it is judged
 // under, which a comment reads through its item's, and its facts.
-func (w World) held(n address.Node) (Existing, config.Ancestry, fold.Facts) {
+func (w World) storedNode(n address.Node) (Existing, config.Ancestry, fold.Facts) {
 	switch n := n.(type) {
 	case address.Item:
 		return Existing{At: events.Item{ID: n.ID}, Rendered: n.Rendered}, evaluate.ItemAncestry(w.State(), w.Schema(), n.ID), w.item(n.ID).Facts
@@ -82,7 +82,7 @@ func (w World) held(n address.Node) (Existing, config.Ancestry, fold.Facts) {
 		// the root stores no field, so a write to one reaches compile's
 		// gate, which refuses what it names as derived
 		return Existing{At: events.Root{}, Rendered: "/"}, nil, fold.Facts{}
-	case address.Home, address.Principal:
+	case address.DefaultParent, address.Principal:
 	}
 	panic(fmt.Sprintf("verbs: %#v holds no stored field", n))
 }
@@ -168,8 +168,8 @@ func (w World) text(k field.Kind, v events.Value) string {
 	panic(fmt.Sprintf("verbs: %T is not a Value", v))
 }
 
-// arrived is field path, of kind k, of the move that carried fields, as a
-// read prints it: none when the move carried none.
+// arrived formats transition field path of kind k from fields:
+// nil when fields does not contain path.
 func (w World) arrived(fields []events.TransitionField, path field.Path, k field.Kind) []string {
 	for _, f := range fields {
 		if f.Field.String() == path.Last() {
@@ -262,8 +262,8 @@ func children(w World, n address.Node) []string {
 }
 
 // below is the nodes placed at n, deleted items included: filtering is a
-// selector's (architecture.md). The root holds the declared homes and the
-// parentless items of every level that declares none; a home its level's
+// selector's (architecture.md). The root holds the declared default_parent containers and the
+// parentless items of any level without one; a default_parent container holds its level's
 // parentless items; an item the items below it.
 func below(w World, n address.Node) []address.Node {
 	var ids []events.ItemID
@@ -273,14 +273,14 @@ func below(w World, n address.Node) []address.Node {
 		for l := w.Schema().Levels(); l >= 1; l-- {
 			lv, _ := w.Schema().Level(l)
 			level, _ := events.ParseLevel(l)
-			if lv.Home != "" {
-				out = append(out, address.Home{Level: level, Name: lv.Home})
+			if lv.DefaultParent != "" {
+				out = append(out, address.DefaultParent{Level: level, Name: lv.DefaultParent})
 				continue
 			}
-			ids = append(ids, w.State().Children(fold.Home{Holds: level})...)
+			ids = append(ids, w.State().Children(fold.DefaultParent{Holds: level})...)
 		}
-	case address.Home:
-		ids = w.State().Children(fold.Home{Holds: n.Level})
+	case address.DefaultParent:
+		ids = w.State().Children(fold.DefaultParent{Holds: n.Level})
 	case address.Item:
 		ids = w.State().Children(fold.Under{Parent: n.ID})
 	case address.Element, address.Principal:
@@ -297,10 +297,10 @@ func (w World) node(id events.ItemID) address.Item {
 	return address.Item{ID: id, Rendered: w.render(id)}
 }
 
-// name is a home or an item as a path names it.
+// name returns the path segment for a default_parent container or item.
 func name(n address.Node) string {
 	switch n := n.(type) {
-	case address.Home:
+	case address.DefaultParent:
 		return n.Name
 	case address.Item:
 		return n.Rendered
@@ -335,11 +335,11 @@ func tree(w World, n address.Node, path string, children field.Path) ([]line, *r
 
 // summary is a node as one line of a view reads it, its parts joined by
 // ` · `: removed, when rm removed it or a node above it; a leaf's column, or a node's stage
-// and rollup; then its title. A home has no stage row and reads as a home.
+// and rollup; then its title. A default_parent container has no stage row and renders as default_parent.
 func summary(w World, n address.Node) (string, error) {
 	it, isItem := n.(address.Item)
 	if !isItem {
-		return "home", nil
+		return "default_parent", nil
 	}
 	var parts []string
 	facts := w.item(it.ID).Facts
@@ -398,7 +398,7 @@ func why(y evaluate.Why) string {
 
 // derivations is every derived built-in's reading. A link or a review is
 // not folded at this slice, so blockers is truthfully empty and
-// the verdicts truthfully unset; a test holds every Derived row to having
+// every Derived built-in row is verified by tests to have an entry
 // one here. Stage, rollup and next are evaluate's, read through the view,
 // and lanes the fold's; a graph the configuration refuses is their
 // refusal.
@@ -413,10 +413,8 @@ var derivations = map[field.Path]func(World, address.Node) ([]string, error){
 		}
 		return nil
 	}),
-	"parent":       ofItem(func(w World, it fold.Item) []string { return []string{w.container(w.State().Container(it.ID))} }),
-	"blockers":     ofItem(func(World, fold.Item) []string { return nil }),
-	"pr/verdict":   ofItem(func(World, fold.Item) []string { return nil }),
-	"plan/verdict": ofItem(func(World, fold.Item) []string { return nil }),
+	"parent":   ofItem(func(w World, it fold.Item) []string { return []string{w.container(w.State().Container(it.ID))} }),
+	"blockers": ofItem(func(World, fold.Item) []string { return nil }),
 	"by": func(w World, n address.Node) ([]string, error) {
 		c, _ := fold.CreateOf(w.element(n.(address.Element)).Origin) // an element a path names is created
 		return []string{writer(c.Stamp.By)}, nil
@@ -496,15 +494,15 @@ func ofItem(derive func(World, fold.Item) []string) func(World, address.Node) ([
 	return func(w World, n address.Node) ([]string, error) { return derive(w, w.item(n.(address.Item).ID)), nil }
 }
 
-// container is where a thing sits, as a path names it: an item, a home, or
-// the root, which holds the items of a level with no home.
+// container formats c as a path: an item, a default_parent container, or
+// the root for a level without a default_parent.
 func (w World) container(c fold.Container) string {
 	switch c := c.(type) {
 	case fold.Under:
 		return w.render(c.Parent)
-	case fold.Home:
-		if lv, ok := w.Schema().Level(c.Holds.Int()); ok && lv.Home != "" {
-			return lv.Home
+	case fold.DefaultParent:
+		if lv, ok := w.Schema().Level(c.Holds.Int()); ok && lv.DefaultParent != "" {
+			return lv.DefaultParent
 		}
 		return "/"
 	case nil:
@@ -560,11 +558,11 @@ func Judge(w World, id events.ItemID, tests []config.Test) ([]Unmet, error) {
 				}
 			}
 		}
-		held, on, found, err := holds(w, t.Atom, scope)
+		satisfied, on, found, err := holds(w, t.Atom, scope)
 		if err != nil {
 			return nil, err
 		}
-		if !held {
+		if !satisfied {
 			unmet = append(unmet, Unmet{Test: t, On: on, Found: found})
 		}
 	}
@@ -616,9 +614,9 @@ func holds(w World, atom field.Atom, scope []events.ItemID) (bool, events.ItemID
 	return neg, scope[0], first, nil
 }
 
-// verdict is a check's value: holds, or each test that does not, named by
+// checkResult formats a check's evaluation result: holds, or each unmet test named by
 // the check that declared it.
-func verdict(unmet []Unmet) []string {
+func checkResult(unmet []Unmet) []string {
 	if len(unmet) == 0 {
 		return []string{"holds"}
 	}

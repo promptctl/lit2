@@ -225,7 +225,7 @@ func pipe(t *testing.T) pipeEnds {
 
 // A ref broken by something other than git, which writes every ref
 // whole, a commit that will not read, and a segment whose header reads but
-// whose body does not are each one unreadable stream, said, hiding no
+// whose body does not are each reported as one unreadable stream, hiding no
 // other, and the read that finds them writes nothing.
 func TestABrokenRefOrObjectIsOneUnreadableStream(t *testing.T) {
 	c := gittest.Clone(t)
@@ -325,7 +325,7 @@ func TestTheStoresFilesAreAsReadableAsItsObjects(t *testing.T) {
 }
 
 // An entry of the logs' directory that is no log's file, a link, a
-// directory or a name no file has, is one unreadable log each, said by its
+// directory or a name no file has, is one unreadable log each, recorded by its
 // name and why, hiding no other.
 func TestAnEntryOfTheLogsThatIsNoFileIsAnUnreadableLog(t *testing.T) {
 	c := gittest.Clone(t)

@@ -51,7 +51,7 @@ func TestANewKindTouchesNothing(t *testing.T) {
 	// a caller's own minted event, readable to it, extends a registry that
 	// has no row for its kind as a kind it does not know; the registry
 	// that has the row applies it
-	if out := fold.Extend(env, before, minted).Outcomes; len(out) != 1 || out[0] != (fold.LeftFor{Why: fold.Unread{Why: events.UnknownKind{}}}) {
+	if out := fold.Extend(env, before, minted).Outcomes; len(out) != 1 || out[0] != (fold.UnappliedFor{Why: fold.Unread{Why: events.UnknownKind{}}}) {
 		t.Errorf("extending the first facts with test.flag is %#v; want it left unread as an unknown kind", out)
 	}
 	if out := fold.Extend(withFlags, before, minted).Outcomes; len(out) != 1 {

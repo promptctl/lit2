@@ -57,7 +57,7 @@ func TestAPrincipalOrSignatureNamingNoSuiteIsRefused(t *testing.T) {
 
 // Two suites of one id is a build fault; two of different ids is the control.
 func TestTwoSuitesOfOneIDPanic(t *testing.T) {
-	NewSuites(Ed25519(), twin{})
+	NewSuites(Ed25519(), peerSuite{})
 	panics.With(t, errRegisteredTwice, func() { NewSuites(Ed25519(), Ed25519()) })
 }
 

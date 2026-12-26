@@ -16,7 +16,7 @@ import (
 // value and Step returns a new one without touching the old
 // `[LAW:types-are-the-program]`. Every collection the fold keeps and grows
 // by one per event is one of these, keyed by what identifies its records:
-// items by id; the carried, unapplied and malformed records by event, or by
+// items by id; the rejected, unapplied and malformed records by event, or by
 // where and what the malformed record was; and each element, field, set,
 // member, create, write, add and id a fact keeps by name or by event. So no
 // kept state is quadratic in what it carries. A table holds no order; a

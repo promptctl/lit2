@@ -225,8 +225,8 @@ func idOf(e events.Event) events.ItemID { return e.Header().About().(events.NewI
 // ghost is an item id no test mints: c, 25 times, then 0.
 func ghost(c string) events.ItemID { return must(events.ParseItemID(strings.Repeat(c, 25) + "0")) }
 
-func set(id events.ItemID, field events.Name, v events.Value, over ...events.Event) events.Draft {
-	return events.Act{About: events.Item{ID: id}, Payload: events.FieldSet{Field: field, Value: v, Over: idsOf(over)}}
+func set(id events.ItemID, field events.Name, v events.Value, replaces ...events.Event) events.Draft {
+	return events.Act{About: events.Item{ID: id}, Payload: events.FieldSet{Field: field, Value: v, Replaces: idsOf(replaces)}}
 }
 
 func prose(s string) events.Value { return events.Prose{Body: events.SealPlain(s)} }

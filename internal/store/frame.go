@@ -44,7 +44,7 @@ type Batch struct {
 }
 
 // maxBody bounds one frame's body, so a length read from torn bytes cannot
-// ask a reader for more than a command could have written.
+// query a reader for more than a command could have written.
 const maxBody = 1 << 24
 
 // The two batches NewBatch refuses.
@@ -117,7 +117,7 @@ type Torn struct {
 }
 
 // Refusal is why the bytes at a place are not a whole frame, as the
-// frame's own bytes say it, and Finishable, whether more bytes after them
+// frame's own bytes report it, and Finishable, whether more bytes after them
 // could make it one: only Truncated, whose bytes stop before its length
 // does. So an append a crash cut short reads as Truncated while nothing
 // follows it, as an append in flight does, and once a later append follows
@@ -314,7 +314,7 @@ func frameAt(b []byte) read {
 	case errors.Is(err, errEmptyBatch):
 		return noFrame{why: NoRecords{}}
 	case err != nil:
-		// [LAW:single-enforcer] NewBatch says what a batch is; records within
+		// [LAW:single-enforcer] NewBatch reports what a batch is; records within
 		// the frame's bound that it refuses for more than their absence are
 		// lit2 broken.
 		panic(fmt.Sprintf("store: the records of a frame within its bound are no batch: %v", err))

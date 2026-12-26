@@ -212,7 +212,7 @@ func TestADirectoryThatIsNotItselfIsRefused(t *testing.T) {
 
 // Every entry of a listed directory that is no file of the port is
 // refused, by its path and why, beside the files; a create-once's
-// temporary file is listed as one, so a leftover is said, never dropped,
+// temporary file is listed as one, so a leftover is reported, never dropped,
 // and an entry with the temps' prefix that is no name's temp is refused.
 func TestAListRefusesEveryEntryThatIsNoFile(t *testing.T) {
 	base := t.TempDir()
@@ -357,7 +357,7 @@ func TestADirIsCheckedAndMadeByTheStep(t *testing.T) {
 }
 
 // A Dir's parent is it without its last element; a Dir of one element has
-// none, and asking for it is a bug.
+// none, and requesting it is a bug.
 func TestADirsParentIsItWithoutItsLastElement(t *testing.T) {
 	base := t.TempDir()
 	if got, want := files.DirAt(base, dir).Sub(a).Parent().Path(), filepath.Join(base, dir.String()); got != want {
@@ -384,7 +384,7 @@ func TestAFileIsMadeInItsPortsMode(t *testing.T) {
 
 // An append lands at the file's end as it is when the write runs, not as
 // it was at the open: another writer's whole append lands in that gap, and
-// both are whole where their answers say, the guarantee O_APPEND gives a
+// both are whole where their answers report, the guarantee O_APPEND gives a
 // write, here forced at the step it covers
 // [LAW:no-ambient-temporal-coupling].
 func TestAnAppendLandsAfterAWriteBetweenItsOpenAndItsWrite(t *testing.T) {

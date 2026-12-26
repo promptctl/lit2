@@ -89,8 +89,8 @@ func PlaceName(p field.Place) string {
 	switch p := p.(type) {
 	case field.Root:
 		return "the root"
-	case field.Home:
-		return fmt.Sprintf("a home, which holds level %d's items", p.Level.Int())
+	case field.DefaultParent:
+		return fmt.Sprintf("a default_parent container for level %d items", p.Level.Int())
 	case field.Leaf:
 		return "a leaf item, at level 1"
 	case field.Node:
@@ -104,7 +104,7 @@ func PlaceName(p field.Place) string {
 }
 
 // Find is the row path names at p, the one lookup and the one place rule
-// a template, a path and a child object's key all ask
+// a template, a path and a child object's key all query
 // `[LAW:single-enforcer]`.
 func (t Table) Find(p field.Place, path field.Path) (Row, error) {
 	named := false
@@ -153,15 +153,15 @@ func (t Table) Rows(p field.Place) []Row {
 }
 
 // Places is every place the version has, top first: the root, then each
-// level from the top, its home if it declares one and then its items, a
+// level from the top, its default_parent if it declares one and then its items, a
 // comment, which an item of any level holds, and last a member of the
 // policy, which the root holds.
 func (t Table) Places() []field.Place {
 	out := []field.Place{field.Root{}}
 	for n := len(t.levels); n >= 1; n-- {
 		l, _ := events.ParseLevel(n)
-		if t.levels[n-1].Home != "" {
-			out = append(out, field.Home{Level: l})
+		if t.levels[n-1].DefaultParent != "" {
+			out = append(out, field.DefaultParent{Level: l})
 		}
 		out = append(out, field.ItemPlace(l))
 	}

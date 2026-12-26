@@ -37,7 +37,7 @@ type scanned struct {
 	flags Flags
 }
 
-// flag is one flag scan takes: its name, what --help says it does, and
+// flag is one flag scan takes: its name, what --help reports it does, and
 // what it sets on the line.
 type flag struct {
 	name, does string
@@ -53,7 +53,7 @@ func theFlags() []flag {
 	}
 }
 
-// flagNames is theFlags' names, said as a list.
+// flagNames is theFlags' names, formatted as a list.
 func flagNames() string {
 	var names []string
 	for _, f := range theFlags() {
@@ -85,7 +85,7 @@ type Row struct {
 }
 
 // Bare is what lit2 with no words runs: the row named Name, over
-// Operands, which --help says Shows.
+// Operands, which --help reports Shows.
 type Bare struct {
 	Name     commandname.Name
 	Operands []string
@@ -133,7 +133,7 @@ func NewCommands(rows []Row, bare Bare) (Commands, error) {
 	c := Commands{rows: slices.Clone(rows), bare: bare}
 	// %v, not %w: the row's refusal is this line's bug, never a usage
 	// failure a caller could take for the person's
-	if p, err := c.route(typed, Flags{}); err != nil || p.Asked.Name != bare.Name {
+	if p, err := c.route(typed, Flags{}); err != nil || p.Summary.Name != bare.Name {
 		return Commands{}, fmt.Errorf("%w: %q: %v", errBareUnrouted, typed, err)
 	}
 	return c, nil
@@ -303,7 +303,7 @@ type Pair struct {
 // event records of it, made by the row that parsed it, so the name logged
 // is the name typed `[LAW:one-source-of-truth]`.
 type Parsed struct {
-	Asked   Summary
+	Summary Summary
 	Command Command
 }
 
@@ -314,7 +314,7 @@ func Parse(c Commands, args []string) (Parsed, error) {
 		return Parsed{}, err
 	}
 	if s.help {
-		return Parsed{Asked: Summary{Name: commandname.Help()}, Command: Help{}}, nil
+		return Parsed{Summary: Summary{Name: commandname.Help()}, Command: Help{}}, nil
 	}
 	words := s.words
 	if len(words) == 0 {
@@ -388,28 +388,28 @@ func (r Row) parse(operands []string, flags Flags) (Parsed, error) {
 		if err != nil {
 			return Parsed{}, err
 		}
-		return Parsed{Asked: Summary{Name: r.Name, Paths: paths}, Command: o.Make(paths)}, nil
+		return Parsed{Summary: Summary{Name: r.Name, Paths: paths}, Command: o.Make(paths)}, nil
 	case TakesPathsDryRun:
 		paths, err := r.paths(operands)
 		if err != nil {
 			return Parsed{}, err
 		}
-		return Parsed{Asked: Summary{Name: r.Name, Paths: paths}, Command: o.Make(paths, flags)}, nil
+		return Parsed{Summary: Summary{Name: r.Name, Paths: paths}, Command: o.Make(paths, flags)}, nil
 	case TakesPairsDryRun:
 		if len(operands) == 0 || len(operands)%2 != 0 {
 			return Parsed{}, refuseUsage(fmt.Errorf("%s: %w; got %d operands", r.Name, errNotPairs, len(operands)))
 		}
-		pairs, asked := make([]Pair, len(operands)/2), make([]PathText, len(operands)/2)
+		pairs, targetPaths := make([]Pair, len(operands)/2), make([]PathText, len(operands)/2)
 		for i := range pairs {
 			pairs[i] = Pair{Path: PathText(operands[2*i]), Value: ValueText(operands[2*i+1])}
-			asked[i] = pairs[i].Path
+			targetPaths[i] = pairs[i].Path
 		}
-		return Parsed{Asked: Summary{Name: r.Name, Paths: asked, Values: len(pairs)}, Command: o.Make(pairs, flags)}, nil
+		return Parsed{Summary: Summary{Name: r.Name, Paths: targetPaths, Values: len(pairs)}, Command: o.Make(pairs, flags)}, nil
 	case TakesNothing:
 		if len(operands) != 0 {
 			return Parsed{}, refuseUsage(fmt.Errorf("%s: %w; it takes none, got %d", r.Name, errOperands, len(operands)))
 		}
-		return Parsed{Asked: Summary{Name: r.Name}, Command: o.Make()}, nil
+		return Parsed{Summary: Summary{Name: r.Name}, Command: o.Make()}, nil
 	}
 	panic(fmt.Sprintf("cli: %T is not Operands", r.Operands))
 }

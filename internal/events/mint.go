@@ -196,7 +196,7 @@ func Mint(c Context, ds Drafts, s Signer, entropy io.Reader) (Minted, error) {
 }
 
 // NamespaceOf is the namespace an item placed at p is named in: every level's
-// home is the one top-level namespace. Mint widens by it and the fold counts
+// default_parent is the one top-level namespace. Mint widens by it and the fold counts
 // fill by it `[LAW:one-source-of-truth]`.
 func NamespaceOf(p Placement) Namespace {
 	switch p := p.(type) {

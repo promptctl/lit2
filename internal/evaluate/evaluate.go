@@ -10,7 +10,7 @@ import (
 
 // View is the backlog as one reader sees it at one instant: the folded
 // state, judged under the reader's file, at now. Stage and rollup derive
-// here; held and expiry land here too.
+// here; unmet requirements and claim expiry land here too.
 type View struct {
 	state    fold.State
 	schema   config.Schema

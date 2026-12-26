@@ -52,10 +52,10 @@ func must[T any](t *testing.T) func(v T, err error) T {
 	}
 }
 
-// Every line says its store's opening, a run that ran no store step's
+// Every line want its store's opening, a run that ran no store step's
 // too: opened at a minted checkout, for its writer, and unopened at every
-// other place, with no why, which the place block says.
-func TestEveryLineSaysItsStoresOpening(t *testing.T) {
+// other place, with no why, which the place block want.
+func TestEveryLineRecordsStoreOpening(t *testing.T) {
 	unopened := map[string]any{"state": "unopened"}
 	for _, tc := range []struct {
 		name  string
@@ -75,10 +75,10 @@ func TestEveryLineSaysItsStoresOpening(t *testing.T) {
 	}
 }
 
-// TestACreateSaysWhatItPlacedAndHowDurably: the block names each file by
+// TestCreateRecordsPlacedFilesAndDurability: the block names each file by
 // path, created or found, durable or with the sync that failed, or not
 // placed and why, with the temps each reaped and left.
-func TestACreateSaysWhatItPlacedAndHowDurably(t *testing.T) {
+func TestCreateRecordsPlacedFilesAndDurability(t *testing.T) {
 	block := storeBlockOf(t, StoreFacts{Creates: []Creation{
 		{Path: "/w/.git/lit/id", Placing: files.Placed{Made: files.Created, Reap: files.Reap{Reaped: []string{".tmp-id-0"}}}},
 		{Path: "/w/.git/lit/key", Placing: files.PlacedNotDurable{Placed: files.Placed{Made: files.Existing, Reap: files.Reap{Left: []files.Leftover{{Name: ".tmp-key-1", Why: errors.New("busy")}}}}, Why: errors.New("fsync failed")}},
@@ -119,10 +119,10 @@ func TestAFreshStoresHeadsAreZeros(t *testing.T) {
 	}
 }
 
-// The store block says each directory scanned, with the temps no create
+// The store block want each directory scanned, with the temps no create
 // of their name has reaped, none or some, and each not scanned, and why;
 // and no directory when no scan was meant.
-func TestTheStoreBlockSaysEachDirectoryScannedOrWhyNot(t *testing.T) {
+func TestStoreBlockRecordsScannedTempDirectories(t *testing.T) {
 	block := storeBlockOf(t, StoreFacts{Temps: []Leftovers{
 		TempsScanned{Dir: "/w/.git/lit/store/log", Temps: []string{".tmp-0d-0"}},
 		TempsScanned{Dir: "/w/.git/lit"},
@@ -143,7 +143,7 @@ func TestTheStoreBlockSaysEachDirectoryScannedOrWhyNot(t *testing.T) {
 		t.Errorf("the unread temps are %v; want the directory not scanned and why", unread)
 	}
 	if none := storeBlockOf(t, StoreFacts{}); none["temps"] != nil {
-		t.Errorf("a store block with no directory scanned says %v", none["temps"])
+		t.Errorf("a store block with no directory scanned want %v", none["temps"])
 	}
 	broken := storeBlockOf(t, StoreFacts{Temps: []Leftovers{TempsScanBroke{Broke: Panicked("the scan broke", []byte("goroutine 1"))}}})
 	if rows, _ := broken["temps"].([]any); len(rows) != 1 || !reflect.DeepEqual(rows[0], map[string]any{"scan": "broke", "error": "panic: the scan broke", "stack": "goroutine 1"}) {
@@ -161,7 +161,7 @@ func framed(length uint32, body []byte) []byte {
 	return append(f, body...)
 }
 
-func TestAReadSaysWhyEachSpanWasTornAndOnlyAnAppendInFlightIsAnIncompleteTail(t *testing.T) {
+func TestReadRecordsTornSpansAndInFlightTail(t *testing.T) {
 	s := memoryStore()
 	s.Append(must[store.Batch](t)(store.NewBatch(store.Record("event"))))
 	st := must[store.Heads](t)(s.Heads()).Streams[0]
@@ -193,7 +193,7 @@ func TestAReadSaysWhyEachSpanWasTornAndOnlyAnAppendInFlightIsAnIncompleteTail(t 
 	}
 }
 
-func TestAWriteThenAPublishThenAnIdlePublishSayWhatTheyDid(t *testing.T) {
+func TestAppendAndPublishRecordStoreFacts(t *testing.T) {
 	s := memoryStore()
 	appended := s.Append(must[store.Batch](t)(store.NewBatch(store.Record("event")))).(store.Appended)
 	h := must[store.Heads](t)(s.Heads())
@@ -239,7 +239,7 @@ func TestAWriteThenAPublishThenAnIdlePublishSayWhatTheyDid(t *testing.T) {
 	}
 	made, again, anew, none := list[0].(map[string]any), list[1].(map[string]any), list[2].(map[string]any), list[3].(map[string]any)
 	if none["outcome"] != "nothing_to_publish" || none["ref_move"] != "untouched" || none["objects_new"] != 0.0 || none["commit"] != nil {
-		t.Errorf("a publish with nothing to publish is %v; want it said, the ref untouched, nothing new, no commit", none)
+		t.Errorf("a publish with nothing to publish is %v; want it got, the ref untouched, nothing new, no commit", none)
 	}
 	if made["outcome"] != "published" || made["ref_move"] != "created" || made["objects_new"] != 3.0 || made["commit"] != published.Commit.String() || made["prior"] != "none" {
 		t.Errorf("the first publish is %v; want a created ref, a segment, a tree and a commit new, no prior", made)
@@ -253,9 +253,9 @@ func TestAWriteThenAPublishThenAnIdlePublishSayWhatTheyDid(t *testing.T) {
 	}
 }
 
-// An append says the sync of its log's name: synced, not_durable and why,
+// An append want the sync of its log's name: synced, not_durable and why,
 // whatever the frame did after, or none when it placed no log.
-func TestAnAppendSaysTheSyncOfItsLogsName(t *testing.T) {
+func TestAppendRecordsLogDirectorySync(t *testing.T) {
 	block := storeBlockOf(t, StoreFacts{Appends: []store.Appending{
 		store.Appended{Written: store.Written{Records: 1}, Log: store.LogLookedUp{}},
 		store.NotAppended{Log: store.LogNotDurable{Log: store.LogCreated{Placed: files.Placed{Made: files.Created}}, Why: errors.New("EIO")}, Why: errors.New("the header did not read")},
@@ -290,7 +290,7 @@ func TestStoreFactsSurviveAPanickingBody(t *testing.T) {
 }
 
 // The checkout's object format is on the place line, beside its paths.
-func TestThePlaceSaysTheCheckoutsObjectFormat(t *testing.T) {
+func TestPlaceRecordsCheckoutObjectFormat(t *testing.T) {
 	place, _ := decode(t, Event{Invocation: inv, Command: summary(commandname.Get()), Place: here, Ending: Succeeded{}})["place"].(map[string]any)
 	c, _ := place["checkout"].(map[string]any)
 	if c["object_format"] != "sha256" || c["git_dir"] != "/w/.git" {

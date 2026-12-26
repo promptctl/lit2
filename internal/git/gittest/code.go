@@ -14,7 +14,7 @@ type commits interface {
 	Commit(t *testing.T, files map[string][]byte)
 }
 
-// Code holds the code repository on disk and its twin to the Code
+// Code holds the code repository on disk and its in-memory fake to the Code
 // contract.
 func Code(t *testing.T) {
 	t.Run("repository", func(t *testing.T) {
@@ -95,7 +95,7 @@ func code(t *testing.T, fresh func(*testing.T) commits) {
 	})
 }
 
-// memoryCode is the code repository's twin, committed to directly.
+// memoryCode is the code repository's in-memory fake, committed to directly.
 type memoryCode struct{ *git.CodeMemory }
 
 // Commit commits files.

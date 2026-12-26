@@ -12,7 +12,7 @@ import (
 
 // Folded is a compiled command judged on what its minted events fold to
 // over seen, the world it compiled against, and that world: first the
-// policy's verdict on each event, the one every replica reaches when it
+// policy's decision on each event, matching what every replica reaches when it
 // folds them `[LAW:single-enforcer]`, then the gate's on each arrival. A
 // command the policy refuses any event of writes nothing: each operand
 // with an event refused is refused, the first naming every event refused.
@@ -22,8 +22,8 @@ func Folded(e fold.Env, seen World, c Compiled, minted []events.Event) (World, C
 	ext := fold.Extend(e, seen.State(), minted)
 	after := seen
 	after.View = seen.Of(ext.State)
-	no, carried := Carried(seen, ext.Outcomes)
-	if !carried {
+	no, hasRejected := Rejected(seen, ext.Outcomes)
+	if !hasRejected {
 		return after, Gate(after, c, minted), ext.Outcomes
 	}
 	byOperand := map[int][]fold.Outcome{}
@@ -33,7 +33,7 @@ func Folded(e fold.Env, seen World, c Compiled, minted []events.Event) (World, C
 	operands := slices.Clone(c.Operands)
 	first := true
 	for i, res := range operands {
-		r, refused := Carried(seen, byOperand[i])
+		r, refused := Rejected(seen, byOperand[i])
 		if !refused {
 			continue
 		}
@@ -67,21 +67,21 @@ func mintedBy(c Compiled) []int {
 	return out
 }
 
-// Carried is the refusal of a command whose events the fold carried any
-// of, read in w, the world they fold onto: the first event's reason, a
-// line for each, and false when it carried none.
-func Carried(w World, outcomes []fold.Outcome) (Refused, bool) {
+// Rejected builds the refusal for a command when the fold rejected one or more
+// minted events against w: it returns the first rejection reason, formatted
+// diagnostics for each rejected event, and false when all events applied.
+func Rejected(w World, outcomes []fold.Outcome) (Refused, bool) {
 	var errs []error
 	var why string
 	for _, o := range outcomes {
 		switch o := o.(type) {
 		case fold.Applied:
-		case fold.CarriedFor:
-			errs = append(errs, w.carried(o.Why))
+		case fold.RejectedFor:
+			errs = append(errs, w.rejected(o.Why))
 			if why == "" {
 				why = fold.ReasonName(o.Why)
 			}
-		case fold.LeftFor:
+		case fold.UnappliedFor:
 			// a kind this release mints and cannot read is the registry's
 			// bug, which the fold's tests own; the event is written as before
 		}
@@ -92,25 +92,25 @@ func Carried(w World, outcomes []fold.Outcome) (Refused, bool) {
 	return Refused{Reason: why, err: errors.Join(errs...)}, true
 }
 
-// CarriedEvent is an event the fold carried, and Why it did: the error of
-// a write the fold refused, which says the write and why.
-// [LAW:one-type-per-behavior] one type for every reason the fold carries
+// RejectedEvent represents an event rejected by the fold and its reason:
+// it formats the refused write operation and why authorization failed.
+// [LAW:one-type-per-behavior] one type for every reason the fold rejects
 // an event, the reason its value.
-type CarriedEvent struct {
+type RejectedEvent struct {
 	Why  fold.Reason
 	line string
 }
 
-func (c CarriedEvent) Error() string { return c.line }
+func (c RejectedEvent) Error() string { return c.line }
 
-// carried is the line of an event the fold carried for why: for a write
-// the policy refused, the write, the writer's standing and each capability
+// rejected builds the error for an event rejected with why: for an unauthorized
+// write, it formats the operation, the writer's membership status, and each capability
 // of its verb with what it missed, read from the world before the write.
-func (w World) carried(why fold.Reason) error {
-	return CarriedEvent{Why: why, line: w.carriedLine(why)}
+func (w World) rejected(why fold.Reason) error {
+	return RejectedEvent{Why: why, line: w.rejectedLine(why)}
 }
 
-func (w World) carriedLine(why fold.Reason) string {
+func (w World) rejectedLine(why fold.Reason) string {
 	u, ok := why.(fold.Unauthorized)
 	if !ok {
 		return fmt.Sprintf("refused: %s; nothing written", fold.ReasonName(why))
@@ -135,15 +135,15 @@ func (w World) carriedLine(why fold.Reason) string {
 
 // pathOf is a write's path as its operand was typed: an item by its id,
 // one the command creates as (new), a comment by its item and its segment,
-// a home by its name, the root as /.
+// a default_parent container by its name, the root as /.
 func (w World) pathOf(p fold.PathWrite) string {
 	var at string
 	switch s := p.At.(type) {
 	case fold.OfRoot:
 		at = ""
-	case fold.OfHome:
-		l, _ := w.Schema().Level(s.Holds.Int()) // a home exists at every level the schema declares
-		at = l.Home
+	case fold.OfDefaultParent:
+		l, _ := w.Schema().Level(s.Holds.Int()) // a default_parent exists at every non-leaf level the schema declares
+		at = l.DefaultParent
 	case fold.OfItem:
 		at = w.render(s.ID)
 		if _, made := w.State().Item(s.ID).(fold.NotFound); made {

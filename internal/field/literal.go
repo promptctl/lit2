@@ -8,7 +8,7 @@ import (
 
 // Literal is a value as a command gives it, before any field's kind reads
 // it: a scalar, a list, or an object (path-addressed-cli.md "Values").
-// What a field accepts of these is its kind's and its row's to say.
+// What a field accepts of these is its kind's and its row's to report.
 //
 //sumtype:decl
 type Literal interface{ literal() }
@@ -127,7 +127,7 @@ func (r *reader) value() (Literal, error) {
 
 // each reads the entries of a list or an object up to close: each entry,
 // then a comma, a space or close. An empty entry is refused, so `[a,,b]`
-// and `[,]` say nothing a person meant.
+// and `[,]` report nothing a person meant.
 func (r *reader) each(close byte, entry func() error) error {
 	for {
 		r.skip()

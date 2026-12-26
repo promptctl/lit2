@@ -16,18 +16,18 @@ func (unreadEnroll) Kind() events.Kind            { return events.Enroll{}.Kind(
 func (unreadEnroll) Schema() events.SchemaVersion { return 1 }
 func (unreadEnroll) AppendTo(w *wire.Writer)      { w.Bytes(1, []byte("Not A Name!")) }
 
-func TestAProposalThatChangesNothingIsCarriedWhoeverMakesIt(t *testing.T) {
+func TestNoOpProposalIsRejectedForAnyWriter(t *testing.T) {
 	w := newWorld(t)
 	same := propose(w.base, w.base.Policy().(fold.Enrolled).Policy.MemberMap(), events.Majority{})
 	es := w.mint(c, w.base, root(same), root(events.Approve{Proposal: same.Digest()}))
 	s := w.state()
-	wantCarried(t, s, es[0], fold.Inadmissible{Why: "it changes nothing"})
+	wantRejected(t, s, es[0], fold.Inadmissible{Why: "it changes nothing"})
 	if v := version(t, s); v != 2 {
 		t.Errorf("a stranger's empty proposal left version %d in force, want 2", v)
 	}
 }
 
-func TestAnApprovalOfAProposalAnotherActivationPassedIsCarried(t *testing.T) {
+func TestApprovalOfSupersededProposalIsRejected(t *testing.T) {
 	w := soloWorld(t)
 	raise := propose(w.base, w.base.Policy().(fold.Enrolled).Policy.MemberMap(), events.Fixed{N: 1})
 	w.mint(a, w.base, root(raise))
@@ -35,7 +35,7 @@ func TestAnApprovalOfAProposalAnotherActivationPassedIsCarried(t *testing.T) {
 	w.mint(a, w.state(), root(demote), root(events.Approve{Proposal: demote.Digest()}))
 	late := w.mint(a, w.state(), root(events.Approve{Proposal: raise.Digest()}))[0]
 	s := w.state()
-	wantCarried(t, s, late, fold.Inadmissible{Why: "it approves a change to version 2; version 3 is in force"})
+	wantRejected(t, s, late, fold.Inadmissible{Why: "it approves a change to version 2; version 3 is in force"})
 	if v := version(t, s); v != 3 {
 		t.Errorf("the stale approval left version %d in force, want 3", v)
 	}
@@ -49,7 +49,7 @@ func TestARemovedMembersOldRequestStaysAdmittedAndANewOneIsListed(t *testing.T) 
 	admit := propose(w.state(), in, events.Majority{})
 	w.mint(a, w.state(), root(admit), root(events.Approve{Proposal: admit.Digest()}))
 	asMember := w.mint(c, w.state(), root(events.Request{}))[0]
-	wantCarried(t, w.state(), asMember, fold.Inadmissible{Why: "its writer is a member"})
+	wantRejected(t, w.state(), asMember, fold.Inadmissible{Why: "its writer is a member"})
 	delete(in, keyC.Principal())
 	remove := propose(w.state(), in, events.Majority{})
 	w.mint(a, w.state(), root(remove), root(events.Approve{Proposal: remove.Digest()}))
@@ -67,7 +67,7 @@ func TestAFoundingEnrollmentThisReleaseCannotReadStillFoundsTheStore(t *testing.
 	first := w.found(founder, fold.State{}, root(unreadEnroll{}))
 	second := w.mint(b, w.state(), root(events.Enroll{Owner: owner, Roles: roles}))[0]
 	s := w.state()
-	wantCarried(t, s, second, fold.NotTheFounding{})
+	wantRejected(t, s, second, fold.NotTheFounding{})
 	if got, ok := s.Policy().(fold.FoundedUnread); !ok || got.Enrollment != first.ID() {
 		t.Errorf("the policy is %#v; want the store founded by the enrollment this release cannot read", s.Policy())
 	}

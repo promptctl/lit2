@@ -127,8 +127,8 @@ func (u Unminted) Files() []File {
 // Opening is what a place opens: a minted checkout's store, for its
 // writer, or none, and why, in the words of what the place holds. It is
 // the place's, derived by OpeningAt and never set beside it, so whether an
-// invocation's store opened is said once `[LAW:one-source-of-truth]`: the
-// root opens the store by it and the line says, by it, the opening of the
+// invocation's store opened is defined once `[LAW:one-source-of-truth]`: the
+// root opens the store by it and the line reports, by it, the opening of the
 // place the run ended in, which admin init's mint moves.
 //
 //sumtype:decl

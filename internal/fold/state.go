@@ -22,16 +22,16 @@ type State struct {
 	integrity integrity
 }
 
-// integrity is what the fold carried, left unapplied, or could not read:
+// integrity is what the fold rejected, left unapplied, or could not read:
 // each a table keyed by its event, or by where a malformed record was
 // read, and read in its order by the lists below.
 type integrity struct {
-	carried   table[events.EventID, carriedAt, byEvent]
+	rejected  table[events.EventID, rejectedAt, byEvent]
 	unapplied table[events.EventID, Unapplied, byEvent]
 	malformed table[recordAt, Malformed, byRecord]
 }
 
-// recordAt is where a malformed record was read, and what it held. Two
+// recordAt is where a malformed record was read, and what it stored. Two
 // records of one batch can hold the same bytes, so their place is part of it.
 type recordAt struct {
 	ref    string
@@ -40,15 +40,15 @@ type recordAt struct {
 	digest [32]byte
 }
 
-func (c carriedAt) key() events.EventID { return c.carried.Event }
-func (u Unapplied) key() events.EventID { return u.Stamp.Event }
+func (c rejectedAt) key() events.EventID { return c.rejected.Event }
+func (u Unapplied) key() events.EventID  { return u.Stamp.Event }
 func (m Malformed) key() recordAt {
 	return recordAt{ref: m.Ref, at: m.At, index: m.Index, digest: m.Digest}
 }
 
-// carriedList is the carried events by total order.
-func (in integrity) carriedList() []carriedAt {
-	return in.carried.sorted(func(a, b carriedAt) int { return events.Compare(a.order, b.order) })
+// rejectedList is the rejected events by total order.
+func (in integrity) rejectedList() []rejectedAt {
+	return in.rejected.sorted(func(a, b rejectedAt) int { return events.Compare(a.order, b.order) })
 }
 
 // unappliedList is the unapplied events by total order.
@@ -72,10 +72,10 @@ func compareMalformed(a, b Malformed) int {
 	return slices.Compare(a.Digest[:], b.Digest[:])
 }
 
-// carriedAt is a carried event and its place in the total order.
-type carriedAt struct {
-	order   events.OrderKey
-	carried Carried
+// rejectedAt is a rejected event and its place in the total order.
+type rejectedAt struct {
+	order    events.OrderKey
+	rejected Rejected
 }
 
 // Lookup is what the state holds of one id.
@@ -139,13 +139,13 @@ type Container interface{ container() }
 // Under is a child's place, under its parent.
 type Under struct{ Parent events.ItemID }
 
-// Home is the synthetic home of the parentless items at level Holds, which
+// DefaultParent is the default_parent container of the parentless items at level Holds, which
 // evaluate names unfiled, unassigned or the root by the reader's file: no item
 // is parentless `[LAW:types-are-the-program]`.
-type Home struct{ Holds events.Level }
+type DefaultParent struct{ Holds events.Level }
 
-func (Under) container() {}
-func (Home) container()  {}
+func (Under) container()         {}
+func (DefaultParent) container() {}
 
 // LevelOf is an item's level, derived from its parent chain: a child is
 // one level below its parent, so no child stores a level (§3.4).
@@ -189,7 +189,7 @@ type Element struct {
 }
 
 // TextField is a prose field: a multi-value register, whose concurrent
-// texts coexist until a write names every one in Over.
+// texts coexist until a write names every one in Replaces.
 //
 //sumtype:decl
 type TextField interface{ textField() }
@@ -228,7 +228,7 @@ func (Unset) plainField()     {}
 func (Settled) plainField()   {}
 
 // Candidate is one value of a field, with the fields a status's move
-// carried, and the live writes that hold it, in total order.
+// included, and the live writes that hold it, in total order.
 type Candidate struct {
 	Value  events.Value
 	Fields []events.TransitionField
@@ -248,7 +248,7 @@ type Advisory struct {
 	Is Concern
 }
 
-// Concern is what an advisory says.
+// Concern is what an advisory reports.
 //
 //sumtype:decl
 type Concern interface{ concern() }
@@ -258,7 +258,7 @@ type Concern interface{ concern() }
 type Conflict struct{ Field events.Name }
 
 // MixedForms is a field holding live values in both forms; which form is
-// right is the reader's file's to say, in evaluate.
+// right is the reader's file's to report, in evaluate.
 type MixedForms struct{ Field events.Name }
 
 func (Conflict) concern()   {}
@@ -268,17 +268,17 @@ func (Orphaned) concern()   {}
 func (UnderLeaf) concern()  {}
 func (Uncreated) concern()  {}
 
-// Integrity is every event the fold carried, every event it left
+// Integrity is every event the fold rejected, every event it left
 // unapplied, and every record it could not read, each in its order.
 type Integrity struct {
-	Carried   []Carried
+	Rejected  []Rejected
 	Unapplied []Unapplied
 	Malformed []Malformed
 }
 
-// Carried is an event the fold kept and never applied, with its writer
+// Rejected is an event the fold kept and never applied, with its writer
 // and why.
-type Carried struct {
+type Rejected struct {
 	Event      events.EventID
 	Writer     store.CheckoutID
 	Principal  events.PrincipalID
@@ -286,7 +286,7 @@ type Carried struct {
 	Reason     Reason
 }
 
-// Reason is why an event was carried.
+// Reason is why an event was rejected.
 //
 //sumtype:decl
 type Reason interface{ reason() }
@@ -329,11 +329,11 @@ type NotAnApprover struct{ Proposal events.Digest }
 // UnknownProposal is an approval of a proposal no folded event made.
 type UnknownProposal struct{ Proposal events.Digest }
 
-// Inadmissible is a proposal no policy can be, Why as NewPolicy says.
+// Inadmissible is a proposal no policy can be, Why as NewPolicy reports.
 type Inadmissible struct{ Why string }
 
 // NotAMemberWrote is an event no rule reads by a writer the policy in force
-// does not list: its intent cannot be judged, its writer's standing can.
+// does not list: its intent cannot be judged, its writer's membership status can.
 type NotAMemberWrote struct{}
 
 func (BadSignature) reason()       {}
@@ -455,7 +455,7 @@ func (s State) Lanes() []Lane {
 }
 
 // Container is the container id is placed in, as Children lists it: its
-// home, or its parent when the parent's create sorts first, as levelOf
+// default_parent, or its parent when the parent's create sorts first, as levelOf
 // and Path read the chain. An id with no create, or whose parent link is
 // no link, is in none. Every step up a chain of Containers goes to an
 // earlier create, so a walk up ends, a forged cycle included; it is the
@@ -470,7 +470,7 @@ func (s State) Container(id events.ItemID) Container {
 
 // Known is every id a folded event made or named, created or not, with
 // each namespace's created count, so Mint widens past all of them;
-// carried events name none.
+// rejected events name none.
 func (s State) Known() events.Known {
 	var b events.KnownBuilder
 	saw := func(a events.About) {
@@ -494,7 +494,7 @@ func (s State) Known() events.Known {
 			switch in := c.in.(type) {
 			case Under:
 				b.Saw(in.Parent)
-			case Home:
+			case DefaultParent:
 			}
 		})
 		if !r.creates.empty() {
@@ -517,8 +517,8 @@ func (s State) Frontier() events.Frontier { return s.frontier }
 // Integrity is the state's integrity record.
 func (s State) Integrity() Integrity {
 	in := Integrity{Unapplied: s.integrity.unappliedList(), Malformed: s.integrity.malformedList()}
-	for _, c := range s.integrity.carriedList() {
-		in.Carried = append(in.Carried, c.carried)
+	for _, c := range s.integrity.rejectedList() {
+		in.Rejected = append(in.Rejected, c.rejected)
 	}
 	return in
 }
@@ -599,7 +599,7 @@ func (s State) levelBelow(id events.ItemID, child *events.OrderKey) LevelOf {
 		return Orphaned{Missing: id}
 	}
 	switch in := c.in.(type) {
-	case Home:
+	case DefaultParent:
 		return Leveled{Level: in.Holds}
 	case Under:
 		switch up := s.levelBelow(in.Parent, &c.stamp.Order).(type) {
@@ -633,14 +633,14 @@ func (s State) placing(id events.ItemID, child *events.OrderKey) (creation, bool
 	return c, true
 }
 
-// placedIn is whether create k places its item in c: a home always, a
+// placedIn is whether create k places its item in c: a default_parent always, a
 // parent only when the parent's own placing create sorts before k.
 func (s State) placedIn(k creation, c Container) bool {
 	if k.in != c {
 		return false
 	}
 	switch in := c.(type) {
-	case Home:
+	case DefaultParent:
 		return true
 	case Under:
 		_, ok := s.placing(in.Parent, &k.stamp.Order)
@@ -661,7 +661,7 @@ func (s State) pathBelow(id events.ItemID, child *events.OrderKey) []events.Segm
 		return nil
 	}
 	switch in := c.in.(type) {
-	case Home:
+	case DefaultParent:
 		return []events.Segment{c.segment}
 	case Under:
 		return append(s.pathBelow(in.Parent, &c.stamp.Order), c.segment)

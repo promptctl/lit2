@@ -14,7 +14,7 @@ func item(t *testing.T) (*world, events.ItemID) {
 	return w, idOf(w.mint(a, w.base, create(events.AtLevel{Level: level(1)}))[0])
 }
 
-func TestTwoProseSetsOverOnePriorAreConflictedUntilASetNamesBoth(t *testing.T) {
+func TestConcurrentProseWritesConflictUntilResolved(t *testing.T) {
 	w, id := item(t)
 	prior := w.mint(a, w.state(), set(id, title, prose("first")))[0]
 	seen := w.state()
@@ -80,9 +80,9 @@ func TestTwoConcurrentPlainValuesSettleToTheLaterAndNameTheOther(t *testing.T) {
 	if !advised(s, fold.OnItem{ID: id}, fold.Conflict{Field: priority}) {
 		t.Errorf("an overruled value raises no Conflict: %v", s.Advisories())
 	}
-	over := w.mint(a, s, set(id, priority, plain("medium"), high, low))[0]
+	resolving := w.mint(a, s, set(id, priority, plain("medium"), high, low))[0]
 	s = w.state()
-	if got, ok := found(t, s, id).Facts.Plain(priority).(fold.Settled); !ok || got.Value != "medium" || got.By.Event != over.ID() || len(got.Overruled) != 0 || len(s.Advisories()) != 0 {
+	if got, ok := found(t, s, id).Facts.Plain(priority).(fold.Settled); !ok || got.Value != "medium" || got.By.Event != resolving.ID() || len(got.Overruled) != 0 || len(s.Advisories()) != 0 {
 		t.Errorf("a set over both is %#v with %v; want it alone and no advisory", found(t, s, id).Facts.Plain(priority), s.Advisories())
 	}
 }
@@ -136,10 +136,10 @@ func TestAFieldInBothFormsIsMixedUntilAWriteNamesTheProse(t *testing.T) {
 	}
 }
 
-// TestTwoClosesIntoOneColumnWithDifferentReasonsConflict: a status says
-// its column and the fields its move carried, so two concurrent closes
+// TestTwoClosesIntoOneColumnWithDifferentReasonsConflict: a status msg
+// its column and the fields its move rejected, so two concurrent closes
 // into one column contradict each other when their reasons differ, and
-// agree when they say the same.
+// agree when they report the same.
 func TestTwoClosesIntoOneColumnWithDifferentReasonsConflict(t *testing.T) {
 	close := func(why string) events.Payload {
 		return events.Transition{From: name("backlog"), To: name("obsolete"), Fields: []events.TransitionField{{Field: name("reason"), Value: prose(why)}}}

@@ -54,9 +54,9 @@ func noHome() (string, error) { return "", errNoHome }
 
 // How the log's directory was chosen is on every line it writes: an
 // absolute XDG_STATE_HOME used; unset, empty or relative, each ignored for
-// home's .local/state, a relative value said; and a home that does not
+// home's .local/state, a relative value recorded; and a home that does not
 // read is a loss naming which.
-func TestEachLineSaysHowItsLogWasChosen(t *testing.T) {
+func TestEachLineRecordsLogDirectorySelection(t *testing.T) {
 	e := Event{Invocation: inv, Command: summary(commandname.Help()), Place: here, Ending: Succeeded{}}
 	state := t.TempDir()
 	for _, tc := range []struct {
@@ -77,20 +77,20 @@ func TestEachLineSaysHowItsLogWasChosen(t *testing.T) {
 		file := filepath.Join(tc.under(home), "lit", "commands", "2026-11-11.jsonl")
 		ls := lines(t, file)
 		if got := ls[len(ls)-1]["command_log"]; !reflect.DeepEqual(got, tc.chose) {
-			t.Errorf("XDG_STATE_HOME %s: the line in %s says the log was chosen %v; want %v", tc.name, file, got, tc.chose)
+			t.Errorf("XDG_STATE_HOME %s: the line in %s reports the log was chosen %v; want %v", tc.name, file, got, tc.chose)
 		}
 	}
 	for _, tc := range []struct {
-		v    Variable
-		says string
+		v       Variable
+		wantMsg string
 	}{
 		{Unset{}, "XDG_STATE_HOME is unset"},
 		{Set{Value: ""}, "XDG_STATE_HOME is empty"},
 		{Set{Value: "relative-state"}, `XDG_STATE_HOME is relative ("relative-state")`},
 	} {
 		lost, ok := NewLog(tc.v, noHome).Write(e).(Lost)
-		if !ok || !errors.Is(lost.Why, errNoHome) || !strings.Contains(lost.Why.Error(), tc.says) {
-			t.Errorf("a log with no home = %#v; want it lost for the home, saying %q", lost, tc.says)
+		if !ok || !errors.Is(lost.Why, errNoHome) || !strings.Contains(lost.Why.Error(), tc.wantMsg) {
+			t.Errorf("a log with no home = %#v; want it lost for missing home, reporting %q", lost, tc.wantMsg)
 		}
 	}
 	if lost, ok := NewLog(Set{Value: state}, noHome).Write(e).(Lost); ok {
@@ -133,10 +133,10 @@ func TestAWriteRemovesDayFilesOlderThan30Days(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// notes.txt is no day file: pruning keeps it and says so
+	// notes.txt is no day file: pruning keeps it and wantMsg so
 	w := log.Write(Event{Invocation: inv, Command: summary(commandname.Help()), Place: here, Ending: Succeeded{}})
 	if !reflect.DeepEqual(w, Kept{Left: []Unpruned{NotADayFile{Name: "notes.txt"}}}) {
-		t.Fatalf("a write beside notes.txt = %#v; want it kept, saying notes.txt is no day file", w)
+		t.Fatalf("a write beside notes.txt = %#v; want it kept, reporting notes.txt is not a day file", w)
 	}
 	for name, kept := range map[string]bool{
 		"2026-10-01.jsonl": false, // 41 days old
@@ -173,8 +173,8 @@ func TestALogUnderARegularFileFailsToWrite(t *testing.T) {
 }
 
 // What pruning left is each thing it left: a listing that failed is no
-// failed removal, and every removal that failed is said, not the first.
-func TestPruningSaysEachThingItLeft(t *testing.T) {
+// failed removal, and every removal that failed is recorded, not the first.
+func TestPruningReportsRetainedFiles(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root lists and removes whatever a directory's mode")
 	}
@@ -198,7 +198,7 @@ func TestPruningSaysEachThingItLeft(t *testing.T) {
 	}
 	kept, ok := unlistedLog.Write(e).(Kept)
 	if !ok || len(kept.Left) != 1 || !strings.HasPrefix(kept.Left[0].String(), "listing it failed") {
-		t.Fatalf("a write to a directory that does not list = %#v; want it kept, saying the listing failed", kept)
+		t.Fatalf("a write to a directory that does not list = %#v; want it kept, reporting that listing failed", kept)
 	}
 	if u, isUnlisted := kept.Left[0].(Unlisted); !isUnlisted || !errors.Is(u.Err, fs.ErrPermission) {
 		t.Errorf("what pruning left of a directory that does not list is %#v; want Unlisted, for its permission", kept.Left[0])
@@ -211,6 +211,6 @@ func TestPruningSaysEachThingItLeft(t *testing.T) {
 		}
 	}
 	if !ok || !reflect.DeepEqual(names, []string{"2026-09-01.jsonl", "2026-09-02.jsonl"}) || len(kept.Left) != 2 {
-		t.Errorf("a write beside two old day files that will not go = %#v; want both said", kept)
+		t.Errorf("a write beside two old day files that will not go = %#v; want both reported", kept)
 	}
 }

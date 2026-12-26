@@ -14,7 +14,7 @@ import (
 //sumtype:decl
 type Outcome interface{ outcome() }
 
-// Done is an invocation that did what was asked, a dry run or an empty
+// Done is an invocation that did the requested operation, a dry run or an empty
 // answer included.
 type Done struct{}
 
@@ -53,7 +53,7 @@ func status(c reason.Class) int {
 	panic(fmt.Sprintf("cli: %d is not a Class", uint8(c)))
 }
 
-// Unrecorded is the status of a run that left no event and could not say
+// Unrecorded is the status of a run that left no event and could not report
 // so on stderr, or that never had one to leave: Go's own panic status,
 // which no class is given, so a run lit2 ended unrecorded and one that
 // died read alike (D9).
@@ -72,7 +72,7 @@ func Report(o Outcome) string {
 }
 
 // Summary is what the command event records of a command: its name, its
-// paths as typed, and how many values it carried. A value's text is never
+// paths as typed, and how many values it included. A value's text is never
 // recorded; Values counts them. Parse makes it from the row that parsed,
 // so its name is the row's.
 type Summary struct {

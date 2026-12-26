@@ -35,31 +35,31 @@ func (unknown) Kind() events.Kind            { return "test.unknown" }
 func (unknown) Schema() events.SchemaVersion { return 1 }
 func (unknown) AppendTo(w *wire.Writer)      { w.Bytes(1, []byte("newer")) }
 
-func TestAForgedSignatureIsCarriedUnappliedAndUnobserved(t *testing.T) {
+func TestForgedSignatureIsRejectedUnappliedAndUnobserved(t *testing.T) {
 	w, id := item(t)
 	before := w.state()
 	forged := w.mint(writer{checkout: checkoutB, signer: forger{keyB.Signer()}}, before, set(id, title, prose("forged")))[0]
 	odd := w.mint(writer{checkout: checkoutA2, signer: strange{keyA.Signer()}}, before, set(id, title, prose("odd")))[0]
 	s := w.state()
-	carried := s.Integrity().Carried
-	if len(carried) != 2 {
-		t.Fatalf("carried %#v; want the forged and the unknown-suite event", carried)
+	rejected := s.Integrity().Rejected
+	if len(rejected) != 2 {
+		t.Fatalf("rejected %#v; want the forged and the unknown-suite event", rejected)
 	}
-	want := map[events.EventID]fold.Carried{
+	want := map[events.EventID]fold.Rejected{
 		forged.ID(): {Event: forged.ID(), Writer: checkoutB, Principal: keyB.Signer().Principal(), RecordedAt: t0, Reason: fold.BadSignature{}},
 		odd.ID():    {Event: odd.ID(), Writer: checkoutA2, Principal: keyA.Signer().Principal(), RecordedAt: t0, Reason: fold.UnknownSuite{}},
 	}
-	for _, c := range carried {
+	for _, c := range rejected {
 		w := want[c.Event]
 		if c.Writer != w.Writer || c.Principal != w.Principal || !c.RecordedAt.Equal(w.RecordedAt) || c.Reason != w.Reason {
-			t.Errorf("carried %#v; want %#v", c, w)
+			t.Errorf("rejected %#v; want %#v", c, w)
 		}
 	}
 	if _, ok := found(t, s, id).Facts.Text(title).(fold.Unset); !ok {
-		t.Errorf("a carried event applied: the title is %#v", found(t, s, id).Facts.Text(title))
+		t.Errorf("a rejected event applied: the title is %#v", found(t, s, id).Facts.Text(title))
 	}
 	if s.Frontier() != before.Frontier() {
-		t.Errorf("a carried event moved the frontier from %v to %v", before.Frontier(), s.Frontier())
+		t.Errorf("a rejected event moved the frontier from %v to %v", before.Frontier(), s.Frontier())
 	}
 }
 

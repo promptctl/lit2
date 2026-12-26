@@ -56,7 +56,7 @@ func TestTheIDFileFormReadsBackWhatItWrites(t *testing.T) {
 			t.Errorf("ReadCheckoutIDFile(%q) = %v; want %v", bad, err, want)
 		}
 		if err != nil && strings.Contains(err.Error(), "hunter2") {
-			t.Errorf("ReadCheckoutIDFile(%q) = %v; want an error that does not carry the file", bad, err)
+			t.Errorf("ReadCheckoutIDFile(%q) = %v; want an error that does not include the file", bad, err)
 		}
 	}
 }
@@ -177,7 +177,7 @@ func TestAPublicationOfNoSegmentIsUnreadableAndResealed(t *testing.T) {
 	}
 }
 
-// appended is a store over fresh twins whose own log holds one frame per
+// appended is a store over fresh in-memory fakes whose own log holds one frame per
 // record, the frames, and the log's id.
 func appended(t *testing.T, me CheckoutID, records ...string) (*Store, Ports, [][]byte, LogID) {
 	t.Helper()
@@ -202,7 +202,7 @@ func appended(t *testing.T, me CheckoutID, records ...string) (*Store, Ports, []
 }
 
 // A ref holding a publication of another log than the owner's is resealed
-// from 0, saying it is of another log; one of the owner's log is kept from.
+// from 0, reporting it is of another log; one of the owner's log is kept from.
 func TestAPublicationOfAnotherLogIsResealed(t *testing.T) {
 	me := CheckoutID{0xa}
 	prior := func(log func(LogID) LogID) Prior {

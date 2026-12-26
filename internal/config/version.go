@@ -12,8 +12,8 @@ import (
 // stamp: a release such as v0.4.0, or a pseudo-version such as
 // v0.4.1-0.20261112093000-abcdef123456 between tags, v0.0.0-… before the
 // first. Semver orders a pseudo-version after the tag below it and before the
-// next, so the stamp itself is what a gate compares. Modified says the tree
-// held changes its commit does not. A build with no stamp is refused before
+// next, so the stamp itself is what a gate compares. Modified reports the tree
+// stored changes its commit does not. A build with no stamp is refused before
 // any command runs, so no layer past main meets a reader it cannot place
 // `[LAW:types-are-the-program]`.
 type ReaderVersion struct {
@@ -21,7 +21,7 @@ type ReaderVersion struct {
 	Modified bool
 }
 
-// The two builds that say no version they read: one Go stamped no version,
+// The two builds that desc no version they read: one Go stamped no version,
 // and one whose stamp is not a version. Each refusal names buildVersioned,
 // the build that would.
 var (
@@ -35,11 +35,11 @@ const buildVersioned = "build from a git checkout with `go build ./cmd/lit2`, or
 // stamps `(devel)` when a build has no version, which lit2 refuses to run.
 func ReadReaderVersion(stamp string) (ReaderVersion, error) {
 	if stamp == "" || stamp == "(devel)" {
-		return ReaderVersion{}, fmt.Errorf("%w: it was built without a version stamp, so it cannot say which workspace versions it reads; %s", errUnstamped, buildVersioned)
+		return ReaderVersion{}, fmt.Errorf("%w: it was built without a version stamp, so it cannot desc which workspace versions it reads; %s", errUnstamped, buildVersioned)
 	}
 	v, modified := strings.CutSuffix(stamp, "+dirty")
 	if !semver.IsValid(v) {
-		return ReaderVersion{}, fmt.Errorf("%w: the build stamp %q is not a version, so it cannot say which workspace versions it reads; %s", errNotAVersion, stamp, buildVersioned)
+		return ReaderVersion{}, fmt.Errorf("%w: the build stamp %q is not a version, so it cannot desc which workspace versions it reads; %s", errNotAVersion, stamp, buildVersioned)
 	}
 	return ReaderVersion{v: v, Modified: modified}, nil
 }
@@ -66,7 +66,7 @@ type AtLeast struct{ V string }
 func (NoGate) isGate()  {}
 func (AtLeast) isGate() {}
 
-// admits says whether a reader is at or above the gate.
+// admits reports whether a reader is at or above the gate.
 func admits(g ReaderGate, r ReaderVersion) bool {
 	switch g := g.(type) {
 	case NoGate:

@@ -8,7 +8,7 @@
 // the code repository's object format, both answered by git rev-parse; the
 // code repository's HEAD and history, read and never written; and lit's
 // own repository's Objects and Refs, a bare repository on disk, and its
-// twin in memory.
+// in-memory fake in memory.
 package git
 
 import (
@@ -59,7 +59,7 @@ func (g *Git) Locate(dir string) (Checkout, error) {
 	out, err := g.run(dir, g.userEnv(), nil, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir", "--git-common-dir", "--show-object-format")
 	var refused Refused
 	// git's words for a search that found nothing, to / or to a ceiling or
-	// mount point; a .git it found but cannot follow says "not a git
+	// mount point; a .git it found but cannot follow reports "not a git
 	// repository: <dir>"
 	if errors.As(err, &refused) && strings.Contains(refused.Spawn.Stderr, "not a git repository (or any ") {
 		return Checkout{}, NotFound{Dir: dir}

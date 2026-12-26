@@ -68,7 +68,7 @@ type (
 
 // verbsBlock is the facts as the line's verbs block, absent when no verb
 // body ran, and written whether the store took an append, which the store
-// block's own facts say `[LAW:one-source-of-truth]`. Every count is
+// block's own facts report `[LAW:one-source-of-truth]`. Every count is
 // written, zeros included.
 func verbsBlock(v *VerbsFacts, written bool) *verbsLine {
 	if v == nil {

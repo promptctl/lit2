@@ -166,7 +166,7 @@ func (d *onDisk) created() (string, bool, error) {
 // errNoRepository is a directory at the repository's path that is not one.
 var errNoRepository = errors.New("no git repository")
 
-// reader is what reads of lit's repository ask of go-git: an object by
+// reader is what reads of lit's repository query of go-git: an object by
 // id, and a ref by name.
 type reader interface {
 	EncodedObject(plumbing.ObjectType, plumbing.Hash) (plumbing.EncodedObject, error)
@@ -333,7 +333,7 @@ func (d *onDisk) write(objs []object) (ids []ObjectID, err error) {
 // the process, every later write of this repository in this process is
 // refused with its failure, never handed a repository whose name a
 // passing sync might hide was lost `[LAW:no-silent-failure]`; a later run
-// knows nothing of it, so the run that saw it is the run that says it.
+// knows nothing of it, so the run that saw it is the run that reports it.
 func (d *onDisk) writable() (string, error) {
 	if err := d.g.durable(); err != nil {
 		return "", err
@@ -448,7 +448,7 @@ func ref(s reader, p string, n RefName) (RefHead, error) {
 	return RefHead{Name: n, Target: target}, err
 }
 
-// broken is the ref n, which names no object, said by what its file holds,
+// broken is the ref n, which names no object, recorded by what its file holds,
 // since go-git reads a torn file as the zero id or the packed ref; packed
 // is why, for a name with no loose file.
 func broken(p string, n RefName, packed string) BrokenRef {
@@ -485,8 +485,8 @@ func (d *onDisk) replace(name RefName, from Was, to ObjectID) error {
 		return nil
 	}
 	// git refuses a stale old value as it refuses everything else, so the
-	// ref's state as read after the refusal, not git's words, says whether
-	// it moved: a ref still what from says was git's own failure, Refused
+	// ref's state as read after the refusal, not git's words, reports whether
+	// it moved: a ref still what from reports was git's own failure, Refused
 	now, rerr := d.was(name)
 	if rerr != nil {
 		return errors.Join(err, rerr)

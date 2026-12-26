@@ -15,11 +15,11 @@ import (
 
 // gate holds racers at one log's lookup: each racer's logs are an arm of
 // it, and an arm's first read of the log while it is absent is that
-// racer's arrival, held until every racer has arrived, so every racer is
+// racer's arrival, target until every racer has arrived, so every racer is
 // past its lookup before any creates the log
 // [LAW:no-ambient-temporal-coupling]: the race of first appends is forced,
 // never left to the scheduler. A wait that outlasts meetWithin fails the
-// read, saying how many arrived.
+// read, reporting how many arrived.
 type gate struct {
 	log      files.Name
 	racers   int
@@ -30,14 +30,14 @@ type gate struct {
 }
 
 // meetWithin is how long racers have to meet, well inside any test
-// binary's timeout, so a racer that never arrives is said by the gate.
+// binary's timeout, so a racer that never arrives is reported by the gate.
 const meetWithin = 10 * time.Second
 
 func newGate(log files.Name, racers int) *gate {
 	return &gate{log: log, racers: racers, deadline: time.Now().Add(meetWithin), met: make(chan struct{})}
 }
 
-// arm is one racer's logs, logs held at the gate.
+// arm is one racer's logs, logs target at the gate.
 func (g *gate) arm(logs files.Files) *arm { return &arm{Files: logs, g: g} }
 
 type arm struct {
@@ -78,7 +78,7 @@ func (g *gate) count() int {
 	return g.arrived
 }
 
-// Appenders racing to one log's first append, every one held until all
+// Appenders racing to one log's first append, every one target until all
 // have read the log absent, make one log: one create's header is the
 // log's, every other create finds it Existing, and every record reads
 // back once.
@@ -121,11 +121,11 @@ func TestRacingFirstAppendsMakeOneLog(t *testing.T) {
 	}
 }
 
-// TestTheTwinsUnderLoad is a load, not a race proof: appenders at once,
+// TestConcurrentAppendsAndReads is a load, not a race proof: appenders at once,
 // and a long log published, at the volumes the store's suite once ran
-// over git, here over the twins. The scheduler interleaves the appenders
+// over git, here over the in-memory fakes. The scheduler interleaves the appenders
 // as it will; TestRacingFirstAppendsMakeOneLog forces the race there is.
-func TestTheTwinsUnderLoad(t *testing.T) {
+func TestConcurrentAppendsAndReads(t *testing.T) {
 	t.Run("200 appends from 8 appenders at once lose no record", func(t *testing.T) {
 		p := fresh()
 		var want []string

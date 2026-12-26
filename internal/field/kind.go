@@ -25,7 +25,7 @@ type Kind interface {
 
 // The refusals of a raw value its kind does not read, and of a declared
 // pattern that does not compile, each wrapped where it is refused so the
-// message still says what was refused. ErrNotOneOf is exported so a caller
+// message still reports what was refused. ErrNotOneOf is exported so a caller
 // that holds an Enum only as a Kind, a config row's, can identify its refusal.
 var (
 	errNotAnItem  = errors.New("invalid item")
@@ -47,7 +47,7 @@ type Date struct{}
 type Enum struct{ values []string }
 
 // Pattern is text that matches a regular expression. It keeps its source,
-// which is what a workspace file says and what a reader prints.
+// which is what a workspace file reports and what a reader prints.
 type Pattern struct {
 	src string
 	re  *regexp.Regexp
@@ -57,7 +57,7 @@ type Pattern struct {
 // declares one.
 
 // Column is a column's name. Which columns an item may enter is its
-// resolved graph's to say, at the write.
+// resolved graph's to report, at the write.
 type Column struct{}
 
 // ItemRef is an item, as its path renders it.
@@ -69,7 +69,7 @@ type Level struct{}
 // Principal is a principal, as its did:key.
 type Principal struct{}
 
-// Role is a role's name. Which roles exist is the policy's to say, at the
+// Role is a role's name. Which roles exist is the policy's to report, at the
 // write.
 type Role struct{}
 
@@ -78,7 +78,7 @@ type Role struct{}
 type Threshold struct{}
 
 // Digest is a proposal's digest, or a prefix of its hex that names one.
-// Which proposals exist is the fold's to say, at the write.
+// Which proposals exist is the fold's to report, at the write.
 type Digest struct{}
 
 func (Text) isKind()      {}
@@ -236,7 +236,7 @@ func NewEnum(values []string) (Enum, error) {
 }
 
 // NewPattern compiles a declared pattern. A pattern is the shape of a whole
-// value, so it matches anchored at both ends whether or not src says so.
+// value, so it matches anchored at both ends whether or not src reports so.
 func NewPattern(src string) (Pattern, error) {
 	if _, err := regexp.Compile(src); err != nil {
 		return Pattern{}, fmt.Errorf("%q: %w: %w", src, errNotARegexp, err)

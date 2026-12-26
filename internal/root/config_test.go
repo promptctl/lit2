@@ -21,17 +21,17 @@ import (
 
 // freshSession is a session in a minted checkout before admin init.
 func freshSession(t *testing.T) session {
-	twin := NewFreshTwin()
-	return session{t: t, twin: &twin}
+	h := NewFreshHarness()
+	return session{t: t, h: &h}
 }
 
-// enrolledOnly is a session whose store holds the twin's enrollment, its
+// enrolledOnly is a session whose store holds the h's enrollment, its
 // founding, and no version: a store founded by a release that applied none.
 func enrolledOnly(t *testing.T) session {
 	s := freshSession(t)
-	m := must(events.Mint(events.Context{Writer: twinID, Agent: events.Unlabeled{}, ConfigRef: blob(noPlan), Policy: 1, Now: s.twin.Process.Clock.Now()},
-		events.NewDrafts(events.Act{About: events.Root{}, Payload: events.Enroll{Owner: verbs.Owner, Roles: verbs.DefaultRoles()}}), twinKey().Signer(), rand.NewChaCha8([32]byte{9})))
-	storetest.AppendAll(s.t, s.twin.Store(), m.Batch)
+	m := must(events.Mint(events.Context{Writer: harnessID, Agent: events.Unlabeled{}, ConfigRef: blob(noPlan), Policy: 1, Now: s.h.Process.Clock.Now()},
+		events.NewDrafts(events.Act{About: events.Root{}, Payload: events.Enroll{Owner: verbs.Owner, Roles: verbs.DefaultRoles()}}), harnessKey().Signer(), rand.NewChaCha8([32]byte{9})))
+	storetest.AppendAll(s.t, s.h.Store(), m.Batch)
 	s.pins(m.Events[0].ID())
 	return s
 }
@@ -40,7 +40,7 @@ func enrolledOnly(t *testing.T) session {
 func (s session) pins(e events.EventID) {
 	s.t.Helper()
 	w := writes{stored: &command.StoreFacts{}}
-	if _, err := pin(w, s.twin.Process.onceFiles(twinCheckout).pin, e); err != nil || len(unsyncedOf(*w.stored)) != 0 {
+	if _, err := pin(w, s.h.Process.onceFiles(harnessCheckout).pin, e); err != nil || len(unsyncedOf(*w.stored)) != 0 {
 		s.t.Fatalf("pinning %s: %v, unsynced %v", e, err, unsyncedOf(*w.stored))
 	}
 }
@@ -53,19 +53,19 @@ func (s session) file(b []byte) {
 	if b != nil {
 		filestest.Create(s.t, tree, verbs.WorkspaceFile(), b)
 	}
-	s.twin.Process.WorkTree = func(git.Checkout) files.Files { return tree }
+	s.h.Process.WorkTree = func(git.Checkout) files.Files { return tree }
 }
 
 // commit commits b as the file in HEAD.
 func (s session) commit(b []byte) {
-	s.twin.Code.Commit(map[string][]byte{verbs.WorkspacePath(): b})
+	s.h.Code.Commit(map[string][]byte{verbs.WorkspacePath(): b})
 }
 
 func blob(b []byte) git.ObjectID { return git.HashBlob(git.SHA1, b) }
 
 // profile is a workspace of stories under features, its columns given.
 func profile(columns string) []byte {
-	return []byte("prefix = \"lit\"\nclaim_ttl = \"6h\"\n[levels.1]\nname = \"story\"\n[levels.2]\nname = \"feature\"\nhome = \"unfiled\"\n" + columns)
+	return []byte("prefix = \"lit\"\nclaim_ttl = \"6h\"\n[levels.1]\nname = \"story\"\n[levels.2]\nname = \"feature\"\ndefault_parent = \"unfiled\"\n" + columns)
 }
 
 var (
@@ -83,7 +83,7 @@ func TestTheConfigBlockNamesTheVersionInForce(t *testing.T) {
 	}
 }
 
-// TestWithNoEnrollmentEveryVerbIsRefusedNamingAdminInit: no policy says
+// TestWithNoEnrollmentEveryVerbIsRefusedNamingAdminInit: no policy msg
 // who may write a store no enrollment founded, so only init reads it.
 func TestWithNoEnrollmentEveryVerbIsRefusedNamingAdminInit(t *testing.T) {
 	s := freshSession(t)
@@ -100,7 +100,7 @@ func TestWithNoEnrollmentEveryVerbIsRefusedNamingAdminInit(t *testing.T) {
 }
 
 // TestWithNoVersionEveryVerbIsRefusedNamingConfigCommit: nothing stands
-// in for a version not applied; help says why it has no fields.
+// in for a version not applied; help msg why it has no fields.
 func TestWithNoVersionEveryVerbIsRefusedNamingConfigCommit(t *testing.T) {
 	s := enrolledOnly(t)
 	for _, args := range [][]string{{}, {"get", "/"}, {"add", "unfiled/children", "{title: a}"}} {
@@ -121,23 +121,23 @@ func TestInitAppliesTheDefaultAsVersionOne(t *testing.T) {
 	s := freshSession(t)
 	def := assets.DefaultWorkspace.Bytes()
 	r := s.lit("admin", "init")
-	enrolled := "enrolled: policy v1, owner " + twinKey().Principal().String() + "\n"
+	enrolled := "enrolled: policy v1, owner " + harnessKey().Principal().String() + "\n"
 	if r.status != 0 || !strings.Contains(r.out, enrolled+"workspace "+blob(def).String()+" applied as version one\n") || appends(r.event) != 1 {
 		t.Fatalf("admin init: status %d, out %q, %d appends; want the enrollment and version one in one frame", r.status, r.out, appends(r.event))
 	}
-	if got := must(read(s.twin.Tree, verbs.WorkspaceFile(), func(b []byte) ([]byte, error) { return b, nil })); string(got) != string(def) {
+	if got := must(read(s.h.Tree, verbs.WorkspaceFile(), func(b []byte) ([]byte, error) { return b, nil })); string(got) != string(def) {
 		t.Errorf("init wrote %q; want the default profile", got)
 	}
 	if got := s.ok("get", "/workspace"); !strings.Contains(got, blob(def).String()[:7]+" in force · .lit/workspace.toml matches") {
-		t.Errorf("the board says %q", got)
+		t.Errorf("the board output = %q", got)
 	}
-	if p := r.event.Policy; p.Bootstrap != "enroll" || len(p.Verdicts) != 2 {
+	if p := r.event.Policy; p.Bootstrap != "enroll" || len(p.Outcomes) != 2 {
 		t.Errorf("init's policy block is %+v; want it enrolling, both events judged", p)
 	}
 	if u, ok := r.event.Policy.Under.(fold.Enrolled); !ok || u.Policy.Version() != 1 {
-		t.Errorf("init's policy block says it ended under %#v; want the version one it founded", r.event.Policy.Under)
+		t.Errorf("init's policy block records that it ended under %#v; want the version one it founded", r.event.Policy.Under)
 	}
-	for i, v := range r.event.Policy.Verdicts {
+	for i, v := range r.event.Policy.Outcomes {
 		if _, ok := v.Outcome.(fold.Applied); !ok {
 			t.Errorf("init's event %d is %+v; want applied", i, v.Outcome)
 		}
@@ -153,7 +153,7 @@ func TestInitAppliesTheFileThereOrRefusesIt(t *testing.T) {
 	s := freshSession(t)
 	s.file(noPlan)
 	if out := s.ok("admin", "init"); !strings.Contains(out, "workspace "+blob(noPlan).String()+" applied") {
-		t.Errorf("init over a file says %q", out)
+		t.Errorf("init with an existing file printed %q", out)
 	}
 	bad := freshSession(t)
 	bad.file([]byte("prefix = \n"))
@@ -182,12 +182,12 @@ func TestConfigCommitAppliesOnlyWhatHEADHolds(t *testing.T) {
 	if r := s.refused("workspace", "config", "commit"); !errors.Is(failure(t, r.event), errNotInHead) || !strings.Contains(r.err, "git add .lit/workspace.toml") {
 		t.Errorf("a file HEAD does not hold: %q", r.err)
 	}
-	code := s.twin.Code
-	s.twin.Process.Code = func(git.Checkout) git.Code { return symlinked{Code: code} }
+	code := s.h.Code
+	s.h.Process.Code = func(git.Checkout) git.Code { return symlinked{Code: code} }
 	if r := s.refused("workspace", "config", "commit"); !errors.Is(failure(t, r.event), errNotAFileInHead) || !strings.Contains(r.err, "HEAD holds .lit/workspace.toml as mode 120000") {
 		t.Errorf("a path HEAD holds as a symlink: %q", r.err)
 	}
-	s.twin.Process.Code = func(git.Checkout) git.Code { return code }
+	s.h.Process.Code = func(git.Checkout) git.Code { return code }
 	s.commit(next)
 	s.file(append(next, "# edited\n"...))
 	if r := s.refused("workspace", "config", "commit"); !errors.Is(failure(t, r.event), errDiffersFromHead) || !strings.Contains(r.err, "git commit .lit/workspace.toml") {
@@ -227,13 +227,13 @@ func TestAVersionThatStrandsTicketsIsRefusedWithTheAliasLine(t *testing.T) {
 	}
 }
 
-// TestConfigStatusSaysTheDriftAndTheHistory: the board's line, and
+// TestConfigStatusReportsDriftAndBranchHistory: the board's line, and
 // whether the version in force was ever HEAD's file.
-func TestConfigStatusSaysTheDriftAndTheHistory(t *testing.T) {
+func TestConfigStatusReportsDriftAndBranchHistory(t *testing.T) {
 	s := newSession(t)
 	def := blob(assets.DefaultWorkspace.Bytes()).String()
 	if got := s.ok("config", "status"); got != def[:7]+" in force · .lit/workspace.toml matches\nin HEAD's history: yes\n" {
-		t.Errorf("status of the twin:\n%s", got)
+		t.Errorf("status of the harness:\n%s", got)
 	}
 	drafted := []byte("# a draft\n")
 	s.file(drafted)
@@ -257,21 +257,21 @@ func TestASecondReplicaRunsTheModelFromTheEventsAlone(t *testing.T) {
 	s.file(noPlan)
 	s.ok("admin", "init")
 	feature := filed(t, s.ok("add", "unfiled/children", "{title: f}"))
-	other := NewFreshTwin()
-	other.Process.Stores = s.twin.Process.Stores
-	replica := session{t: t, twin: &other}
-	replica.pins(must(foundingFileIn(s.twin.Process.WorkTree(git.Checkout{}))).(fold.FoundedBy).Enrollment)
+	other := NewFreshHarness()
+	other.Process.Stores = s.h.Process.Stores
+	replica := session{t: t, h: &other}
+	replica.pins(must(foundingFileIn(s.h.Process.WorkTree(git.Checkout{}))).(fold.FoundedBy).Enrollment)
 	if got, want := replica.ok("get", feature), s.ok("get", feature); got != want {
 		t.Errorf("the replica reads %s as\n%s\nwant\n%s", feature, got, want)
 	}
-	// the default's third level's home, which this version does not declare
-	replica.ok("get", "unfiled") // the control: a home this version declares
+	// the default's third level's default_parent, which this version does not declare
+	replica.ok("get", "unfiled") // the control: a default_parent this version declares
 	var syntax address.Syntax
 	if r := replica.refused("syntax", "get", "unassigned"); !errors.As(failure(t, r.event), &syntax) || syntax.Text != "unassigned" {
-		t.Errorf("the replica reads a home only the default declares as %v; want unassigned no path, being no home", failure(t, r.event))
+		t.Errorf("the replica reads a default_parent only the default declares as %v; want unassigned rejected as syntax", failure(t, r.event))
 	}
 	if got := replica.ok("get", "/workspace"); !strings.Contains(got, blob(noPlan).String()[:7]+" in force · .lit/workspace.toml is absent") {
-		t.Errorf("the replica's board says %q", got)
+		t.Errorf("the replica's board output = %q", got)
 	}
 }
 
@@ -305,7 +305,7 @@ func TestAnIDUnderAFormerPrefixStillResolves(t *testing.T) {
 // events predate any apply runs nothing until init applies version one.
 func TestInitAppliesVersionOneToAStoreWithEventsAndNoVersion(t *testing.T) {
 	s := freshSession(t)
-	three(t, *s.twin, 1)
+	three(t, *s.h, 1)
 	def := assets.DefaultWorkspace.Bytes()
 	if r := s.lit("admin", "init"); r.status != 0 || !strings.Contains(r.out, "workspace "+blob(def).String()+" applied as version one\n") || appends(r.event) != 1 {
 		t.Fatalf("admin init over events and no version: status %d, out %q, stderr %q", r.status, r.out, r.err)
@@ -337,7 +337,7 @@ func TestAVersionInForceThisReleaseCannotReadRefusesConfigCommit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.twin.Process.Reader = older
+	s.h.Process.Reader = older
 	s.file(noPlan)
 	s.commit(noPlan)
 	if r := s.lit("config", "commit"); r.status != 78 || !errors.As(failure(t, r.event), new(verbs.Unreadable)) || !strings.Contains(r.err, "does not read under this release") || appends(r.event) != 0 {
@@ -359,12 +359,12 @@ func (unreadableHistory) EverAt(string, git.ObjectID) (bool, error) {
 
 var errHistoryGone = errors.New("the history is gone")
 
-// TestConfigStatusSaysTheLineWhenTheHistoryDoesNotRead: only the history
+// TestConfigStatusPrintsWorkspaceBeforeHistoryFailure: only the history
 // half is refused.
-func TestConfigStatusSaysTheLineWhenTheHistoryDoesNotRead(t *testing.T) {
+func TestConfigStatusPrintsWorkspaceBeforeHistoryFailure(t *testing.T) {
 	s := newSession(t)
-	code := s.twin.Code
-	s.twin.Process.Code = func(git.Checkout) git.Code { return unreadableHistory{Code: code} }
+	code := s.h.Code
+	s.h.Process.Code = func(git.Checkout) git.Code { return unreadableHistory{Code: code} }
 	r := s.lit("config", "status")
 	def := blob(assets.DefaultWorkspace.Bytes()).String()
 	if r.status != 78 || !errors.Is(failure(t, r.event), errHistoryGone) || r.out != def[:7]+" in force · .lit/workspace.toml matches\n" {
@@ -380,27 +380,27 @@ func must[T any](v T, err error) T {
 }
 
 // TestConfigCommitByAContributorIsRefusedNamingSetWorkspace: applying a
-// version writes the root, which only an owner may; the refusal says so
+// version writes the root, which only an owner may; the refusal msg so
 // and nothing is written.
 func TestConfigCommitByAContributorIsRefusedNamingSetWorkspace(t *testing.T) {
 	s := newSession(t)
-	beside := NewTwinBeside(*s.twin)
-	joiner := session{t: t, twin: &beside}
+	beside := NewPeerHarness(*s.h)
+	joiner := session{t: t, h: &beside}
 	joiner.ok("admin", "init")
-	s.ok("add", "/members", "{principal: \""+besideKey().Principal().String()+"\", role: contributor}")
+	s.ok("add", "/members", "{principal: \""+peerKey().Principal().String()+"\", role: contributor}")
 	next := append(assets.DefaultWorkspace.Bytes(), "# the next version\n"...)
 	joiner.file(next)
 	joiner.commit(next)
 	r := joiner.lit("config", "commit")
-	var carried verbs.CarriedEvent
-	if !errors.As(failure(t, r.event), &carried) || !isUnauthorized(carried.Why) || reasonOf(r.event) != "unauthorized" {
-		t.Errorf("a contributor's config commit failed %v; want the fold to carry its write as unauthorized", failure(t, r.event))
+	var rejected verbs.RejectedEvent
+	if !errors.As(failure(t, r.event), &rejected) || !isUnauthorized(rejected.Why) || reasonOf(r.event) != "unauthorized" {
+		t.Errorf("a contributor's config commit failed %v; want the fold to reject its write as unauthorized", failure(t, r.event))
 	}
 	if r.status == 0 || !strings.Contains(r.err, "set /workspace refused: role contributor") || appends(r.event) != 0 {
 		t.Errorf("a contributor's config commit: status %d, stderr %q, %d appends; want refused naming set /workspace", r.status, r.err, appends(r.event))
 	}
-	if v := r.event.Policy.Verdicts; len(v) != 1 {
-		t.Errorf("the refused commit's verdicts are %+v; want its one event", v)
+	if v := r.event.Policy.Outcomes; len(v) != 1 {
+		t.Errorf("the refused commit's outcomes are %+v; want its one event", v)
 	}
 }
 
