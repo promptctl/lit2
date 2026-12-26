@@ -11,20 +11,25 @@ transition and permission checks scattered per command, makes each of those a
 code change. Status, phase, resolution and workflow state tend to become
 separate axes that must be kept consistent with each other. The process also
 changes while work is running, on machines that have not yet seen the change.
-Some rules are invariants that must never break, and others are heuristics an
-agent may overrule with reason; one mechanism at one volume serves neither.
-And a ticket's position can be either stored or computed from rules, but not
-both: if a stored move and a rule could both decide it, which one is right has
-no answer.
+Some rules are invariants that must never break, others are automatic state
+transitions across related items, and others are heuristics an agent may
+overrule with reason; one mechanism at one volume serves none of them well.
+And if a container's position were purely derived from its children, containers
+could have no process of their own and could never be closed or held open by
+hand; if automatic moves were written only by the command that saw them, two
+offline checkouts finishing the last two children would sync to a container
+nobody closed.
 
 ## Guiding policy
 
 The process is data a generic engine interprets. One concept, the
-**column**, stands for status, phase and workflow state; a ticket's column is
-stored, and everything else about it is derived. The engine reads only a
-column's flags, its forward edges and its requirement lists. Invariants are
-requirements, checked loudly at the transition write; heuristics are
-handlers, which speak quietly when they apply. Strength matches
+**column**, stands for status, phase and workflow state; every item at every
+level carries a `schedule_state` naming the column it is in, and each level
+declares its own columns. The engine reads only a column's stage flags, its
+forward edges and its requirement lists. Invariants are **requirements**,
+checked loudly at a person's transition write; automatic cross-item moves are
+**rules**, computed deterministically from events during replay; heuristics
+are **handlers**, which speak quietly when they apply. Strength matches
 certainty.
 
 ## Actions
@@ -37,18 +42,19 @@ anticipatory".
 Spec: `specifications/columns-and-requirements.md`.
 
 **A requirement reads a fact; someone writes the fact.** Anything a workspace
-wants to require is a field, a label, a review or another written fact, or a
-derived field the engine exposes, and a requirement reads it through the
-selector grammar. A new need is a new fact or a new derived field, not a new
-kind of rule.
+wants to require is a field, a label, a link, a review or another written
+fact, or a derived field the engine or workspace declares (including checks of
+kind `verdict`), and a requirement reads it through the selector grammar. A
+new need is a new fact or a derived field, not a new kind of rule.
 Serves: Operations, Complexity.
-Spec: `specifications/columns-and-requirements.md`.
+Spec: `specifications/columns-and-requirements.md`, `specifications/work-items.md`.
 
-**Requirements gate only the transition write.** The requirement gate is one
-pure function, and the transition write is the only caller that acts on it.
-A ticket whose requirements stop holding afterwards stays where it is, and
-the facts are in its history and its derived fields. `held` and `/next`
-report what the gate would say and enforce nothing.
+**Requirements gate only a person's transition write.** The requirement gate
+is one pure function, and an explicit transition write is the only caller that
+acts on it. An item whose requirements stop holding afterwards stays where it
+is, and the facts are in its history and its derived fields. `held` and
+`/next` report what the gate would say and enforce nothing. Rule-driven moves
+are guarded by the rule's own condition rather than the requirement gate.
 Serves: Data, Operations.
 Spec: `specifications/columns-and-requirements.md`.
 
@@ -72,32 +78,43 @@ rework needs no column and no record of its own.
 Serves: Operations.
 Spec: `specifications/columns-and-requirements.md`.
 
-**Nodes roll up; leaves move.** Only a leaf has a column. A container's stage
-and rollup derive from its children, so finishing a container stores nothing.
+**Every level has columns; workspace rules connect items.** Items at every
+level carry `schedule_state`, moved by a person or by a workspace rule and
+never a standing formula over other items' present state. A story's columns
+and an epic's can differ entirely. Moving a container when a child starts or
+when its last child finishes is a workspace rule: a workspace can change or
+decline it, and a person can always move the container by hand afterwards with
+no override. Every change records who made it, a person or a named rule, and
+a rule's move carries the workspace rule's authority rather than the
+triggering person's.
 Serves: Operations, Data.
-Spec: `specifications/columns-and-requirements.md`.
+Spec: `specifications/columns-and-requirements.md`, `specifications/workflows.md`,
+`specifications/fold.md`.
 
-**A process change is data on one node.** Any node may carry its own columns
-and workflows, and descendants resolve by nearest ancestor, whole per column
-and whole per handler, with nothing merged across levels. A move that would
-leave a ticket in a column its new ancestors lack is refused.
+**A process change is data on one node.** Any container node may carry its own
+per-level columns, rules and workflows, and descendants resolve by nearest
+ancestor, whole per column, whole per rule and whole per handler, with nothing
+merged across levels. A move that would leave an item in a column its new
+ancestors lack is refused.
 Serves: Operations.
 Spec: `specifications/columns-and-requirements.md`, `specifications/workflows.md`.
 
-**Running work survives a process change.** A ticket left in a column no
+**Running work survives a process change.** An item left in a column no
 version declares keeps its transition; it is reported as undeclared, passed
 over by `/next` and listed on `/integrity`.
 Serves: Data.
 Spec: `specifications/columns-and-requirements.md`.
 
-**One mechanism for everything the process says.** A workflow is a named set
-of handlers a project adopts or declines as one thing; a handler binds hook
-events the engine observes, filtered by the CLI's own selector, to a body it
-runs at those hook events. A column's guidance, the orientation on a bare
-`lit`, and help topics are all handlers. lit defines the hook event kinds;
-what happens at each hook event is data.
+**Separate state rules from advisory handlers; share their matching grammar.**
+A workspace rule is declared in the applied workspace configuration and fires
+deterministic fixed-value field writes during event replay, so every replica
+reaches the same state across offline merges and cycles are caught by
+construction. A workflow is a named set of advisory handlers a project adopts
+or declines as one thing; each handler binds hook events, filtered by the same
+selector grammar, to guidance prose printed at the CLI boundary. A column's
+guidance, the orientation on a bare `lit`, and help topics are all handlers.
 Serves: Operations, Complexity.
-Spec: `specifications/workflows.md`.
+Spec: `specifications/workflows.md`, `specifications/fold.md`.
 
 **Override without breaking what is built on it.** Workflows come in layers,
 shipped, a person's own, and the project's, and the nearest record that

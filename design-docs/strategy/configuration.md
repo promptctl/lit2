@@ -5,8 +5,8 @@ model in force.
 
 ## Diagnosis
 
-A workspace's levels, fields, columns, requirements, labels and link types
-decide what a write may do and how a fact reads, so two machines that
+A workspace's levels, fields, columns, requirements, rules, labels and link
+types decide what a write may do and how a fact reads, so two machines that
 disagree about them disagree about the backlog. Yet the model must be data a
 person edits without a code change, and a change to it is a change to how the
 team works, which deserves the same review as any change to the repository.

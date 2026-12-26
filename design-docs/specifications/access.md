@@ -188,18 +188,22 @@ Every mutation needs a capability:
 | write | capability |
 |---|---|
 | filing | `add */children` |
-| a transition | `set */status` |
+| a transition | `set */schedule_state` |
 | a comment | `add */comments` |
 | re-tiering | `set */tier` |
+| applying workspace configuration | `set /workspace` |
 | membership | `add /members`, `set /members/*/role`, `rm /members/*` |
 | the threshold | `set /policy/threshold` |
 | erasure | `rm * --purge`, `rm * --destroy` |
 | a rewrite of history | the rewrite event the verb mints |
 
-A column is no capability's condition; where a status may move is the
-requirement gate's (`specifications/columns-and-requirements.md`). Closing
-is a move that carries the fields its column's entry needs, so whoever may
-move a ticket may close it.
+A column is no capability's condition; where `schedule_state` may move is the
+requirement gate's (`specifications/columns-and-requirements.md`). Closing is
+a move to a terminal column (paired in one multi-path `set` with any link or
+field that column's entry requires), so whoever may move an item and write
+that link or field may close it. A workspace rule move computed during fold
+replay is authorized by the applied workspace rule itself rather than by the
+principal whose write triggered it (`specifications/fold.md`, "Rule replay").
 
 **The capability rule at the write.** The capability rule is the fold's. A
 command folds the events it would mint onto the writer's current fold; if the
@@ -214,12 +218,12 @@ globs in the default profile. A workspace may change any of them.
 | Role | Capabilities beyond the previous row |
 |---|---|
 | observer | `get`, holding the tier keys granted to them; no write verbs |
-| contributor | `add */children`; `set */status` bound `all`; `add own/*`; `set own/*`; `add */comments`; `rm own/*/*`; `rm own/*` at level 1 |
-| editor | `set */*` and `rm */*` bound `all` at level 1 and above; `set */rank`; `add */blocks`, `add */relates`; `set */tier` |
-| owner | everything, including `rm * --purge`, `rm * --destroy`, `member.admin`, `policy.admin`, `set /policy/*` |
+| contributor | `add */children`; `set */schedule_state` bound `all`; `add own/*`; `set own/*`; `add */comments`; `rm own/*/*`; `rm own/*` at level 1 |
+| editor | `set */*` and `rm */*` bound `all` at level 1 and above; `set */rank`; `add */blocks`, `add */relates`, `add */duplicates`; `set */tier` |
+| owner | everything, including `set /workspace`, `rm * --purge`, `rm * --destroy`, `member.admin`, `policy.admin`, `set /policy/*` |
 
-A contributor's `set */status` is bound `all` because pulling the top of the
-shared queue regardless of creator is the agent workflow. A contributor
+A contributor's `set */schedule_state` is bound `all` because pulling the top
+of the shared queue regardless of creator is the agent workflow. A contributor
 cannot delete another's ticket (`own` on `rm`) or an epic, even its own (the
 level-1 glob).
 
@@ -260,15 +264,16 @@ for an owner to judge and rewrite.
 unit of encryption is the prose field.
 
 - Every item carries `tier`, a structural field. It governs the item's prose
-  fields: `title`, `body`, `prompt`, every plan revision, every checklist
-  item's text, and every reason on it: a `--reason`, a transition's reason,
-  a checklist state's reason.
-- Every comment carries its own `tier`, defaulting to its item's, so a
-  single comment can be restricted, as Jira restricted comments and GitLab
-  internal notes do.
-- Structural fields (ids, status, level, rank, lane, timestamps, links,
-  labels) stay plaintext: every member sees that a ticket exists, where it
-  ranks and how it relates.
+  fields: `title`, `description`, every declared field of kind `text`, every
+  plan revision, every checklist entry's text, and every reason on it: a
+  `--reason` or a checklist state's reason.
+- Every comment carries its own `tier`, defaulting to its item's, and sealing
+  its `body`, so a single comment can be restricted, as Jira restricted
+  comments and GitLab internal notes do.
+- Structural fields (ids, `schedule_state`, level, rank, lane, timestamps,
+  links, labels, and declared `number`, `date`, `enum` and `pattern` fields)
+  stay plaintext: every member sees that an item exists, where it ranks and
+  how it relates.
 
 Claims, rank, lane sequencing and stage read structural fields and whole
 member and child sets, so they work the same for every reader. The backlog

@@ -13,15 +13,34 @@ real remote for every assertion is too slow to run on every change.
 
 ## Guiding policy
 
-Every verb runs one pipeline, and the verb and its paths are values flowing
-through it. The steps between opening the store and performing the write are
-pure functions of events, clock, entropy, arguments and writer; effects
-happen at the boundaries. The code is a stack of units, each importing only
-units below it, and each third-party module is confined to one unit. Tests
-assert what an agent or a person can rely on after a command, in the
-vocabulary of the design, not the shape of the code.
+Design the domain model before writing code, and make every node uniform by
+construction so special cases cannot be told apart. Every verb runs one
+pipeline, and the verb and its paths are values flowing through it. The steps
+between opening the store and performing the write are pure functions of
+events, clock, entropy, arguments and writer; effects happen at the
+boundaries. The code is a stack of units, each importing only units below it,
+and each third-party module is confined to one unit. Tests assert what an
+agent or a person can rely on after a command, in the vocabulary of the
+design, not the shape of the code.
 
 ## Actions
+
+**The model comes before the code, and stays minimal.** The domain's states,
+types and signatures are agreed before function bodies are written, and a
+ticket's text is drawn from them. A conditional branch the types do not call
+for is a sign the model is wrong, fixed in the model rather than rearranged in
+code. When a smaller model gives the same capability, the smaller model wins;
+the model stays minimal and extensible rather than an exhaustive closed list.
+Serves: Complexity; project-intent.md, "Flexibility is structural, not
+anticipatory".
+Spec: `specifications/work-items.md`, `specifications/code-layout.md`.
+
+**Uniform by construction.** The root, an item with children, an item without,
+and an element of a list are one node shape governed by schema data rather
+than separate kinds for code to branch on. A special case is gone only when no
+callsite can tell the cases apart.
+Serves: Complexity.
+Spec: `specifications/work-items.md`, `specifications/events-and-store.md`.
 
 **Units downhill.** The import order is declared once, and no unit imports
 one above it, including by an edge that closes no cycle.

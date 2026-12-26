@@ -81,7 +81,7 @@ Serves: Operations.
 Spec: `specifications/events-and-store.md`.
 
 **Corrections are appends; history changes only through signed rewrite
-events.** A wrong status or a mistaken close is fixed by the correcting
+events.** A wrong move or a mistaken close is fixed by the correcting
 event, as a ledger corrects an entry. When history itself must change
 (content that must go, noise worth squashing, history worth compacting, a
 dead writer's ref) the tool is a rewrite event that names what it drops,

@@ -5,11 +5,12 @@ Carries out `strategy/parallel-work.md`.
 ## Lanes
 
 A **lane** is an ordered list node, `<node>/lanes/<name>`, on any node
-including the root. Its members are leaves from anywhere in the tree, and its
-order is sequence. A ticket belongs to at most one lane: adding it to another
-moves it, and the echo shows the removal from the old one. A ticket's `lane`
-field is derived from membership. A ticket in no declared lane is its own
-one-member lane at `/lanes/<id>`, so it has a rank path like any other.
+including the root. Its members are level-1 items from anywhere in the tree,
+and its order is sequence. A level-1 item belongs to at most one lane: adding
+it to another moves it, and the echo shows the removal from the old one. A
+level-1 item's `lane` field is derived from membership. A level-1 item in no
+declared lane is its own one-member lane at `/lanes/<id>`, so it has a rank
+path like any other. Items above level 1 belong to no lane.
 
 ```
 add /lanes/datetime '[dee, b64, fw9]'       create, one place per member
@@ -41,7 +42,7 @@ never changes who holds a lane.
 
 **Reading.** `get /lanes` read in rank order is the backlog, with each lane's
 holder and the `held` of each head. `get /lanes/datetime` prints the members
-in order with each member's status, and the lane's claim:
+in order with each member's `schedule_state`, and the lane's claim:
 
 ```
 /lanes/datetime  rank 4   claim this checkout
@@ -65,8 +66,10 @@ settable.
 
 **Claim events.**
 
-- A start, a transition out of the initial column, writes a claim event for
-  the ticket's lane, and the echo shows it: `⇒ dee/claim = this checkout`.
+- A start, a transition of a level-1 item out of its initial column, writes a
+  claim event for the item's lane, and the echo shows it:
+  `⇒ dee/claim = this checkout`. Moving an item above level 1 (by hand or by
+  rule) writes no claim event.
 - The explicit take, `add <lane>/claim`, writes one.
 - The release, `rm <lane>/claim`, ends the hold until the next claim event.
 
@@ -164,10 +167,10 @@ same walk over the lanes whose head is under the node.
    whose `held` is empty**, labeled as outside the commitment. A checkout
    holding no live claims reaches this directly.
 4. **Every lane passed over is named with its reason**: held by another
-   checkout, its head held, its column undeclared, or a member carrying
-   events from a newer lit2 (unreadable). A checkout whose every held lane is
-   blocked is told so and served the next lane in rank order beside the
-   reason.
+   checkout, its head held, an ancestor in a `terminal` column, its column
+   undeclared, or a member carrying events from a newer lit2 (unreadable). A
+   checkout whose every held lane is blocked is told so and served the next
+   lane in rank order beside the reason.
 5. **An urgent head is served ahead of the held lanes, among lanes this
    checkout may take**: `priority: urgent` on a ticket serves its lane's head
    first, labeled as an interrupt. Claims define which lanes are eligible and
@@ -176,9 +179,9 @@ same walk over the lanes whose head is under the node.
 
 **What a pick says.** `/next` reports a pick; the transition takes it. A pick
 whose start would establish a claim says so in the conditional, naming the
-write: "`set B.1/status plan` claims lane one of epic B". A lane of one is not
-named. Serving a ticket prints its column's guidance, the handlers bound
-`in <column>`.
+write: "`set B.1/schedule_state plan` claims lane one of epic B". A lane of
+one is not named. Serving a ticket prints its column's guidance, the handlers
+bound `in <column>`.
 
 ```
 $ lit2 get /next
