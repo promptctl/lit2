@@ -229,11 +229,7 @@ func target(st replay.State, t config.Table, a Address, it replay.Item, steps st
 // keyed reads the steps after row r of a's node: a member of a set, which
 // is the last step, or an element of a list or a member of the policy,
 // whose own steps follow it.
-func keyed(st replay.State, t config.Table, a Address, it replay.Item, path field.Path, r config.Row, steps string) (Address, Refusal) {
-	row, isField := r.(config.FieldRow)
-	if !isField {
-		return Address{}, NoElement{Path: path, Holds: "a check"}
-	}
+func keyed(st replay.State, t config.Table, a Address, it replay.Item, path field.Path, row config.Row, steps string) (Address, Refusal) {
 	key, rest, deeper := strings.Cut(steps, "/")
 	switch row.Decl.Multi {
 	case field.Set:

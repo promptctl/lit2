@@ -267,10 +267,7 @@ func destination(w Context, wr write) (string, []transitionFieldValue, *refusal)
 		if err != nil {
 			return "", nil, refuse("unknown_field", "%s: %v", path, err)
 		}
-		d, no := fieldOf(row, path)
-		if no != nil {
-			return "", nil, no
-		}
+		d := row.Decl
 		v, err := w.value(d.Kind, s.Text)
 		if err != nil {
 			return "", nil, refuse("value", "%s: %v", path, err)

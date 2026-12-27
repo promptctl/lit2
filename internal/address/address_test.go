@@ -58,7 +58,6 @@ func TestEveryPathFormNamesItsNode(t *testing.T) {
 		{seg + "/comments/" + note.ID.String(), "lit-" + seg + "/comments/" + note.Segment().String(), field.Comment{}},
 		{seg + "/comments/" + note.Segment().String() + "/body", "lit-" + seg + "/comments/" + note.Segment().String() + "/body", field.Comment{}},
 		{seg + "/comments/" + note.ID.String() + "/deleted", "lit-" + seg + "/comments/" + note.Segment().String() + "/deleted", field.Comment{}},
-		{seg + "/ready", "lit-" + seg + "/ready", field.Node{Level: two}},
 	} {
 		a, r := parse(s, schema, c.text)
 		if r != nil {
@@ -72,18 +71,6 @@ func TestEveryPathFormNamesItsNode(t *testing.T) {
 	if a, r := parse(s, schema, seg+"/comments/"+note.Segment().String()); r != nil || a.Node != (address.Element{Of: feature.ID, ID: note.ID, Rendered: "lit-" + seg + "/comments/" + note.Segment().String()}) {
 		t.Errorf("a comment's path names %#v, %v; want the comment, a node", a.Node, r)
 	}
-	if a, r := parse(s, schema, seg+"/ready"); r != nil || !isCheck(a) {
-		t.Errorf("%s/ready = %#v, %v; want the check row", seg, a.Target, r)
-	}
-}
-
-func isCheck(a address.Address) bool {
-	f, ok := a.Target.(address.Field)
-	if !ok {
-		return false
-	}
-	_, ok = f.Row.(config.CheckRow)
-	return ok
 }
 
 // TestAPrincipalNotAMemberNamesNoMember: /members/<did> names a member, so
@@ -159,7 +146,6 @@ func TestInvalidPathsReturnTypedRefusals(t *testing.T) {
 		seg + "/children/x":     {noElement, "names_no_element"},
 		seg + "/comments/zzz":   {notFound, "not_found"},
 		seg + "/labels/Not A":   {syntax, "syntax"},
-		seg + "/ready/x":        {noElement, "names_no_element"},
 		seg + "/labels/ready/x": {noElement, "names_no_element"},
 		"unfiled/description":   {notOnLevel, "not_on_level"},
 		note + "/nope":          {unknownField, "unknown_field"},
@@ -233,7 +219,7 @@ func TestADeclaredFieldIsAddressable(t *testing.T) {
 	if r != nil {
 		t.Fatal(r)
 	}
-	row := a.Target.(address.Field).Row.(config.FieldRow)
+	row := a.Target.(address.Field).Row
 	if _, err := row.Decl.Kind.Parse("5"); err != nil {
 		t.Errorf("points takes 5: %v", err)
 	}

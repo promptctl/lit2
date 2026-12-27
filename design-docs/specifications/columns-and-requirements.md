@@ -148,10 +148,7 @@ requirements like any other arrival.
 
 A requirement has three values:
 
-- **`test`**: one selector atom over a path relative to the item. Reusable
-  multi-atom checks are declared as derived fields of kind `check`
-  (`specifications/work-items.md`, "Fields") and tested like any other field,
-  `ready=pass`.
+- **`test`**: one selector atom over a path relative to the item.
 - **`scope`**: `self`, the default, reads the path on the item. `ancestors`
   reads it across the item and its ancestors: a list path is the union of
   the lists up the chain, a scalar path is the nearest value going up.
@@ -163,8 +160,8 @@ that is what makes `scope = "ancestors"` on a higher-level field work.
 ### Selector atoms
 
 The selector in `get '(schedule_state=backlog labels=bug)'`, a rule's or
-handler's `where`, a `check` field's `where` and a requirement's `test` are
-parsed by one grammar. The atoms are:
+handler's `where`, and a requirement's `test` are parsed by one grammar. The
+atoms are:
 
 | atom | holds when |
 |---|---|
@@ -211,7 +208,6 @@ rules during replay may test `text` field presence, never `text` content.
   not `terminal`.
 - **`children/open`**: count of non-deleted direct children whose
   `schedule_state` column is not `terminal` ("The column graph").
-- **Declared `check` fields**: see `specifications/work-items.md`, "Fields".
 
 ### The declaration
 
@@ -237,8 +233,7 @@ explicit transition write (`set x/schedule_state …`) is the only caller that
 enforces its result; computed workspace rule moves do not call the gate. The
 gate evaluates the source column's `exit` list when the edge is forward and the
 destination's `entry` list always, every requirement with no short-circuit, so a
-refusal lists everything unmet at once (unpacking any unmet atoms inside a
-failed `check` field). If any `error` requirement is unmet, the write is
+refusal lists everything unmet at once. If any `error` requirement is unmet, the write is
 refused and nothing is written:
 
 ```

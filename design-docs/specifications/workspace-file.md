@@ -17,11 +17,12 @@ The file declares:
 | `prefix` | the project prefix ids render under | `specifications/events-and-store.md`, "Ids" |
 | `min-reader-version` | the oldest binary that may read or write the store | `specifications/events-and-store.md`, "Unknown events" |
 | `levels.<n>` | the hierarchy levels: `name`, and `default_parent` above level 1 | `specifications/work-items.md` |
-| `levels.<n>.fields.<f>` | a declared field: stored (`text`, `number`, `date`, `enum`, `pattern`) or derived predicate (`check` with `where`) | `specifications/work-items.md` |
+| `levels.<n>.fields.<f>` | a declared field (`text`, `number`, `date`, `enum`, `pattern`) | `specifications/work-items.md` |
 | `levels.<n>.columns.<name>` | the level's column graph: flags, `next`, `entry`, `exit` | `specifications/columns-and-requirements.md` |
 | `levels.<n>.template` | defaults applied to a new item at that level | `specifications/work-items.md` |
 | `links.<name>` | a link type: `kind` and `between` | `specifications/work-items.md` |
-| `labels` | the declared labels, a top-level list (plain or computed with `where`) | `specifications/work-items.md` |
+| `labels` | the declared stored labels, a top-level list | `specifications/work-items.md` |
+| `computed_labels.<name>` | a computed label derived from a `where` selector | `specifications/work-items.md` |
 | `rules.<name>` | workspace state rules: `on`, `where`, `write`, `enabled` | `specifications/workflows.md` |
 | `workflows.<name>` | the project layer of workflows and handlers | `specifications/workflows.md` |
 | `claim_ttl` | the claim freshness window | `specifications/lanes-and-claims.md` |
@@ -91,9 +92,9 @@ function with no I/O, and every command runs it over applied versions, so
 every checkout of the repository holds the same typed schema
 `[LAW:parse-dont-validate]`.
 
-The parse checks every rule the levels, fields (including `check` `where`
-acyclicity), link types and templates (`specifications/work-items.md`), the
-per-level columns and requirements (`specifications/columns-and-requirements.md`,
+The parse checks every rule the levels, fields, labels and computed labels
+(including `computed_labels` `where` acyclicity), link types and templates
+(`specifications/work-items.md`), the per-level columns and requirements (`specifications/columns-and-requirements.md`,
 "Validity of a column graph"), and the workspace rules
 (`specifications/workflows.md`, "Rules") state, with the column-graph check
 run against every live version at `config commit`, so an item moved into a

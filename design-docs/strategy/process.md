@@ -43,9 +43,9 @@ Spec: `specifications/columns-and-requirements.md`.
 
 **A requirement reads a fact; someone writes the fact.** Anything a workspace
 wants to require is a field, a label, a link or another written fact, or a
-derived field the engine or workspace declares (including derived fields of
-kind `check`), and a requirement reads it through the selector grammar. A
-new need is a new fact or a derived field, not a new kind of rule.
+derived field the engine exposes, and a requirement reads it through the
+selector grammar. A new need is a new fact or a derived field, not a new kind
+of rule.
 Serves: Operations, Complexity.
 Spec: `specifications/columns-and-requirements.md`, `specifications/work-items.md`.
 

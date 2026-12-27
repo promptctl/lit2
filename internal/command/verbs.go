@@ -33,7 +33,7 @@ type OperandFacts struct {
 }
 
 // RowCounts is the field table's rows by origin.
-type RowCounts struct{ Builtin, Declared, Checks int }
+type RowCounts struct{ Builtin, Declared int }
 
 type (
 	verbsLine struct {
@@ -62,7 +62,6 @@ type (
 	rowsLine struct {
 		Builtin  int `json:"builtin"`
 		Declared int `json:"declared"`
-		Checks   int `json:"checks"`
 	}
 )
 
@@ -75,7 +74,7 @@ func verbsBlock(v *VerbsFacts, written bool) *verbsLine {
 		return nil
 	}
 	l := &verbsLine{Operands: []operandLine{}, Drafts: v.Drafts, Kinds: map[string]int{}, Deletes: v.Deletes, DryRun: v.DryRun, Written: written, Minted: append([]string{}, v.Minted...),
-		Rows: rowsLine{Builtin: v.Rows.Builtin, Declared: v.Rows.Declared, Checks: v.Rows.Checks}, Reqs: reqsLine(v.Requirements)}
+		Rows: rowsLine{Builtin: v.Rows.Builtin, Declared: v.Rows.Declared}, Reqs: reqsLine(v.Requirements)}
 	for k, n := range v.Kinds {
 		l.Kinds[k] = n
 	}

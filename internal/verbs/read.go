@@ -25,22 +25,10 @@ type Context struct {
 	Me events.PrincipalID
 }
 
-// Read is the values the row at path holds on node n: the one
-// reader get and a check's tests call `[LAW:single-enforcer]`, but for a
-// status get prints, which it reads as the view's Column so a name the
-// graph no longer declares shows marked; both read evaluate.StatusIn. A stored
-// field reads through stored, on an item or a comment alike; comments
-// read the item's elements rm has not removed, since only a check's test
-// reads a list here and get lists each element itself; children what is placed there; a derived
-// field its derivation; a check its result. Only an item's table has the
-// rows that are no stored field. A status the configuration cannot evaluate
-// is its refusal, as a write's is.
+// Read returns the values held by row at path on node n: the single reader
+// shared by get and requirement evaluation `[LAW:single-enforcer]`.
 func Read(w Context, n address.Node, path field.Path, row config.Row) ([]string, error) {
-	if c, ok := row.(config.CheckRow); ok {
-		unmet, err := EvaluateTests(w, n.(address.Item).ID, c.Check.Tests)
-		return checkResult(unmet), err
-	}
-	d := row.(config.FieldRow).Decl
+	d := row.Decl
 	switch {
 	case d.Multi == field.Children:
 		return children(w, n), nil
@@ -559,9 +547,7 @@ func holds(w Context, atom field.Atom, scope []events.ItemID) (bool, events.Item
 		var kind field.Kind = field.Text{}
 		var found field.Found
 		if r, err := w.Schema().Table().Find(place, atom.Path()); err == nil {
-			if f, ok := r.(config.FieldRow); ok {
-				kind = f.Decl.Kind
-			}
+			kind = r.Decl.Kind
 			if found, err = Read(w, address.Item{ID: id, Rendered: w.render(id)}, atom.Path(), r); err != nil {
 				return false, events.ItemID{}, nil, err
 			}
@@ -574,17 +560,4 @@ func holds(w Context, atom field.Atom, scope []events.ItemID) (bool, events.Item
 		}
 	}
 	return neg, scope[0], first, nil
-}
-
-// checkResult formats a check's evaluation result: holds, or each unmet test named by
-// the check that declared it.
-func checkResult(unmet []Unmet) []string {
-	if len(unmet) == 0 {
-		return []string{"holds"}
-	}
-	var out []string
-	for _, u := range unmet {
-		out = append(out, fmt.Sprintf("unmet %s (%s)", u.Test.Atom, u.Test.DeclaredIn))
-	}
-	return out
 }

@@ -14,20 +14,14 @@ import (
 // listing the rows there.
 func TestFindIsTheOnePlaceRule(t *testing.T) {
 	text := replace(`name = "story"`, "name = \"story\"\n[levels.1.fields.points]\nkind = \"number\"")(minimal)
-	text += "\n[checks.sized]\ntests = [{ test = \"points\" }]\n"
 	s, err := parseText(t, text)
 	if err != nil {
 		t.Fatal(err)
 	}
 	two := level(t, 2)
 	tbl := s.Table()
-	if r, err := tbl.Find(field.Leaf{}, "points"); err != nil || r.(FieldRow).Decl.Origin != field.Declared {
+	if r, err := tbl.Find(field.Leaf{}, "points"); err != nil || r.Decl.Origin != field.Declared {
 		t.Errorf("points at a leaf = %v, %v; want level 1's declared field", r, err)
-	}
-	if r, err := tbl.Find(field.Leaf{}, "sized"); err != nil {
-		t.Errorf("a check is a row of every item: %v", err)
-	} else if _, ok := r.(CheckRow); !ok {
-		t.Errorf("sized = %#v, want a check row", r)
 	}
 	var notHere NotOnLevel
 	if _, err := tbl.Find(field.Node{Level: two}, "status"); !errors.As(err, &notHere) {
@@ -44,8 +38,8 @@ func TestFindIsTheOnePlaceRule(t *testing.T) {
 	if !reflect.DeepEqual(unknown.Known, root) {
 		t.Errorf("the root's rows are %v, want %v", unknown.Known, root)
 	}
-	if b, d, c := tbl.Origins(); d != 1 || c != 1 || b == 0 {
-		t.Errorf("origins = %d built-in, %d declared, %d checks; want 1 declared and 1 check", b, d, c)
+	if b, d := tbl.Origins(); d != 1 || b == 0 {
+		t.Errorf("origins = %d built-in, %d declared; want 1 declared", b, d)
 	}
 }
 
@@ -73,10 +67,10 @@ func TestALevelMayTakeAName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r, err := s.Table().Find(field.Leaf{}, "by"); err != nil || r.(FieldRow).Decl.Origin != field.Declared {
+	if r, err := s.Table().Find(field.Leaf{}, "by"); err != nil || r.Decl.Origin != field.Declared {
 		t.Errorf("by at a leaf = %v, %v; want level 1's declared field", r, err)
 	}
-	if r, err := s.Table().Find(field.Comment{}, "by"); err != nil || r.(FieldRow).Decl.Writability != field.Derived {
+	if r, err := s.Table().Find(field.Comment{}, "by"); err != nil || r.Decl.Writability != field.Derived {
 		t.Errorf("by at a comment = %v, %v; want the derived writer", r, err)
 	}
 }

@@ -280,8 +280,8 @@ func TestSmokeWorksATicket(t *testing.T) {
 	lit("set", id+"/title", "b")
 	lit("add", id+"/comments", "a note")
 	lit("add", id+"/labels", "ready")
-	if got := lit("get", id+"/title", id+"/labels", id+"/ready"); got != id+"/title\tb\n"+id+"/labels\tready\n"+id+"/ready\tunmet description (ready)\n" {
-		t.Errorf("get title, labels and ready = %q", got)
+	if got := lit("get", id+"/title", id+"/labels"); got != id+"/title\tb\n"+id+"/labels\tready\n" {
+		t.Errorf("get title and labels = %q", got)
 	}
 	lit("rm", id)
 	lit("set", id+"/deleted", "false")

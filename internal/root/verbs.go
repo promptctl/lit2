@@ -105,7 +105,7 @@ func (v activeWorkspace) facts(c verbs.Compiled, dry bool, minted []events.Event
 	for _, e := range minted {
 		f.Minted = append(f.Minted, e.ID().String())
 	}
-	f.Rows.Builtin, f.Rows.Declared, f.Rows.Checks = v.schema.Table().Origins()
+	f.Rows.Builtin, f.Rows.Declared = v.schema.Table().Origins()
 	return f
 }
 

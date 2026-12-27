@@ -48,13 +48,10 @@ func Parse(text []byte, source string, running ReaderVersion) (Schema, error) {
 
 // parser collects every refusal in one version. A parse never stops at the
 // first fault, so a person sees them all at once. The table is built here,
-// fields first, so a template and a test read the one table the schema
-// keeps, and checks last, since a check's tests read the fields.
+// fields first, so templates and tests read the single table the schema keeps.
 type parser struct {
-	refusals   []Refusal
-	table      Table
-	checkNames map[string]bool
-	checks     *expander
+	refusals []Refusal
+	table    Table
 }
 
 func (p *parser) fail(key KeyPath, r Reason, format string, args ...any) {
@@ -65,11 +62,10 @@ func (p *parser) refused(source string) error {
 	return &Refused{Source: source, Refusals: p.refusals}
 }
 
-// schema is the whole file. Each section is read in the order a later one
-// needs: labels before the fields that carry them, fields before the checks
-// and templates that name them, checks before the columns that include them.
+// schema parses the whole file in dependency order: labels before the fields
+// that carry them, fields before templates and column requirements that name them.
 func (p *parser) schema(raw map[string]any, gate ReaderGate) Schema {
-	p.unknown(raw, "", "prefix", "min-reader-version", "claim_ttl", "labels", "levels", "links", "checks", "columns", "nodes")
+	p.unknown(raw, "", "prefix", "min-reader-version", "claim_ttl", "labels", "levels", "links", "columns", "nodes")
 	s := Schema{gate: gate}
 
 	if v, ok := p.need(raw, "", "prefix", ReasonMissingKey, "the workspace names its prefix"); ok {
@@ -82,16 +78,12 @@ func (p *parser) schema(raw map[string]any, gate ReaderGate) Schema {
 	s.labels = p.labels(raw)
 	builtins := field.Builtins(s.labels)
 	for _, path := range sortedKeys(builtins) {
-		p.table.rows = append(p.table.rows, FieldRow{At: path, Decl: builtins[path]})
+		p.table.rows = append(p.table.rows, Row{At: path, Decl: builtins[path]})
 	}
 	levels, nums := p.readLevels(raw, builtins)
 	s.levels = levels
 	p.table.levels = s.levels
 
-	s.checks = p.readChecks(raw)
-	for _, name := range sortedKeys(s.checks) {
-		p.table.rows = append(p.table.rows, CheckRow{Check: s.checks[name]})
-	}
 	p.templates(raw, s.levels, nums)
 	s.table = p.table
 	s.links = p.links(raw, len(s.levels))
@@ -272,7 +264,7 @@ func (p *parser) readLevels(raw map[string]any, builtins map[field.Path]field.Fi
 					p.fail(fat, ReasonBuiltinRedeclared, "%s is a built-in field of items: a level cannot declare it", fname)
 					continue
 				}
-				p.table.rows = append(p.table.rows, FieldRow{At: path, Decl: decl})
+				p.table.rows = append(p.table.rows, Row{At: path, Decl: decl})
 			}
 		}
 		levels[i] = lv
@@ -434,14 +426,9 @@ func (p *parser) templates(raw map[string]any, levels []Level, nums []int) {
 // place, a person writes, and holds one value or a set, and a value that
 // parses under its kind, a set's members each once.
 func (p *parser) templateValue(at KeyPath, place field.Place, path field.Path, v any) ([]string, bool) {
-	r, err := p.table.Find(place, path)
+	row, err := p.table.Find(place, path)
 	if err != nil {
 		p.fail(at, ReasonTemplateFieldUndeclared, "%v", err)
-		return nil, false
-	}
-	row, isField := r.(FieldRow)
-	if !isField {
-		p.fail(at, ReasonTemplateFieldUnwritten, "%s is a check: the engine computes it, and a template sets only what a write may name on its own", path)
 		return nil, false
 	}
 	if err := field.Writable(row.Decl); err != nil {
@@ -489,146 +476,10 @@ func (p *parser) templateValue(at KeyPath, place field.Place, path field.Path, v
 	return canon, true
 }
 
-// readChecks reads the check tables and expands each into its flat list of
-// tests. A check holds the tests it names and the checks it names,
-// transitively; a cycle among them is refused where it closes.
-func (p *parser) readChecks(raw map[string]any) map[string]Check {
-	tbl, _ := p.tableAt(raw, "", "checks")
-	// Every test in a check is read against these names, so they are set
-	// before the first expansion, not after.
-	p.checkNames = map[string]bool{}
-	for name := range tbl {
-		p.checkNames[name] = true
-	}
-	p.checks = &expander{p: p, raw: tbl, done: map[string]expansion{}}
-	out := map[string]Check{}
-	for _, name := range sortedKeys(tbl) {
-		if tests, ok := p.checks.expand(name); ok {
-			out[name] = Check{Name: name, Tests: tests}
-		}
-	}
-	return out
-}
-
-// expander expands each check once to its flat test list. A check is
-// expanded the first time anything names it, and its outcome, refused or not,
-// is kept, so each fault in a check is reported once however often it is
-// named.
-type expander struct {
-	p    *parser
-	raw  map[string]any
-	open []string // the checks being expanded, outermost first
-	done map[string]expansion
-}
-
-// expansion is one check's outcome: its tests, or ok false when it was
-// refused, its faults already reported.
-type expansion struct {
-	tests []Test
-	ok    bool
-}
-
-func (x *expander) expand(name string) ([]Test, bool) {
-	if e, ok := x.done[name]; ok {
-		return e.tests, e.ok
-	}
-	at := keyed("checks", name)
-	if i := slices.Index(x.open, name); i >= 0 {
-		x.p.fail(at, ReasonCheckCycle, "check %s includes itself: %s", name, strings.Join(slices.Concat(x.open[i:], []string{name}), " -> "))
-		return nil, false
-	}
-	x.open = append(x.open, name)
-	tests, ok := x.body(name, at)
-	x.open = x.open[:len(x.open)-1]
-	x.done[name] = expansion{tests: tests, ok: ok}
-	return tests, ok
-}
-
-// body reads one check's table: its name, and each of its tests.
-func (x *expander) body(name string, at KeyPath) ([]Test, bool) {
-	if !isName(name) {
-		x.p.fail(at, ReasonBadCheckName, "%q is not a check name: a lowercase word", name)
-		return nil, false
-	}
-	if len(x.p.table.Named(field.Path(name))) > 0 {
-		x.p.fail(at, ReasonCheckCollides, "%s is a field's name, so a check cannot take it", name)
-		return nil, false
-	}
-	body, isTable := x.raw[name].(map[string]any)
-	if !isTable {
-		x.p.fail(at, ReasonWrongType, "a check is a table with its tests")
-		return nil, false
-	}
-	x.p.unknown(body, at, "tests")
-	entries, _ := x.p.list(body, at, "tests")
-	var tests []Test
-	ok := true
-	for i, item := range entries {
-		eat := indexed(keyed(at, "tests"), i)
-		m, isTable := item.(map[string]any)
-		if !isTable {
-			x.p.fail(eat, ReasonWrongType, "a test is a table")
-			ok = false
-			continue
-		}
-		x.p.unknown(m, eat, "test", "check", "scope", "severity")
-		if x.p.has(m, "severity") {
-			x.p.fail(keyed(eat, "severity"), ReasonUnknownKey, "a check's tests carry no severity: the column that lists the check sets it")
-			ok = false
-		}
-		t, good := x.entry(m, eat, name)
-		if !good {
-			ok = false
-			continue
-		}
-		tests = append(tests, t...)
-	}
-	if !ok {
-		return nil, false
-	}
-	return tests, true
-}
-
-// entry reads one entry of a list of tests, in a check or on a column: a
-// test, declared in the check it sits in (declaredIn, empty on a column), or a
-// check reference, which brings that check's tests with their own
-// declarations. It is the one reader of an entry `[LAW:single-enforcer]`.
-func (x *expander) entry(m map[string]any, at KeyPath, declaredIn string) ([]Test, bool) {
-	hasTest, hasCheck := x.p.has(m, "test"), x.p.has(m, "check")
-	if hasTest == hasCheck {
-		x.p.fail(at, ReasonTestOrCheck, "an entry names a test or a check, one of them")
-		return nil, false
-	}
-	if hasCheck {
-		name, ok := x.p.text(m, at, "check")
-		if !ok {
-			return nil, false
-		}
-		if !x.p.checkNames[name] {
-			x.p.fail(keyed(at, "check"), ReasonCheckUndeclared, "%s names no declared check", name)
-			return nil, false
-		}
-		if x.p.has(m, "scope") {
-			x.p.fail(keyed(at, "scope"), ReasonUnknownKey, "a check reference takes no scope: its tests carry their own")
-			return nil, false
-		}
-		return x.expand(name)
-	}
-	src, ok := x.p.text(m, at, "test")
-	if !ok {
-		return nil, false
-	}
-	t, good := x.p.test(src, m, at, declaredIn)
-	if !good {
-		return nil, false
-	}
-	return []Test{t}, true
-}
-
 // test reads one atom and its scope, and checks the atom against the fields
 // the workspace declares and each value against the kind of every field the
 // path names.
-func (p *parser) test(src string, m map[string]any, at KeyPath, declaredIn string) (Test, bool) {
+func (p *parser) test(src string, m map[string]any, at KeyPath) (Test, bool) {
 	scope := Self
 	if word, ok := m["scope"]; ok {
 		switch word {
@@ -647,13 +498,7 @@ func (p *parser) test(src string, m map[string]any, at KeyPath, declaredIn strin
 		return Test{}, false
 	}
 	path := atom.Path()
-	// A field's name is the field's: a check that takes one is refused for
-	// that, and no test that reads the field is.
 	decls := p.table.Named(path)
-	if len(decls) == 0 && p.checkNames[string(path)] {
-		p.fail(keyed(at, "test"), ReasonPathIsCheck, "%s names a check: name it with check = %q", path, path)
-		return Test{}, false
-	}
 	if len(decls) == 0 {
 		p.fail(keyed(at, "test"), ReasonPathUndeclared, "%s is neither a built-in field nor declared on any level", path)
 		return Test{}, false
@@ -673,7 +518,7 @@ func (p *parser) test(src string, m map[string]any, at KeyPath, declaredIn strin
 			}
 		}
 	}
-	return Test{Atom: atom, Scope: scope, DeclaredIn: declaredIn}, true
+	return Test{Atom: atom, Scope: scope}, true
 }
 
 // links reads the link types.
@@ -802,8 +647,8 @@ func (p *parser) column(at KeyPath, name string, m map[string]any) (Column, bool
 	return ActiveColumn{columnBase: base, next: next, exit: exit}, true
 }
 
-// requirements reads a column's entry or exit list: each entry a test or a
-// check, with the severity it carries. at is the key path of the list.
+// requirements reads a column's entry or exit list: each entry a test with
+// its scope and severity. at is the key path of the list.
 func (p *parser) requirements(at KeyPath, m map[string]any, key string) []Requirement {
 	list, _ := p.list(m, at, key)
 	var out []Requirement
@@ -814,15 +659,17 @@ func (p *parser) requirements(at KeyPath, m map[string]any, key string) []Requir
 			p.fail(eat, ReasonWrongType, "a requirement is a table")
 			continue
 		}
-		p.unknown(e, eat, "test", "check", "scope", "severity")
+		p.unknown(e, eat, "test", "scope", "severity")
 		sev, sevOK := p.severity(e, eat)
-		tests, ok := p.checks.entry(e, eat, "")
-		if !sevOK || !ok {
+		src, srcOK := p.need(e, eat, "test", ReasonMissingKey, "a requirement names its test")
+		if !srcOK {
 			continue
 		}
-		for _, t := range tests {
-			out = append(out, Requirement{Test: t, Severity: sev})
+		t, testOK := p.test(src, e, eat)
+		if !sevOK || !testOK {
+			continue
 		}
+		out = append(out, Requirement{Test: t, Severity: sev})
 	}
 	return out
 }

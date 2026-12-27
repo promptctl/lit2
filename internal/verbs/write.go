@@ -388,13 +388,10 @@ func expand(w Context, verb Verb, op Operand, stdin func() (string, error), crea
 	if !isField {
 		return expanded{}, wrongVerb(verb, "", nil)
 	}
-	decl, no := fieldOf(t.Row, t.Path)
-	if no != nil {
-		return expanded{}, no
-	}
+	decl := t.Row.Decl
 	sh, ok := shapeOf(verb, decl)
 	if !ok {
-		return expanded{}, wrongVerb(verb, t.Path, t.Row)
+		return expanded{}, wrongVerb(verb, t.Path, &t.Row)
 	}
 	value, no := x.value(op, stdin, decl)
 	if no != nil {
@@ -406,16 +403,6 @@ func expand(w Context, verb Verb, op Operand, stdin func() (string, error), crea
 	}
 	x.writes = []write{{subject: existing(w, a), path: t.Path, decl: decl, value: value, source: FromOperand{}, shape: sh}}
 	return x, nil
-}
-
-// fieldOf is the field a row is, which a write takes: a check is the
-// engine's computed check result, which cannot be written.
-func fieldOf(r config.Row, path field.Path) (field.FieldDecl, *refusal) {
-	row, isField := r.(config.FieldRow)
-	if !isField {
-		return field.FieldDecl{}, refuse("derived", "%s is a check: the engine computes it", path)
-	}
-	return row.Decl, nil
 }
 
 // value reads an operand's value. `-` is standard input, which the literal
@@ -462,14 +449,14 @@ func (x *expanded) rm(w Context) *refusal {
 	case address.Whole:
 		if _, member := x.addr.Node.(address.Principal); member {
 			r, _ := w.Schema().Table().Find(field.Root{}, membersPath) // a built-in of every table
-			x.writes = []write{{subject: existing(w, x.addr), path: membersPath, decl: r.(config.FieldRow).Decl, source: FromOperand{}, shape: governRm}}
+			x.writes = []write{{subject: existing(w, x.addr), path: membersPath, decl: r.Decl, source: FromOperand{}, shape: governRm}}
 			return nil
 		}
 		r, err := w.Schema().Table().Find(x.addr.Place, field.Deleted)
 		if err != nil {
 			return refuse("not_removable", "%s has no deleted flag: the root and a default_parent container belong to the tree, and %s removes an item, a comment or a member", x.addr, Rm)
 		}
-		x.writes = []write{{subject: existing(w, x.addr), path: field.Deleted, decl: r.(config.FieldRow).Decl, value: field.Scalar{Text: "true"}, source: FromOperand{}, shape: setOne}}
+		x.writes = []write{{subject: existing(w, x.addr), path: field.Deleted, decl: r.Decl, value: field.Scalar{Text: "true"}, source: FromOperand{}, shape: setOne}}
 		return nil
 	case address.Member:
 		sh, ok := shapeOf(Rm, t.Decl)
@@ -532,52 +519,44 @@ func shapeOf(verb Verb, d field.FieldDecl) (shape, bool) {
 	return 0, false
 }
 
-// Unwritten is why no verb writes r on its own, and nil when one does: a
-// check is derived, as a field the engine computes is, and a transition
-// field is its move's.
+// Unwritten returns why no verb writes r directly, or nil when writable.
 func Unwritten(r config.Row) field.Unwritable {
-	f, ok := r.(config.FieldRow)
-	if !ok {
-		return field.DerivedField{}
-	}
-	return field.Writable(f.Decl)
+	return field.Writable(r.Decl)
 }
 
-// VerbsOf is the verbs that write a row, as help and a refusal list them.
-// A row Unwritten names has none.
+// VerbsOf returns the verbs that write a row, as help and refusals list them.
 func VerbsOf(r config.Row) []string {
 	if Unwritten(r) != nil {
 		return nil
 	}
-	f := r.(config.FieldRow)
 	var out []string
 	for _, v := range []Verb{Set, Add} {
-		if _, ok := shapeOf(v, f.Decl); ok {
+		if _, ok := shapeOf(v, r.Decl); ok {
 			out = append(out, v.String())
 		}
 	}
-	switch f.Decl.Multi {
+	switch r.Decl.Multi {
 	case field.Set:
-		if _, ok := shapeOf(Rm, f.Decl); ok {
-			out = append(out, Rm.String()+" "+string(f.At)+"/<member>")
+		if _, ok := shapeOf(Rm, r.Decl); ok {
+			out = append(out, Rm.String()+" "+string(r.At)+"/<member>")
 		}
 	case field.Elements:
-		out = append(out, Rm.String()+" "+string(f.At)+"/<id>")
+		out = append(out, Rm.String()+" "+string(r.At)+"/<id>")
 	case field.Principals:
-		out = append(out, Rm.String()+" "+string(f.At)+"/<principal>")
+		out = append(out, Rm.String()+" "+string(r.At)+"/<principal>")
 	case field.One, field.Children:
 	}
 	return out
 }
 
-func wrongVerb(verb Verb, path field.Path, r config.Row) *refusal {
+func wrongVerb(verb Verb, path field.Path, r *config.Row) *refusal {
 	if r == nil {
 		return refuse("wrong_verb", "%s writes a field, not a whole node or a member; %s removes an item, a comment or a member", verb, Rm)
 	}
-	if no := Unwritten(r); no != nil {
+	if no := Unwritten(*r); no != nil {
 		return refuse(no.Reason(), "%s: %v", path, no)
 	}
-	verbs := VerbsOf(r)
+	verbs := VerbsOf(*r)
 	return refuse("wrong_verb", "%s does not write %s; its verbs are %s", verb, path, strings.Join(verbs, ", "))
 }
 
@@ -707,10 +686,7 @@ func keyed(w Context, p field.Place, path field.Path) (field.FieldDecl, *refusal
 		}
 		return field.FieldDecl{}, refuse("not_on_level", "%v", err)
 	}
-	decl, no := fieldOf(r, path)
-	if no != nil {
-		return field.FieldDecl{}, no
-	}
+	decl := r.Decl
 	if err := field.Keyable(decl); err != nil {
 		return field.FieldDecl{}, refuse("value", "%s: %v", path, err)
 	}

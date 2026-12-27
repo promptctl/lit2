@@ -74,24 +74,17 @@ func fieldSections(b *strings.Builder, fields config.Table) {
 	}
 }
 
-// kindOf is a row's kind as help names it: a field's kind and how many
-// it holds, or a check.
+// kindOf formats a row's kind and multiplicity for --help output.
 func kindOf(r config.Row) string {
-	switch r := r.(type) {
-	case config.FieldRow:
-		switch r.Decl.Multi {
-		case field.One:
-			return r.Decl.Kind.Name()
-		case field.Set:
-			return "set-of-" + r.Decl.Kind.Name()
-		case field.Elements, field.Children, field.Principals:
-			return "list-of-" + r.Decl.Kind.Name()
-		}
-		panic(fmt.Sprintf("cli: %d is not a Multiplicity", r.Decl.Multi))
-	case config.CheckRow:
-		return "check"
+	switch r.Decl.Multi {
+	case field.One:
+		return r.Decl.Kind.Name()
+	case field.Set:
+		return "set-of-" + r.Decl.Kind.Name()
+	case field.Elements, field.Children, field.Principals:
+		return "list-of-" + r.Decl.Kind.Name()
 	}
-	panic(fmt.Sprintf("cli: %T is not a Row", r))
+	panic(fmt.Sprintf("cli: %d is not a Multiplicity", r.Decl.Multi))
 }
 
 // group is one group's commands, as --help prints them.
