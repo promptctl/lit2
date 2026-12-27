@@ -21,7 +21,7 @@ dee/labels              list
 dee/comments            list; elements have system-minted ids
 dee/comments/43s        one comment (carries body)
 dee/comments/(by=claude_64e3)   one session's comments: a selector filters any step
-dee/blocks              list of item ids
+dee/relates_to          typed relationships ({item, type, open})
 dee/parent              scalar item id
 dee/claim               scalar, the lane's claimant, not settable
 792a.dee/description    a child's field: `.` for the child, `/` for the field
@@ -56,11 +56,11 @@ Every tracker operation is a verb on a path:
 
 ```
 set dee/schedule_state plan             a transition; out of initial at level 1 it claims the lane
-set dee/duplicates '[4ou]' dee/schedule_state dup   a move with the link its column's entry needs
+add dee/relates_to '{item: 4ou, type: duplicate}'   a duplicate relationship (visible on both items)
 set dee/deleted false                   restore
 add /lanes/datetime/claim               take the lane
 set dee/parent rin                      reparent
-add dee/blocks 4ou                      a dependency
+add dee/relates_to '{item: 4ou, type: blocker}'     a dependency (4ou shows {item: dee, type: blocks})
 add rin/children '{title:…}'            file under rin, at the level below it
 add rin/children '{title:… children:[{title:…}]}'  file with its own children
 add /children '{title:…}'               file at the top level
@@ -130,8 +130,8 @@ The literal grammar, one for every value a verb takes:
 - `[a, b]` for a list, `{k:v k:v}` for an object;
 - `@id` for the addressed node's own id;
 - inside one `add`, `@N` for the Nth object the value declares in document
-  order, so `'[{title:A}, {title:B blocks:[@1]}]'` files two tickets with
-  the edge between them in one call.
+  order, so `'[{title:A}, {title:B relates_to:[{item:@1 type:blocker}]}]'` files
+  two tickets with the dependency edge between them in one call.
 
 A selector or glob is never a value. Selectors, globs, lists and objects are
 made of shell metacharacters, so on a command line they are single-quoted:
@@ -244,7 +244,7 @@ failed, and each retained entry that is not a day file.
 type, whether it is settable or derived, and what `set` validates.
 
 Considered and rejected, because each makes the things around it expensive
-to replace: a hand-written help text and a `status` subcommand; a `new`
+to replace: a hand-written help text; a `new`
 subcommand with one flag per field; `show`, `ls`, `backlog` and `history` as
 separate commands with their own output shapes; a `closed` flag and a
 `close` command.

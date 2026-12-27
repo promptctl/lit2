@@ -19,10 +19,11 @@ rm /lanes/unfiled                            dissolve: every member becomes its 
 ```
 
 Adding one-member lanes' tickets to a lane dissolves those lanes, echoed. A
-lane's position gives `blocked_by`: in `[dee, b64, fw9]`, `b64/blocked_by` is
-`dee` (`specifications/columns-and-requirements.md`, "Derived fields a
-requirement reads"). A lane says "these, in this order"; a dependency says
-"that thing, over there, first", and may connect two tickets in one epic.
+lane's order sequences its members so `/next` serves its first unfinished member
+(its head): in `[dee, b64, fw9]`, `/next` serves `dee` until `dee` enters a
+`terminal` column, then advances to `b64`. A lane says "these, in this order"; a
+`blocker` entry in `relates_to` says "that ticket, over there, first", and may
+connect any two items.
 
 **Identity.** A lane is identified by its name on its node. Creating a lane
 at an existing `(node, name)` is idempotent. Two concurrent offline creations of the same

@@ -78,13 +78,6 @@ const (
 	ReasonBadScope       Reason = "bad-scope"
 	ReasonBadSeverity    Reason = "bad-severity"
 
-	// Links.
-	ReasonBadLinkName         Reason = "bad-link-name"
-	ReasonBadLinkKind         Reason = "bad-link-kind"
-	ReasonEmptyBetween        Reason = "empty-between"
-	ReasonBadPair             Reason = "bad-pair"
-	ReasonPairLevelUndeclared Reason = "pair-level-undeclared"
-
 	// Durations and sections.
 	ReasonBadDuration Reason = "bad-duration"
 	ReasonBadNodeKey  Reason = "bad-node-key"

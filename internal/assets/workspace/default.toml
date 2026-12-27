@@ -1,4 +1,4 @@
-# Default lit2 workspace configuration: levels, columns, labels, and links.
+# Default lit2 workspace configuration: levels, columns, and labels.
 # Created and applied as version 1 during initialization.
 # After editing and committing this file, run 'lit2 config commit' to make the
 # committed version active; until then, commands use the last applied version.
@@ -18,14 +18,6 @@ default_parent = "unfiled"
 name = "epic"
 default_parent = "unassigned"
 
-[links.blocks]
-kind = "dependency"
-between = [[1, 1], [2, 2], [3, 3]]
-
-[links.relates]
-kind = "relates"
-between = [[1, 1], [1, 2], [1, 3], [2, 1], [2, 2], [2, 3], [3, 1], [3, 2], [3, 3]]
-
 [columns.backlog]
 initial = true
 next = ["plan"]
@@ -34,7 +26,6 @@ exit = [
   { test = "labels=ready", scope = "ancestors", severity = "error" },
   { test = "labels!=needs-design", scope = "ancestors", severity = "error" },
   { test = "labels!=external", scope = "ancestors", severity = "error" },
-  { test = "!blockers", severity = "error" },
 ]
 
 [columns.plan]

@@ -389,8 +389,7 @@ var derivations = map[field.Path]func(Context, address.Node) ([]string, error){
 		}
 		return nil
 	}),
-	"parent":   ofItem(func(w Context, it replay.Item) []string { return []string{w.container(w.State().Container(it.ID))} }),
-	"blockers": ofItem(func(Context, replay.Item) []string { return nil }),
+	"parent": ofItem(func(w Context, it replay.Item) []string { return []string{w.container(w.State().Container(it.ID))} }),
 	"by": func(w Context, n address.Node) ([]string, error) {
 		c, _ := replay.CreateOf(w.element(n.(address.Element)).Origin) // an element a path names is created
 		return []string{writer(c.Stamp.By)}, nil

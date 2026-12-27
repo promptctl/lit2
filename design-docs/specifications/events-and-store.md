@@ -59,16 +59,16 @@ write into intent events:
 
 | on the command line | events minted |
 |---|---|
-| `set x/title "…"` or `set x/description "…"` | `field.set {subject: x, field, value, replaces}`, where `replaces` lists the `(event-id, step)` candidates the writer observed and supersedes; mints nothing and echoes `(unchanged)` when `x/field` already uncontestedly equals `value` |
-| `set x/schedule_state review` | `transition {subject: x, from, to, replaces}`, where `replaces` lists the `schedule_state` writes the writer observed; no-op when already uncontestedly in `review` |
+| `set x/title "…"`, `set x/schedule_state review`, or `set x/checklist/<id>/state done` | `field.set {subject, field, value, replaces}`, where `replaces` lists the `(event-id, step)` candidates the writer observed and supersedes; conflict resolution in replay follows the field's schema descriptor (multi-value conflict on ordinary scalars, causal total-order LWW on `schedule_state`, and final `done`/`abandoned` winning over `pending` on checklist `state`); mints nothing and echoes `(unchanged)` when the field already uncontestedly equals `value` |
 | `add x/labels ready` / `rm x/labels/ready` | `member.add {subject: x, field, member}` / `member.rm {subject: x, field, member, observed}`, `observed` the adds the writer saw |
 | `set x/labels '[a, b]'` | one `member.rm` per element removed, one `member.add` per element added |
-| `add <parent>/children '{…}'` | `node.create {subject: id, parent, list: children, level}`, plus initial field and `transition` events on `id` |
-| `add x/comments "…"` | `node.create {subject: id, parent: x, list: comments}` with `body` on `id` |
+| `add x/relates_to '{item: y, type: blocker}'` / `rm 'x/relates_to/(item=y type=blocker)'` | `relation.add {subject: from, target: to, type}` / `relation.rm {subject: from, target: to, type, observed}` normalized to the relationship type's canonical endpoint direction (`(x, y, blocker)` whether written from `x` as `blocker` or from `y` as `blocks`, and `(min(id), max(id), type)` for symmetric types), authorized against `add`/`rm` on `relates_to` for both endpoints |
+| `add <parent>/children '{…}'` | `node.create {subject: id, parent, list: children, level}`, plus initial `field.set` (and any `member.add` or `relation.add`) events on `id` |
+| `add x/comments "…"` | `node.create {subject: id, parent: x, list: comments}` with `field.set` for `body` on `id` |
 | `rm x/comments/<id>`, which is `set x/comments/<id>/deleted true` | `field.set {subject: id, field: deleted, value: true}` on the comment node |
 | `add <node>/lanes/datetime '[dee, b64]'` | `node.create {subject: id, parent: node, list: lanes, name: datetime}`, then `lane.place {subject: id, item, after}` per member |
 | `set <node>/lanes/datetime '[b64, dee, fw9]'` | one `lane.place` per member whose predecessor changed |
-| `add x/checklist '["…", "…"]'` / `set x/checklist/<id>/state done` | `node.create {subject: id, parent: x, list: checklist}` with `text` / `checklist.set {subject: id, state, reason}` |
+| `add x/checklist '["…", "…"]'` | `node.create {subject: id, parent: x, list: checklist}` with `field.set` for `body` and `state: pending` on `id` |
 | `set <lane>/rank '{above: y}'`, `'{below: y}'`, `top`, `bottom` | `rank.place {subject: lane, above \| below \| top \| bottom}` |
 | `set /levels/1/columns/impl/entry '[…]'` | no event: an edit to `.lit/workspace.toml` in the working tree, echoed as such |
 | `lit2 config commit` | an apply on the root `NodeID` carrying the version's bytes (`specifications/workspace-file.md`, "Applying a version") |

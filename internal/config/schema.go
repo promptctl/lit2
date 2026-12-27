@@ -19,7 +19,6 @@ type Schema struct {
 	labels   field.Enum
 	levels   []Level
 	table    Table
-	links    map[string]LinkType
 	root     RootFrame
 	sections map[NodeKey]Section
 }
@@ -33,20 +32,6 @@ type Level struct {
 	DefaultParent string
 	Template      map[field.Path][]string
 }
-
-// LinkType is a link name's kind and the level pairs it may join.
-type LinkType struct {
-	Kind    LinkKind
-	Between [][2]int
-}
-
-// LinkKind is one of the two kinds the engine knows.
-type LinkKind uint8
-
-const (
-	Dependency LinkKind = iota + 1
-	Relates
-)
 
 // Scope is which items a test reads: the ticket itself, or the ticket and
 // its ancestors.
@@ -179,9 +164,6 @@ func (s Schema) Gate() ReaderGate { return s.gate }
 
 // Labels is the declared label set.
 func (s Schema) Labels() field.Enum { return s.labels }
-
-// Links reads the link types by name.
-func (s Schema) Links() map[string]LinkType { return s.links }
 
 // Root reads the root frame.
 func (s Schema) Root() RootFrame { return s.root }

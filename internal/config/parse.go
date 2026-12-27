@@ -65,7 +65,7 @@ func (p *parser) refused(source string) error {
 // schema parses the whole file in dependency order: labels before the fields
 // that carry them, fields before templates and column requirements that name them.
 func (p *parser) schema(raw map[string]any, gate ReaderGate) Schema {
-	p.unknown(raw, "", "prefix", "min-reader-version", "claim_ttl", "labels", "levels", "links", "columns", "nodes")
+	p.unknown(raw, "", "prefix", "min-reader-version", "claim_ttl", "labels", "levels", "columns", "nodes")
 	s := Schema{gate: gate}
 
 	if v, ok := p.need(raw, "", "prefix", ReasonMissingKey, "the workspace names its prefix"); ok {
@@ -86,7 +86,6 @@ func (p *parser) schema(raw map[string]any, gate ReaderGate) Schema {
 
 	p.templates(raw, s.levels, nums)
 	s.table = p.table
-	s.links = p.links(raw, len(s.levels))
 
 	ttl, ok := p.duration(raw, "", "claim_ttl")
 	if !ok && !p.has(raw, "claim_ttl") {
@@ -519,74 +518,6 @@ func (p *parser) test(src string, m map[string]any, at KeyPath) (Test, bool) {
 		}
 	}
 	return Test{Atom: atom, Scope: scope}, true
-}
-
-// links reads the link types.
-func (p *parser) links(raw map[string]any, levelCount int) map[string]LinkType {
-	tbl, _ := p.tableAt(raw, "", "links")
-	out := map[string]LinkType{}
-	for _, name := range sortedKeys(tbl) {
-		at := keyed("links", name)
-		if !isName(name) {
-			p.fail(at, ReasonBadLinkName, "%q is not a link name: a lowercase word", name)
-			continue
-		}
-		m, ok := tbl[name].(map[string]any)
-		if !ok {
-			p.fail(at, ReasonWrongType, "a link type is a table")
-			continue
-		}
-		p.unknown(m, at, "kind", "between")
-		var lt LinkType
-		kindWord, ok := p.need(m, at, "kind", ReasonMissingKey, "a link type names its kind: dependency or relates")
-		if !ok {
-			continue
-		}
-		switch kindWord {
-		case "dependency":
-			lt.Kind = Dependency
-		case "relates":
-			lt.Kind = Relates
-		default:
-			p.fail(keyed(at, "kind"), ReasonBadLinkKind, "a link kind is dependency or relates, not %q", kindWord)
-			continue
-		}
-		pairs, ok := p.list(m, at, "between")
-		if !ok && p.has(m, "between") {
-			continue
-		}
-		if len(pairs) == 0 {
-			p.fail(keyed(at, "between"), ReasonEmptyBetween, "a link type names at least one pair of levels")
-			continue
-		}
-		good := true
-		for i, item := range pairs {
-			pat := indexed(keyed(at, "between"), i)
-			pair, ok := item.([]any)
-			if !ok || len(pair) != 2 {
-				p.fail(pat, ReasonBadPair, "a pair is [from, to], two level numbers")
-				good = false
-				continue
-			}
-			from, okFrom := pair[0].(int64)
-			to, okTo := pair[1].(int64)
-			if !okFrom || !okTo {
-				p.fail(pat, ReasonBadPair, "a pair is [from, to], two level numbers")
-				good = false
-				continue
-			}
-			if from < 1 || int(from) > levelCount || to < 1 || int(to) > levelCount {
-				p.fail(pat, ReasonPairLevelUndeclared, "pair [%d, %d] names a level that is not declared", from, to)
-				good = false
-				continue
-			}
-			lt.Between = append(lt.Between, [2]int{int(from), int(to)})
-		}
-		if good {
-			out[name] = lt
-		}
-	}
-	return out
 }
 
 // columns reads the columns table of m, the root's or a section's. at is the

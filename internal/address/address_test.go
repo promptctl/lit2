@@ -51,7 +51,6 @@ func TestEveryPathFormNamesItsNode(t *testing.T) {
 		{"lit-" + seg, "lit-" + seg, field.Node{Level: two}},
 		{feature.ID.String() + "/title", "lit-" + seg + "/title", field.Node{Level: two}},
 		{"/policy/threshold", "/policy/threshold", field.Root{}},
-		{seg + "/blockers", "lit-" + seg + "/blockers", field.Node{Level: two}},
 		{seg + "/labels/ready", "lit-" + seg + "/labels/ready", field.Node{Level: two}},
 		{seg + "/comments", "lit-" + seg + "/comments", field.Node{Level: two}},
 		{seg + "/comments/" + note.Segment().String(), "lit-" + seg + "/comments/" + note.Segment().String(), field.Comment{}},

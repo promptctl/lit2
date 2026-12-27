@@ -37,12 +37,12 @@ func TestAMoveUnderTheDefaultProfile(t *testing.T) {
 			t.Errorf("an ungroomed story's move is refused as %q; want it to hold %q", got, want)
 		}
 	}
-	if strings.Contains(got, "labels!=") || strings.Contains(got, "blockers") {
+	if strings.Contains(got, "labels!=") {
 		t.Errorf("the refusal %q names a requirement that holds", got)
 	}
 	b.do(verbs.Set, op(s+"/description", "what and why"))
 	b.do(verbs.Add, op(feature+"/labels", "ready"))
-	if echo := b.do(verbs.Set, op(s+"/status", "plan")); echo != s+"/status backlog → plan\n  requirements: 5 evaluated · 5 met · 0 unmet (warning) · 0 unmet (error)\n" {
+	if echo := b.do(verbs.Set, op(s+"/status", "plan")); echo != s+"/status backlog → plan\n  requirements: 4 evaluated · 4 met · 0 unmet (warning) · 0 unmet (error)\n" {
 		t.Errorf("a groomed story's move echoes %q", echo)
 	}
 	if echo := b.do(verbs.Set, op(s+"/status", "impl")); echo != s+"/status plan → impl\n" {

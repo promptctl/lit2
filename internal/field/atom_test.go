@@ -14,7 +14,7 @@ func TestParseAtomForms(t *testing.T) {
 		op   string
 	}{
 		{"description", "description", "present"},
-		{"!blockers", "blockers", "absent"},
+		{"!description", "description", "absent"},
 		{"status/reason=done", "status/reason", "equals"},
 		{"labels!=external", "labels", "not-equals"},
 		{"title~^T-[0-9]+$", "title", "matches"},

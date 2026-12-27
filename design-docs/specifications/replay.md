@@ -8,13 +8,14 @@ Every derived value is computed in one of two stages:
 
 - **`replay(events) → state`**, a pure deterministic function of events: nodes,
   fields (including `schedule_state` moves written by users and computed by
-  workspace rules), comments, applied labels, links, lanes, lane membership and
-  rank order, checklists, lane claimants, applied workspace versions and which
-  version is active, and every unresolved concurrent conflict or post-merge rule
-  cycle recorded on the affected node.
+  workspace rules), comments, applied labels, `relates_to` relationships, lanes,
+  lane membership and rank order, checklists, lane claimants, applied workspace
+  versions and which version is active, and every unresolved concurrent conflict
+  or post-merge rule cycle recorded on the affected node.
 - **`evaluate(state, config, now) → view`**, a pure function of replayed state,
-  the active workspace version, and `now`: `unmet_requirements`, claim expiry,
-  staleness, `children/open`, and labels computed from a `where` selector.
+  the active workspace version, and `now`: `unmet_requirements`, `relates_to`
+  `open` flags, claim expiry, staleness, `children/open`, and labels computed
+  from a `where` selector.
 
 `children/open` is a pure, clock-free, tier-free function of replayed items and
 a workspace version: event replay computes it against the workspace version

@@ -14,8 +14,9 @@ columns and their requirements are data in
 remove any column subject to "Validity of a column graph".
 
 **`schedule_state` is moved explicitly or by rule, never computed as a live formula.**
-`set x/schedule_state review` stores one transition event: this item moved
-from `impl` to `review`, by this writer, at this time. The write is accepted
+`set x/schedule_state review` stores one `field.set` event on `schedule_state`:
+this item moved from `impl` to `review`, by this writer, at this time. The write
+is accepted
 only if `review` is reachable from `impl` in the item's resolved column graph
 for its level and the requirements on that edge hold. Workspace rules
 (`specifications/workflows.md`, "Rules") can also move `schedule_state` during
@@ -35,9 +36,10 @@ Everything beyond `schedule_state` and rule moves is computed by `evaluate`
 (`specifications/replay.md`, "Two functions").
 
 Settling is expressed as derived fields. An item in `impl` whose blocker
-reopens stays in `impl`, and its `blockers` lists the blocker; `/next` skips
-its lane naming the reason; when the blocker closes, the field is empty
-on the next read, with no merge rule and arrival order irrelevant.
+reopens stays in `impl`, and its `relates_to` entry for that blocker reads
+`open: true`; `/next` skips its lane naming the reason; when the blocker closes,
+`open` reads `false` on the next read, with no merge rule and arrival order
+irrelevant.
 `get x/unmet_requirements` lists each unmet requirement, and `get x/history`
 shows why an item is in its column.
 
@@ -71,21 +73,17 @@ forbid closing a container by hand while children remain open declares
 `{test = "children/open=0", severity = "error"}` on that container column's
 `entry` list.
 
-**Closing with context.** `schedule_state` is always a bare column name, never
-a compound record. Where entering a terminal column needs structured context —
-a duplicate link on `dup`, or a text explanation on `wontfix` — the column's
-`entry` requirement names an ordinary link or declared field (`duplicates`,
-`resolution`), written in one atomic multi-path `set`:
+**Closing into terminal columns.** `schedule_state` is always a bare column
+name, never a compound record. Terminal columns such as `done`, `obsolete` and
+`wontfix` require no companion field (writers may pass `--reason "…"` to record
+why in `x/history`). Where entering a terminal column requires a relationship —
+such as `relates_to/type=duplicate` on `dup` or `relates_to/type=superseded_by`
+on `superseded` — the writer adds the relationship and moves the item:
 
 ```
-set dee/duplicates '[4ou]' dee/schedule_state dup
-set dee/resolution " superseded by native git hooks" dee/schedule_state wontfix
+add dee/relates_to '{item: 4ou, type: duplicate}'
+set dee/schedule_state dup
 ```
-
-Because requirement checks are evaluated against the state the whole command's
-events replay onto (`specifications/code-layout.md`, "One command, start to
-finish"), both paths land together and `4ou` sees the duplicate relationship
-in the link graph.
 
 ## Nearest ancestor
 
@@ -126,7 +124,7 @@ item is refused, naming the `aliases` entry that maps those items to a declared
 column.
 
 The configuration parse refuses, naming the key: a `test` whose path names a
-field or link declared on no level, a `severity` missing or not one of the
+field declared on no level, a `severity` missing or not one of the
 two, a `scope` not one of the two, and an `exit` list on a `terminal` column,
 which has no forward edge and so could never be evaluated.
 
@@ -177,7 +175,10 @@ atoms are:
   parent/schedule_state!=done)` reads the parent's `children/open` and
   `schedule_state`. When the referenced node does not exist or lacks that field
   — as when `parent` is the workspace root or a `default_parent` container — the
-  path reads as absent. List fields are not read through.
+  path reads as absent. A step over a list of structured elements or child nodes
+  may filter those elements with a sub-selector `(atom …)`, as in
+  `!relates_to/(type=blocker open=true)` or `relates_to/type=duplicate`. List
+  fields do not chain across arbitrary item hops.
 - `v` is a value of the command line's literal grammar
   (`specifications/command-line.md`, "Values"). It may be several values,
   `schedule_state=backlog,impl`: `=` holds when any matches and `!=` when
@@ -201,13 +202,15 @@ rules during replay may test `text` field presence, never `text` content.
 
 ### Derived fields a requirement reads
 
-- **`blocked_by`**: the item's lane predecessor (at level 1) and every item
-  whose dependency link (`blocks`) names this one. Derived from position and
-  links, never stored.
-- **`blockers`**: the members of `blocked_by` whose `schedule_state` column is
-  not `terminal`.
+- **`relates_to` entry `open`**: on each entry of `x/relates_to`
+  (`specifications/work-items.md`, "Relationships"), `open` is `true` while the
+  referenced item is non-deleted and its `schedule_state` column is not
+  `terminal`, so `!relates_to/(type=blocker open=true)` tests that no active
+  blocker remains.
 - **`children/open`**: count of non-deleted direct children whose
   `schedule_state` column is not `terminal` ("The column graph").
+- **`checklist/pending`**: count of checklist entries on the item whose `state`
+  is `pending` (`specifications/work-items.md`, "Checklists").
 
 ### The declaration
 
