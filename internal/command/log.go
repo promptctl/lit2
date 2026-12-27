@@ -326,7 +326,6 @@ type configCounts struct {
 	Columns      int `json:"columns"`
 	Labels       int `json:"labels"`
 	Requirements int `json:"requirements"`
-	Links        int `json:"links"`
 	Sections     int `json:"sections"`
 }
 
@@ -340,7 +339,7 @@ func configBlock(c *ConfigFacts) *configLine {
 		Gate: c.Facts.Gate,
 		Counts: configCounts{
 			Levels: n.Levels, Columns: n.Columns, Labels: n.Labels, Requirements: n.Requirements,
-			Links: n.Links, Sections: n.Sections,
+			Sections: n.Sections,
 		},
 	}
 }

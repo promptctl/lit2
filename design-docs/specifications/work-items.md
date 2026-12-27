@@ -55,9 +55,9 @@ and per-node paths:
 /levels/<n>/fields/<f>       kind, parameters
 /levels/<n>/columns/<c>      the level's column graph: flags, next, entry, exit
 /levels/<n>/template         defaults applied to a new item
-/links/<name>                kind, between
 /labels                      declared stored labels
 /computed_labels/<name>      computed label (where selector)
+/relation_types/<name>       optional custom relationship type (inverse, blocking)
 /rules/<name>                a project state rule; <node>/rules/<name> on a node
 /workflows/<name>            a project workflow; <node>/workflows/<name> on a node
 ```
@@ -66,10 +66,8 @@ and per-node paths:
 get /levels                                      the hierarchy as configured
 set /levels/2/name feature                       rename level 2
 set /levels/1/fields/points '{kind:enum values:[1,2,3,5,8]}'
-set /links/blocks/between '[[1,1],[2,2]]'
 set /levels/1/template '{priority:normal}'
-rm /links/tests
-get /levels /links --json                        the schema as one object keyed by path
+get /levels /labels --json                       the schema as one object keyed by path
 ```
 
 **Containment is exact.** A parent is exactly one level up. Every level
@@ -117,7 +115,7 @@ level.
 
 **Built-in text fields.** Every work item carries `title` and `description`
 (there is no separate `prompt` field; `description` holds the full specification
-for working the item). Comment nodes carry `body`.
+for working the item). Comment and checklist entry nodes carry `body`.
 
 **Declared fields.** A declared field on a level has a name, a kind and the
 kind's parameters:
@@ -130,9 +128,6 @@ pattern = '^\d+\.\d+$'
 [levels.1.fields.points]
 kind = "enum"
 values = ["1", "2", "3", "5", "8"]
-
-[levels.1.fields.resolution]
-kind = "text"
 ```
 
 The declared field kinds are:
@@ -180,33 +175,58 @@ and echoes the derivation. A child's default is its parent's topic.
 urgent interrupt `/next` serves (`specifications/lanes-and-claims.md`,
 "Routing").
 
-## Links
+## Relationships
 
-A **link** is a typed edge between items. A link type is a named node under
-`/links` with a `kind` and `between`, the ordered `[from, to]` level pairs it
-may join. The engine knows two kinds: `dependency`, directed and acyclic, read
-by `/next` and by the derived `blocked_by`; and `relates`, a reference with no
-scheduling meaning (such as `relates` and `duplicates`). A link type's
-`between` is non-empty and names declared levels, and link type names are
-unique. A workspace adds a link type of either kind under a new name,
-`set /links/tests '{kind:relates between:[[1,1]]}'`; a kind is a behavior and
-a link type is an instance of one. The default profile's link types are in
-`internal/assets/workspace/default.toml`; its `blocks` joins same-level items
-(`[[1,1],[2,2]]`), and a workspace that wants cross-level dependencies writes
-the pair into `between`.
+Every work item carries **`x/relates_to`**, a built-in list of typed
+relationships to other work items (`{item: <id>, type: <type>}`). There are no
+separate per-link-type item fields (`blocks`, `blocked_by`, `blockers`, or
+`duplicates`).
 
-`add dee/blocks 4ou` says `dee` blocks `4ou`. Legality is per level pair and
-explicit: `add x/blocks y` is refused when `[level(x), level(y)]` is not in
-`/links/blocks/between`, naming the pair and the pairs that are. A dependency
-`add` that would close a cycle is refused, naming the cycle. Both are checked
-on the write, and a cycle that sync forms from two offline adds is detected
-again after sync and listed on `/integrity`.
+**Bidirectional canonical edges.** Every relationship between two items is
+stored once in replay as a single canonical edge `[LAW:one-source-of-truth]` and
+projected onto both endpoints' `relates_to` lists:
 
-`blocked_by` and `blockers` derive from links and lane position together
-(`specifications/columns-and-requirements.md`, "Derived fields a requirement
-reads").
+- **Built-in relationship types** are always available without configuration:
+  - `blocker` ↔ `blocks` (directed, acyclic dependency): `add X/relates_to '{item: A-123, type: blocker}'`
+    and `add A-123/relates_to '{item: X, type: blocks}'` normalize to the exact
+    same canonical edge (`A-123` blocks `X`). On read, `X/relates_to` displays
+    `{item: A-123, type: blocker}` and `A-123/relates_to` displays
+    `{item: X, type: blocks}`.
+  - `duplicate` (symmetric): both items display `type: duplicate`.
+  - `superseded_by` ↔ `supersedes` (directed): `X/relates_to` displays
+    `{item: Y, type: superseded_by}` and `Y/relates_to` displays
+    `{item: X, type: supersedes}`.
+  - `related` (symmetric): general informational relationship.
+- **Custom relationship types.** A workspace that wants additional types may
+  declare `[relation_types.<name>]` (`/relation_types/<name>`) with optional
+  `inverse = "<name>"` (symmetric when omitted) and `blocking = true | false`
+  (default `false`). `Parse` refuses collisions with built-in type or inverse
+  names.
 
-An edge to a deleted item is listed on `/integrity`.
+**Writing and permissions.** Relationships are added with `add` and removed from
+either endpoint with `rm`:
+
+```
+add dee/relates_to '{item: 4ou, type: blocker}'
+rm 'dee/relates_to/(item=4ou type=blocker)'
+rm '4ou/relates_to/(item=dee type=blocks)'
+```
+
+Whole-list `set x/relates_to` replacement is refused so a write on one item can
+never accidentally wipe incoming links from peers. Adding or removing a
+relationship checks the writer's existing `add` or `rm` capability on
+`relates_to` for **both** endpoint items `[LAW:single-enforcer]`.
+
+**Cycles and active blockers.** Adding a `blocking` relationship (`blocker` /
+`blocks`, or a custom type with `blocking = true`) that links an item to itself
+or closes a dependency cycle is refused on write, naming the cycle; a cycle
+formed by two concurrent offline adds is detected on replay and listed on
+`/integrity`. On read (`evaluate`), each `relates_to` entry exposes `item`,
+`type`, and derived boolean `open` (`true` while `item` is non-deleted and its
+`schedule_state` column is non-terminal). When `4ou` finishes, `{item: 4ou,
+type: blocker}` remains on `dee/relates_to` as history with `open: false`, so a
+column requirement such as `!relates_to/(type=blocker open=true)` unblocks `dee`
+automatically. An edge to a deleted item is listed on `/integrity`.
 
 ## Labels
 
@@ -240,17 +260,17 @@ reserves no label.
 ## Checklists
 
 A work item carries a **checklist**, `x/checklist`: child nodes with a minted
-`NodeID`, a `text`, and a `state` of `pending`, `done`, or `abandoned` with an
-optional `reason`. Checklist entries have no level, lane, claim, link or
+`NodeID`, a `body`, and a `state` of `pending`, `done`, or `abandoned`.
+Checklist entries have no level, lane, claim, relationship, per-entry reason or
 `schedule_state`. `done` and `abandoned` are final. An entry is removed only
-by a rewrite, so a finished item shows long after what was done, what was
-abandoned and why.
+by a rewrite, so a finished item shows long after what was done and what was
+abandoned (with any `--reason` recorded on the write event in `x/history`).
 
 - `add x/checklist '["…", "…"]'` mints entries.
 - `set x/checklist/<id>/state done` moves one.
 - `set x/checklist '[…]'` replaces the list and the verb layer diffs it:
-  entries whose text it knows keep their id and state, new text is added, and
-  vanished text is abandoned.
+  entries whose `body` it knows keep their id and state, new `body` values are
+  added, and vanished `body` values are abandoned.
 
 Replay merges per entry, and a final state (`done` or `abandoned`) wins over
 `pending`. No extra event enters history beyond the checklist entry events
@@ -258,5 +278,5 @@ themselves; item transitions record the summary counts. The checklist exposes
 `checklist/pending`, its count of pending entries, so a column that requires
 `checklist/pending=0` on entry refuses to close an item with pending checklist
 entries and lists them. The default profile declares no such requirement. Entry
-text is stored in an encrypted text envelope; the `set` diff matches entries by
-envelope commitment.
+`body` is stored in an encrypted text envelope; the `set` diff matches entries
+by envelope commitment.

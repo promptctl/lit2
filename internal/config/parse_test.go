@@ -86,8 +86,8 @@ func TestDefaultProfileParsesToTheDocumentedModel(t *testing.T) {
 	if got := g.Initial().Name(); got != "backlog" {
 		t.Errorf("initial = %s", got)
 	}
-	if len(backlog.Exit()) != 5 || backlog.Exit()[0].Severity != Error {
-		t.Errorf("backlog's exit = %+v, want ready as five tests at error", backlog.Exit())
+	if len(backlog.Exit()) != 4 || backlog.Exit()[0].Severity != Error {
+		t.Errorf("backlog's exit = %+v, want four tests at error", backlog.Exit())
 	}
 	chain := []string{"backlog", "plan", "impl", "review", "merge", "done"}
 	for i, name := range chain[:len(chain)-1] {
@@ -112,12 +112,6 @@ func TestDefaultProfileParsesToTheDocumentedModel(t *testing.T) {
 	}
 	if obs := column(t, g, "obsolete"); obs.Entry()[0].Test.Atom.String() != "status/reason" {
 		t.Errorf("obsolete's entry = %s, want status/reason", obs.Entry()[0].Test.Atom)
-	}
-	if links := sc.Links(); links["blocks"].Kind != Dependency || len(links["blocks"].Between) != 3 {
-		t.Errorf("blocks = %+v", links["blocks"])
-	}
-	if links := sc.Links(); links["relates"].Kind != Relates || len(links["relates"].Between) != 9 {
-		t.Errorf("relates = %+v", links["relates"])
 	}
 	if ttl := sc.Root().ClaimTTL.String(); ttl != "6h0m0s" {
 		t.Errorf("claim_ttl = %s, want 6h", ttl)
@@ -204,11 +198,6 @@ func TestRefusalsNameTheirReasonAndKey(t *testing.T) {
 		}, ReasonAtomValue},
 		{"bad-scope", replace("[columns.done]\nterminal = true", "[columns.done]\nterminal = true\nentry = [{ test = \"description\", scope = \"everywhere\", severity = \"error\" }]"), ReasonBadScope},
 		{"bad-severity", replace("[columns.done]\nterminal = true", "[columns.done]\nterminal = true\nentry = [{ test = \"description\" }]"), ReasonBadSeverity},
-		{"bad-link-name", replace("[columns.backlog]", "[links.Blocks]\nkind = \"relates\"\nbetween = [[1, 1]]\n\n[columns.backlog]"), ReasonBadLinkName},
-		{"bad-link-kind", replace("[columns.backlog]", "[links.x]\nkind = \"blah\"\nbetween = [[1, 1]]\n\n[columns.backlog]"), ReasonBadLinkKind},
-		{"empty-between", replace("[columns.backlog]", "[links.x]\nkind = \"relates\"\nbetween = []\n\n[columns.backlog]"), ReasonEmptyBetween},
-		{"bad-pair", replace("[columns.backlog]", "[links.x]\nkind = \"relates\"\nbetween = [[1]]\n\n[columns.backlog]"), ReasonBadPair},
-		{"pair-level-undeclared", replace("[columns.backlog]", "[links.x]\nkind = \"relates\"\nbetween = [[1, 9]]\n\n[columns.backlog]"), ReasonPairLevelUndeclared},
 		{"bad-duration", replace(`claim_ttl = "6h"`, `claim_ttl = "soon"`), ReasonBadDuration},
 		{"bad-node-key", replace("[columns.backlog]", "[nodes.zzz]\nclaim_ttl = \"1h\"\n\n[columns.backlog]"), ReasonBadNodeKey},
 	}
@@ -303,14 +292,6 @@ default_parent = "unfiled"
 [levels.3]
 name = "epic"
 default_parent = "unassigned"
-
-[links.blocks]
-kind = "dependency"
-between = [[1, 1], [2, 2], [3, 3]]
-
-[links.relates]
-kind = "relates"
-between = [[1, 2]]
 
 [columns.backlog]
 initial = true
@@ -521,9 +502,7 @@ func TestTheRootIsAGraphAlone(t *testing.T) {
 // nothing else is reported about the value it does not have.
 func TestEachFaultOnce(t *testing.T) {
 	cases := map[string]string{
-		"a link kind that is not a string": replace("[columns.backlog]", "[links.x]\nkind = 5\nbetween = [[1, 1]]\n\n[columns.backlog]")(minimal),
-		"a between that is not a list":     replace("[columns.backlog]", "[links.x]\nkind = \"relates\"\nbetween = 5\n\n[columns.backlog]")(minimal),
-		"enum values that are not a list":  replace(`name = "story"`, "name = \"story\"\n[levels.1.fields.pts]\nkind = \"enum\"\nvalues = \"a\"")(minimal),
+		"enum values that are not a list": replace(`name = "story"`, "name = \"story\"\n[levels.1.fields.pts]\nkind = \"enum\"\nvalues = \"a\"")(minimal),
 	}
 	for name, text := range cases {
 		if refusals := refusalsOf(t, text); len(refusals) != 1 || refusals[0].Reason != ReasonWrongType {

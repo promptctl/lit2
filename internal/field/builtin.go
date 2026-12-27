@@ -309,7 +309,6 @@ func Builtins(labels Enum) map[Path]FieldDecl {
 		"by":               derived(Text{}, One, comments),
 		"level":            derived(Level{}, One, items),
 		"parent":           derived(ItemRef{}, One, items),
-		"blockers":         derived(Text{}, Set, items),
 		"lanes":            derived(Text{}, One, root),
 		"next":             derived(Text{}, One, root),
 		"workspace":        derived(Text{}, One, root),

@@ -126,7 +126,7 @@ func TestFieldPlaceMembership(t *testing.T) {
 
 func TestOnlySettableFieldsAreWrittenAndOnlyOneOrASetIsKeyed(t *testing.T) {
 	b := Builtins(Enum{})
-	for path, want := range map[Path]Unwritable{"title": nil, "labels": nil, "deleted": nil, "level": DerivedField{}, "parent": DerivedField{}, "blockers": DerivedField{}, "status/reason": TransitionWritten{}} {
+	for path, want := range map[Path]Unwritable{"title": nil, "labels": nil, "deleted": nil, "level": DerivedField{}, "parent": DerivedField{}, "status/reason": TransitionWritten{}} {
 		if got := Writable(b[path]); got != want {
 			t.Errorf("%s writable: %v; want %v", path, got, want)
 		}

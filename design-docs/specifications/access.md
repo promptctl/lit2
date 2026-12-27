@@ -201,14 +201,16 @@ Every mutation needs a capability:
 A column is not a capability condition; which `schedule_state` transitions are
 valid is enforced by the requirement gate
 (`specifications/columns-and-requirements.md`). Closing is
-a move to a terminal column (paired in one multi-path `set` with any link or
-field that column's entry requires), so whoever may move an item and write
-that link or field may close it. A workspace rule move computed during event
-replay is authorized by the active workspace rule itself rather than by the
-principal whose write triggered it (`specifications/replay.md`, "Rule replay").
+a move to a terminal column, so whoever may move an item (and add a
+`relates_to` entry when that column's entry requires one) may close it. A
+workspace rule move computed during event replay is authorized by the active
+workspace rule itself rather than by the principal whose write triggered it
+(`specifications/replay.md`, "Rule replay").
 
 **Capability check on write.** Write authorization uses the exact same check as
-replay. Before appending, a command replays its candidate events onto the writer's
+replay. Adding or removing a `relates_to` relationship checks `add` or `rm` on
+`relates_to` against both endpoint items. Before appending, a command replays
+its candidate events onto the writer's
 current state; if replay rejects any candidate event as unauthorized,
 the command writes nothing and reports each missing
 capability. Bulk forms fan out to the per-path check, so a selector or a
@@ -222,7 +224,7 @@ globs in the default profile. A workspace may change any of them.
 |---|---|
 | observer | `get`, holding the tier keys granted to them; no write verbs |
 | contributor | `add */children`; `set */schedule_state` bound `all`; `add own/*`; `set own/*`; `add */comments`; `rm own/*/*`; `rm own/*` at level 1 |
-| editor | `set */*` and `rm */*` bound `all` at level 1 and above; `set */rank`; `add */blocks`, `add */relates`, `add */duplicates`; `set */tier` |
+| editor | `set */*` and `rm */*` bound `all` at level 1 and above; `set */rank`; `add */relates_to`, `rm */relates_to/*`; `set */tier` |
 | owner | everything, including `set /workspace`, `rm * --purge`, `rm * --destroy`, `member.admin`, `policy.admin`, `set /policy/*` |
 
 A contributor's `set */schedule_state` is bound `all` because pulling the top
@@ -268,23 +270,22 @@ unit of encryption is the text field.
 
 - Every item carries `tier`, a structural field. It governs the item's text
   fields: `title`, `description`, every declared field of kind `text`, every
-  checklist entry's text, and every reason recorded on it (`--reason` or a
-  checklist state transition reason).
+  checklist entry's `body`, and every `--reason` recorded on a write event.
 - Every comment carries its own `tier`, defaulting to its item's, and sealing
   its `body`, so a single comment can be restricted, as Jira restricted
   comments and GitLab internal notes do.
 - Structural fields (ids, `schedule_state`, level, rank, lane, timestamps,
-  links, labels, and declared `number`, `date`, `enum` and `pattern` fields)
-  stay plaintext: every member sees that an item exists, where it ranks and
-  how it relates.
+  `relates_to`, labels, and declared `number`, `date`, `enum` and `pattern`
+  fields) stay plaintext: every member sees that an item exists, where it ranks
+  and how it relates.
 
 Claims, rank, and lane sequencing read structural fields (`schedule_state`,
-links, labels) and whole member and child sets, so they work the same for every
-reader. The backlog
+`relates_to`, labels) and whole member and child sets, so they work the same for
+every reader. The backlog
 currently lists every item and redacts what the reader cannot open; one
 renderer produces every view and applies that redaction. A reader without
-the key sees the skeleton: id, column, lane, labels, links, and an envelope
-where the encrypted text is.
+the key sees the skeleton: id, column, lane, labels, `relates_to`, and an
+envelope where the encrypted text is.
 
 **The envelope.** Every text field is wrapped in `{suite, tier, epoch, nonce,
 ciphertext, commitment}` from its first event, sealed and opened at the
