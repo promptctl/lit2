@@ -191,9 +191,6 @@ func (r UnmetRequirement) line(name func(TargetNode) string) string {
 		severity = "warning"
 	}
 	test := r.Test.Atom.String()
-	if r.Test.DeclaredIn != "" {
-		test += " (" + r.Test.DeclaredIn + ")"
-	}
 	found := "(none)"
 	if len(r.Found) > 0 {
 		found = strings.Join(r.Found, ", ")

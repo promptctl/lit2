@@ -71,18 +71,12 @@ const (
 	// where they go (§3.5).
 	ReasonColumnInUse Reason = "column-in-use"
 
-	// Requirements and checks.
-	ReasonBadAtom         Reason = "bad-atom"
-	ReasonPathUndeclared  Reason = "path-undeclared"
-	ReasonPathIsCheck     Reason = "path-is-check"
-	ReasonAtomValue       Reason = "atom-value"
-	ReasonBadScope        Reason = "bad-scope"
-	ReasonBadSeverity     Reason = "bad-severity"
-	ReasonTestOrCheck     Reason = "test-or-check"
-	ReasonBadCheckName    Reason = "bad-check-name"
-	ReasonCheckUndeclared Reason = "check-undeclared"
-	ReasonCheckCycle      Reason = "check-cycle"
-	ReasonCheckCollides   Reason = "check-collides"
+	// Requirements.
+	ReasonBadAtom        Reason = "bad-atom"
+	ReasonPathUndeclared Reason = "path-undeclared"
+	ReasonAtomValue      Reason = "atom-value"
+	ReasonBadScope       Reason = "bad-scope"
+	ReasonBadSeverity    Reason = "bad-severity"
 
 	// Links.
 	ReasonBadLinkName         Reason = "bad-link-name"

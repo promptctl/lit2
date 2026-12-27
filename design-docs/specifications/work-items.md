@@ -56,7 +56,8 @@ and per-node paths:
 /levels/<n>/columns/<c>      the level's column graph: flags, next, entry, exit
 /levels/<n>/template         defaults applied to a new item
 /links/<name>                kind, between
-/labels                      declared labels
+/labels                      declared stored labels
+/computed_labels/<name>      computed label (where selector)
 /rules/<name>                a project state rule; <node>/rules/<name> on a node
 /workflows/<name>            a project workflow; <node>/workflows/<name> on a node
 ```
@@ -65,7 +66,6 @@ and per-node paths:
 get /levels                                      the hierarchy as configured
 set /levels/2/name feature                       rename level 2
 set /levels/1/fields/points '{kind:enum values:[1,2,3,5,8]}'
-set /levels/1/fields/ready '{kind:check where:"(description points)"}'
 set /links/blocks/between '[[1,1],[2,2]]'
 set /levels/1/template '{priority:normal}'
 rm /links/tests
@@ -133,29 +133,14 @@ values = ["1", "2", "3", "5", "8"]
 
 [levels.1.fields.resolution]
 kind = "text"
-
-[levels.1.fields.ready]
-kind = "check"
-where = "(description labels=ready)"
 ```
 
-The stored kinds are:
+The declared field kinds are:
 
 - `text`: encrypted text wrapped in an envelope under the item's `tier`, like `title` and
   `description` (`specifications/access.md`, "Tiers and envelopes");
 - `number`, `date`, `enum` with its `values`, and `pattern` with its regular
   expression: structural plaintext scalars.
-
-The derived kind is:
-
-- `check`: a derived predicate computed by `evaluate` from its `where`
-  selector, evaluating to `pass`, `fail`, or `unknown (tier <name>)` when a
-  text-content atom in `where` cannot be decrypted
-  (`specifications/columns-and-requirements.md`, "Selector atoms"). It uses standard
-  field syntax: `get x/ready` reads it, a selector or column requirement tests
-  `ready=pass`, and a gate refusal unpacks the unmet atoms of its `where`.
-  `Parse` checks that `check` fields' `where` references form a directed
-  acyclic graph and refuses cycles.
 
 A field declared on level 2 exists on level-2 items and not on level-1 items.
 A name is unique within a level, and the same name on two levels is two
@@ -173,9 +158,9 @@ enum member and a pattern match as given; a `text` value is sealed in an
 envelope. `get x/history` shows a field change under the field's declared
 name, `points: - → 5`.
 
-`set x/points 5` writes a declared stored field; writing a `check` field
-fails at parse as any derived field does; a name not declared on the item's
-level is refused, listing the names that are. `get x` prints every declared
+`set x/points 5` writes a declared field; writing a built-in derived field
+fails at parse; a name not declared on the item's level is refused, listing the
+names that are. `get x` prints every declared
 field that has a value, one path per line; `get x/points` returns the value
 bare, so the round trip into `set` works for custom names as for built-in
 ones; a selector reads a custom field like any other, `(points=8)`; bulk
@@ -225,13 +210,32 @@ An edge to a deleted item is listed on `/integrity`.
 
 ## Labels
 
-A **label** is a value of the built-in `labels` field, an enum that holds many
-values. A label is declared in the workspace file's top-level `labels` list.
-It is applied to an item, `add x/labels ready`, removed with
-`rm x/labels/<name>`, or computed from a `where` selector, which evaluate
-computes as it computes any derived field. It reads as `labels=<name>` in a
-selector or a requirement. A test naming an undeclared label is refused at
-parse. The engine reserves no label.
+A **label** is a value of the built-in `labels` field on an item. Labels are
+ either **stored** or **computed**, and both are queried identically through
+`labels=<name>` and `labels!=<name>` in selectors, column requirements, and
+workflow handlers:
+
+- **Stored labels** are declared in the top-level `labels = [...]` list
+  (`/labels`), applied with `add x/labels <name>`, removed with
+  `rm x/labels/<name>`, and replaced with `set x/labels '[...]'`.
+- **Computed labels** are declared under `[computed_labels.<name>]` with a
+  `where = "(...)"` selector (`/computed_labels/<name>`). `evaluate` computes
+  each computed label on read and includes matching labels in `x/labels`.
+  - A label name cannot be declared in both `labels` and `computed_labels`, and
+    `Parse` verifies that `where` references among computed labels form an
+    acyclic graph.
+  - Passing a computed label name to `add`, `rm`, `set x/labels`, or a level
+    `template` is refused as `derived`, naming `/computed_labels/<name>`.
+  - If a computed label's `where` tests an encrypted `text` field and evaluates
+    to `unknown (tier <name>)` for a reader without that tier key, testing
+    `labels=<name>` or `labels!=<name>` propagates `unknown (tier <name>)`
+    (and `get x/labels` omits unverified computed labels).
+  - Workspace `[rules.*]` (which run during clock-free, tier-free replay) may
+    test a computed label in `where` only when its transitive `where` atoms are
+    clock-free and text-content-free, enforced by `Parse` at `config commit`.
+
+A test or selector naming an undeclared label is refused at parse. The engine
+reserves no label.
 
 ## Checklists
 

@@ -78,15 +78,6 @@ func TestDefaultProfileParsesToTheDocumentedModel(t *testing.T) {
 	if got := sc.Labels().Values(); strings.Join(got, ",") != "ready,needs-design,external" {
 		t.Errorf("labels = %v", got)
 	}
-	ready := sc.Checks()["ready"]
-	if len(ready.Tests) != 5 {
-		t.Fatalf("ready holds %d tests, want the five v3 put on backlog's exit", len(ready.Tests))
-	}
-	for _, tst := range ready.Tests {
-		if tst.DeclaredIn != "ready" {
-			t.Errorf("test %s is declared in %q, want ready", tst.Atom, tst.DeclaredIn)
-		}
-	}
 	g := sc.Root().Columns
 	backlog, ok := g.Resolve("backlog")
 	if !ok || !backlog.IsInitial() {
@@ -188,9 +179,6 @@ func TestRefusalsNameTheirReasonAndKey(t *testing.T) {
 		{"template-field-undeclared", replace(`name = "story"`, "name = \"story\"\n[levels.1.template]\nnope = \"x\""), ReasonTemplateFieldUndeclared},
 		{"template-field-unwritten", replace(`name = "story"`, "name = \"story\"\n[levels.1.template]\nlevel = \"1\""), ReasonTemplateFieldUnwritten},
 		{"template-sets-a-moves-field", replace(`name = "story"`, "name = \"story\"\n[levels.1.template]\n\"status/reason\" = \"n/a\""), ReasonTemplateFieldUnwritten},
-		{"template-names-a-check", func(s string) string {
-			return replace("[columns.done]", "[checks.ready]\ntests = [{ test = \"description\" }]\n\n[columns.done]")(replace(`name = "story"`, "name = \"story\"\n[levels.1.template]\nready = \"x\"")(s))
-		}, ReasonTemplateFieldUnwritten},
 		{"template-value", replace(`name = "story"`, "name = \"story\"\n[levels.1.fields.pts]\nkind = \"number\"\n[levels.1.template]\npts = \"abc\""), ReasonTemplateValue},
 		{"template-member-twice", func(s string) string {
 			return replace(`prefix = "lit"`, "prefix = \"lit\"\nlabels = [\"a\"]")(replace(`name = "story"`, "name = \"story\"\n[levels.1.template]\nlabels = [\"a\", \"a\"]")(s))
@@ -210,18 +198,12 @@ func TestRefusalsNameTheirReasonAndKey(t *testing.T) {
 		{"bad-atom", replace("[columns.done]\nterminal = true", "[columns.done]\nterminal = true\nentry = [{ test = \"=bad\", severity = \"error\" }]"), ReasonBadAtom},
 		{"path-undeclared", replace("[columns.done]\nterminal = true", "[columns.done]\nterminal = true\nentry = [{ test = \"nope\", severity = \"error\" }]"), ReasonPathUndeclared},
 		{"path-a-comment-field", replace("[columns.done]\nterminal = true", "[columns.done]\nterminal = true\nentry = [{ test = \"body\", severity = \"error\" }]"), ReasonPathUndeclared},
-		{"path-is-check", replace("[columns.done]\nterminal = true", "[checks.ready]\ntests = [{ test = \"description\" }]\n\n[columns.done]\nterminal = true\nentry = [{ test = \"ready\", severity = \"error\" }]"), ReasonPathIsCheck},
 		{"atom-value", func(s string) string {
 			s = replace(`prefix = "lit"`, "prefix = \"lit\"\nlabels = [\"ready\"]")(s)
 			return replace("[columns.done]\nterminal = true", "[columns.done]\nterminal = true\nentry = [{ test = \"labels=nope\", severity = \"error\" }]")(s)
 		}, ReasonAtomValue},
 		{"bad-scope", replace("[columns.done]\nterminal = true", "[columns.done]\nterminal = true\nentry = [{ test = \"description\", scope = \"everywhere\", severity = \"error\" }]"), ReasonBadScope},
 		{"bad-severity", replace("[columns.done]\nterminal = true", "[columns.done]\nterminal = true\nentry = [{ test = \"description\" }]"), ReasonBadSeverity},
-		{"test-or-check", replace("[columns.done]\nterminal = true", "[columns.done]\nterminal = true\nentry = [{ test = \"description\", check = \"x\", severity = \"error\" }]"), ReasonTestOrCheck},
-		{"bad-check-name", replace("[columns.done]", "[checks.Ready]\ntests = []\n\n[columns.done]"), ReasonBadCheckName},
-		{"check-undeclared", replace("[columns.done]\nterminal = true", "[columns.done]\nterminal = true\nentry = [{ check = \"ghost\", severity = \"error\" }]"), ReasonCheckUndeclared},
-		{"check-cycle", replace("[columns.done]", "[checks.a]\ntests = [{ check = \"b\" }]\n\n[checks.b]\ntests = [{ check = \"a\" }]\n\n[columns.done]"), ReasonCheckCycle},
-		{"check-collides", replace("[columns.done]", "[checks.description]\ntests = []\n\n[columns.done]"), ReasonCheckCollides},
 		{"bad-link-name", replace("[columns.backlog]", "[links.Blocks]\nkind = \"relates\"\nbetween = [[1, 1]]\n\n[columns.backlog]"), ReasonBadLinkName},
 		{"bad-link-kind", replace("[columns.backlog]", "[links.x]\nkind = \"blah\"\nbetween = [[1, 1]]\n\n[columns.backlog]"), ReasonBadLinkKind},
 		{"empty-between", replace("[columns.backlog]", "[links.x]\nkind = \"relates\"\nbetween = []\n\n[columns.backlog]"), ReasonEmptyBetween},
@@ -322,12 +304,6 @@ default_parent = "unfiled"
 name = "epic"
 default_parent = "unassigned"
 
-[checks.ready]
-tests = [{ test = "description" }, { test = "labels=ready", scope = "ancestors" }]
-
-[checks.sized]
-tests = [{ check = "ready" }, { test = "size", scope = "self" }]
-
 [links.blocks]
 kind = "dependency"
 between = [[1, 1], [2, 2], [3, 3]]
@@ -340,7 +316,7 @@ between = [[1, 2]]
 initial = true
 next = ["plan"]
 aliases = ["inbox"]
-exit = [{ check = "ready", severity = "error" }]
+exit = [{ test = "description", severity = "error" }, { test = "labels=ready", scope = "ancestors", severity = "error" }]
 
 [columns.plan]
 next = ["done"]
@@ -348,7 +324,7 @@ entry = [{ test = "points", severity = "warning" }]
 
 [columns.done]
 terminal = true
-entry = [{ check = "sized", severity = "error" }]
+entry = [{ test = "size", scope = "self", severity = "error" }]
 
 [nodes.unfiled]
 claim_ttl = "2h"
@@ -368,13 +344,7 @@ func TestEverySectionParses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := len(s.Checks()["sized"].Tests); got != 3 {
-		t.Errorf("sized flattens to %d tests, want ready's two and size", got)
-	}
-	if s.Checks()["sized"].Tests[0].DeclaredIn != "ready" {
-		t.Errorf("a test from an included check keeps its declaring name: got %q", s.Checks()["sized"].Tests[0].DeclaredIn)
-	}
-	if r, err := s.Table().Find(field.Leaf{}, "size"); err != nil || r.(FieldRow).Decl.Kind == nil {
+	if r, err := s.Table().Find(field.Leaf{}, "size"); err != nil || r.Decl.Kind == nil {
 		t.Errorf("a declared field is a row at its level's items: %v", err)
 	}
 	// unfiled is one section though two tables name it; the item is the other.
@@ -407,23 +377,6 @@ func TestLoadRefusesWhatTheReaderCannotRead(t *testing.T) {
 	}
 	if !strings.Contains(r.Refusals[0].Message, "upgrade") {
 		t.Errorf("the refusal names the upgrade: %q", r.Refusals[0].Message)
-	}
-}
-
-// TestChecksAndColumnsCarryTheirSeverity: a column entry naming a check gives
-// each of the check's tests the entry's severity and the check's name.
-func TestChecksAndColumnsCarryTheirSeverity(t *testing.T) {
-	text := replace("[columns.done]\nterminal = true", "[checks.ready]\ntests = [{ test = \"description\" }]\n\n[columns.done]\nterminal = true\nentry = [{ check = \"ready\", severity = \"warning\" }]")(minimal)
-	s, err := parseText(t, text)
-	if err != nil {
-		t.Fatal(err)
-	}
-	done := column(t, s.Root().Columns, "done")
-	if len(done.Entry()) != 1 {
-		t.Fatalf("done's entry = %v, want the check's one test", done.Entry())
-	}
-	if got := done.Entry()[0]; got.Severity != Warning || got.Test.DeclaredIn != "ready" {
-		t.Errorf("entry = %+v, want severity warning declared in ready", got)
 	}
 }
 
@@ -467,10 +420,10 @@ func TestTheSameNameOnTwoLevelsIsTwoFields(t *testing.T) {
 	}
 	leaf := find(t, s.Table(), field.Leaf{}, "points")
 	feature := find(t, s.Table(), field.Node{Level: level(t, 2)}, "points")
-	if _, ok := leaf.(FieldRow).Decl.Kind.(field.Number); !ok {
+	if _, ok := leaf.Decl.Kind.(field.Number); !ok {
 		t.Errorf("level 1's points = %#v, want a number", leaf)
 	}
-	if _, ok := feature.(FieldRow).Decl.Kind.(field.Enum); !ok {
+	if _, ok := feature.Decl.Kind.(field.Enum); !ok {
 		t.Errorf("level 2's points = %#v, want an enum", feature)
 	}
 	refusals := refusalsOf(t, replace("points=3", "points=2")(declared))
@@ -492,33 +445,8 @@ func TestLeafFieldBelowStatusIsOnTransition(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d := r.(FieldRow).Decl; d.Writability != field.OnTransition || d.Multi != field.One {
+	if d := r.Decl; d.Writability != field.OnTransition || d.Multi != field.One {
 		t.Errorf("status/resolution = %+v, want one value a move carries", d)
-	}
-}
-
-// TestAColumnCheckReferenceTakesNoScope: a check's tests carry their own
-// scope, so a scope on the reference is refused on a column as in a check.
-func TestAColumnCheckReferenceTakesNoScope(t *testing.T) {
-	text := replace("[columns.done]\nterminal = true", "[checks.ready]\ntests = [{ test = \"description\" }]\n\n[columns.done]\nterminal = true\nentry = [{ check = \"ready\", scope = \"ancestors\", severity = \"error\" }]")(minimal)
-	refusals := refusalsOf(t, text)
-	if len(refusals) != 1 || refusals[0].Key != "columns.done.entry[0].scope" {
-		t.Errorf("refusals = %v, want one at columns.done.entry[0].scope", refusals)
-	}
-}
-
-// TestAFaultInACheckIsNamedOnce: a check with a bad test is refused once, at
-// the test, however many checks and columns name it, and nothing that names
-// it is recorded it names no check.
-func TestAFaultInACheckIsNamedOnce(t *testing.T) {
-	text := replace("[columns.done]\nterminal = true", "[checks.a]\ntests = [{ check = \"b\" }]\n\n[checks.b]\ntests = [{ test = \"nope\" }]\n\n[columns.done]\nterminal = true\nentry = [{ check = \"b\", severity = \"error\" }]")(minimal)
-	refusals := refusalsOf(t, text)
-	if len(refusals) != 1 || refusals[0].Reason != ReasonPathUndeclared || refusals[0].Key != "checks.b.tests[0].test" {
-		t.Errorf("refusals = %v, want path-undeclared once, at checks.b.tests[0].test", refusals)
-	}
-	cycle := replace("[columns.done]", "[checks.a]\ntests = [{ check = \"b\" }]\n\n[checks.b]\ntests = [{ check = \"a\" }]\n\n[columns.done]")(minimal)
-	if refusals := refusalsOf(t, cycle); len(refusals) != 1 || refusals[0].Reason != ReasonCheckCycle {
-		t.Errorf("refusals = %v, want the cycle once", refusals)
 	}
 }
 
@@ -613,10 +541,6 @@ func TestEachFaultOnce(t *testing.T) {
 			t.Errorf("%s: refusals = %v, want wrong-type alone", name, refusals)
 		}
 	}
-	collides := replace("[columns.done]\nterminal = true", "[checks.description]\ntests = []\n\n[checks.ready]\ntests = [{ test = \"description\" }]\n\n[columns.done]\nterminal = true\nentry = [{ test = \"description\", severity = \"error\" }]")(minimal)
-	if refusals := refusalsOf(t, collides); len(refusals) != 1 || refusals[0].Reason != ReasonCheckCollides {
-		t.Errorf("a check named like a field: refusals = %v, want check-collides alone", refusals)
-	}
 	noColumns := minimal[:strings.Index(minimal, "[columns.backlog]")]
 	for _, r := range refusalsOf(t, noColumns) {
 		if r.Reason == ReasonMissingKey {
@@ -673,16 +597,6 @@ func TestAGateIsAFullVersion(t *testing.T) {
 		if refusals := refusalsOf(t, text); len(refusals) != 1 || refusals[0].Reason != ReasonBadVersion {
 			t.Errorf("min-reader-version %s: refusals = %v, want bad-version", v, refusals)
 		}
-	}
-}
-
-// TestACheckCycleNamesItsPath: a cycle through other checks names each check
-// on it.
-func TestACheckCycleNamesItsPath(t *testing.T) {
-	text := replace("[columns.done]", "[checks.a]\ntests = [{ check = \"b\" }]\n\n[checks.b]\ntests = [{ check = \"a\" }]\n\n[columns.done]")(minimal)
-	refusals := refusalsOf(t, text)
-	if len(refusals) != 1 || !strings.Contains(refusals[0].Message, "a -> b -> a") {
-		t.Errorf("refusals = %v, want one naming a -> b -> a", refusals)
 	}
 }
 

@@ -20,7 +20,6 @@ type Schema struct {
 	levels   []Level
 	table    Table
 	links    map[string]LinkType
-	checks   map[string]Check
 	root     RootFrame
 	sections map[NodeKey]Section
 }
@@ -67,20 +66,10 @@ const (
 	Warning
 )
 
-// Test is one atom and the scope it reads. DeclaredIn names the check that
-// writes it, so a failure prints under that check's name; empty means a
-// column wrote it directly.
+// Test is one atom and the scope it reads.
 type Test struct {
-	Atom       field.Atom
-	Scope      Scope
-	DeclaredIn string
-}
-
-// Check is a named list of tests, flattened: a check that names another
-// check holds that check's tests too, each keeping its own declaring name.
-type Check struct {
-	Name  string
-	Tests []Test
+	Atom  field.Atom
+	Scope Scope
 }
 
 // Requirement is one entry of a column's entry or exit list: a test with the
@@ -193,9 +182,6 @@ func (s Schema) Labels() field.Enum { return s.labels }
 
 // Links reads the link types by name.
 func (s Schema) Links() map[string]LinkType { return s.links }
-
-// Checks reads the checks by name, flattened.
-func (s Schema) Checks() map[string]Check { return s.checks }
 
 // Root reads the root frame.
 func (s Schema) Root() RootFrame { return s.root }

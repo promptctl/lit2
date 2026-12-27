@@ -112,7 +112,7 @@ func TestAPersonFilesAndWorksATicketByPath(t *testing.T) {
 		t.Errorf("get title = %q", got)
 	}
 	item := s.ok("get", id)
-	for _, line := range []string{"$ = " + id + "\n", "$/title\tHistory reads come from one store\n", "$/parent\tunfiled\n", "$/level\t2\n", "$/ready\tunmet description (ready)\n"} {
+	for _, line := range []string{"$ = " + id + "\n", "$/title\tHistory reads come from one store\n", "$/parent\tunfiled\n", "$/level\t2\n"} {
 		if !strings.Contains(item, line) {
 			t.Errorf("get %s lacks %q:\n%s", id, line, item)
 		}
@@ -152,9 +152,6 @@ func TestAPersonFilesAndWorksATicketByPath(t *testing.T) {
 	}
 	if got := s.ok("add", id+"/labels", "ready"); got != "+ "+id+"/labels/ready\n" {
 		t.Errorf("add label echoes %q", got)
-	}
-	if got := s.ok("get", id+"/ready"); got != "unmet description (ready)\n" {
-		t.Errorf("get ready = %q; want the description test unmet", got)
 	}
 	if got := s.ok("rm", id); got != id+"/deleted (unset) → true\n" {
 		t.Errorf("rm echoes %q", got)
@@ -297,15 +294,13 @@ func TestPlacementIsTheNodesAddedTo(t *testing.T) {
 	}
 	s.refused("not_on_level", "add", s1+"/children", "{title: x}")
 	s.refused("not_on_level", "get", m2q+"/status")
-	// scenarios.md §2 step 5: a label on the feature grooms its stories
+	// a label on the feature satisfies ancestor-scoped labels=ready on its stories
 	s.ok("add", m2q+"/labels", "ready")
-	if got := s.ok("get", s1+"/ready"); got != "unmet description (ready)\n" {
-		t.Errorf("a story under a ready feature reads %q; want only description unmet", got)
+	if r := s.refused("gate", "set", s1+"/status", "plan"); !strings.Contains(r.err, "description  found (none)") || strings.Contains(r.err, "labels=ready") {
+		t.Errorf("a story under a ready feature refused with %q; want only description unmet", r.err)
 	}
 	s.ok("set", s1+"/description", "what and why")
-	if got := s.ok("get", s1+"/ready"); got != "holds\n" {
-		t.Errorf("a described story under a ready feature reads %q; want holds", got)
-	}
+	s.ok("set", s1+"/status", "plan")
 	s.ok("rm", m2q)
 	if got := s.ok("get", m2q+"/children"); strings.Count(got, "\n") != 3 {
 		t.Errorf("a deleted feature's children = %q; want its three stories", got)
@@ -475,7 +470,7 @@ func TestAMoveTheGateRefusesWritesNothing(t *testing.T) {
 	story := filed(t, s.ok("add", feature+"/children", "{title: s}"))
 	for _, args := range [][]string{{"set", "--dry-run", story + "/status", "plan"}, {"set", story + "/status", "plan"}} {
 		r := s.refused("gate", args...)
-		if appends(r.event) != 0 || !strings.Contains(r.err, "description (ready)  found (none)") {
+		if appends(r.event) != 0 || !strings.Contains(r.err, "description  found (none)") {
 			t.Errorf("lit2 %q: appends %d, stderr %q", args, appends(r.event), r.err)
 		}
 		if got := r.event.Verbs.Requirements; got.Evaluated != 5 || got.Errors != 1 {

@@ -430,19 +430,18 @@ func TestTwiceIsTheRepeatersOwn(t *testing.T) {
 	}
 }
 
-// TestARemovedCommentMeetsNoTest: a check whose test reads comments holds
-// while a comment stands and is unmet once rm removes it, though get
-// still lists it.
+// TestARemovedCommentMeetsNoTest: a requirement whose test reads comments
+// holds while a comment stands and is unmet once rm removes it, though get
+// still lists it marked deleted.
 func TestARemovedCommentMeetsNoTest(t *testing.T) {
-	b := newBook(t, profile("\n[checks.discussed]\ntests = [{ test = \"comments\" }]\n"))
-	id := filed(t, b.do(verbs.Add, op("unfiled/children", "{title: f}")))
+	b := newBook(t, strings.Replace(profile(""), "[columns.done]\nterminal = true\n", "[columns.done]\nterminal = true\nentry = [{ test = \"comments\", severity = \"error\" }]\n", 1))
+	feature := filed(t, b.do(verbs.Add, op("unfiled/children", "{title: f}")))
+	id := filed(t, b.do(verbs.Add, op(feature+"/children", "{title: s}")))
+	b.do(verbs.Set, op(id+"/status", "plan"))
 	note := strings.TrimPrefix(strings.TrimSuffix(b.do(verbs.Add, op(id+"/comments", "seen")), "\n"), "+ ")
-	if got := b.get(id + "/discussed"); got != "holds\n" {
-		t.Fatalf("a commented item's check = %q; want holds", got)
-	}
 	b.do(verbs.Rm, op(note, ""))
-	if got := b.get(id + "/discussed"); got != "unmet comments (discussed)\n" {
-		t.Errorf("the check over a removed comment = %q; want it unmet", got)
+	if got := b.refusedAs("gate", verbs.Set, op(id+"/status", "done")); !strings.Contains(got, "comments  found (none)") {
+		t.Errorf("gate over a removed comment = %q; want comments unmet", got)
 	}
 	if got := b.get(id + "/comments"); !strings.HasPrefix(got, "(deleted) ") {
 		t.Errorf("the removed comment lists as %q; want it listed, marked", got)

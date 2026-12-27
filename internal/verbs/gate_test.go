@@ -30,8 +30,8 @@ func TestAMoveUnderTheDefaultProfile(t *testing.T) {
 	got := b.refusedAs("gate", verbs.Set, op(s+"/status", "plan"))
 	for _, want := range []string{
 		s + "/status backlog → plan refused by backlog/exit; nothing written\n",
-		"  error    backlog/exit  description (ready)  found (none)\n",
-		"  error    backlog/exit  labels=ready (ready)  found (none) on " + s + " and its ancestors",
+		"  error    backlog/exit  description  found (none)\n",
+		"  error    backlog/exit  labels=ready  found (none) on " + s + " and its ancestors",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("an ungroomed story's move is refused as %q; want it to hold %q", got, want)
@@ -88,7 +88,7 @@ func TestANegativeAncestorsTestNamesTheAncestorThatBrokeIt(t *testing.T) {
 	feature, s := story(t, b)
 	b.do(verbs.Add, op(feature+"/labels", "needs-design"))
 	got := b.refusedAs("gate", verbs.Set, op(s+"/status", "plan"))
-	if want := "labels!=needs-design (ready)  found needs-design on " + feature + "\n"; !strings.Contains(got+"\n", want) {
+	if want := "labels!=needs-design  found needs-design on " + feature + "\n"; !strings.Contains(got+"\n", want) {
 		t.Errorf("a story under a needs-design feature is refused as %q; want it to hold %q", got, want)
 	}
 }

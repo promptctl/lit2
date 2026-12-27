@@ -88,10 +88,9 @@ func read(w Context, a address.Address) ([]line, *refusal) {
 	case address.Whole:
 		var fields, lists []line
 		for _, r := range w.Schema().Table().Rows(a.Place) {
-			f, isField := r.(config.FieldRow)
 			var ls []line
 			var no *refusal
-			if isField && f.Decl.Multi == field.Children {
+			if r.Decl.Multi == field.Children {
 				ls, no = tree(w, a.Node, base, r.Path())
 			} else {
 				ls, no = rowLines(w, a, base, r.Path(), r)
@@ -99,7 +98,7 @@ func read(w Context, a address.Address) ([]line, *refusal) {
 			if no != nil {
 				return nil, no
 			}
-			if isField && f.Decl.Multi == field.Elements {
+			if r.Decl.Multi == field.Elements {
 				lists = append(lists, ls...)
 			} else {
 				fields = append(fields, ls...)
@@ -109,7 +108,7 @@ func read(w Context, a address.Address) ([]line, *refusal) {
 	case address.Field:
 		return rowLines(w, a, strings.TrimSuffix(base, "/"+string(t.Path)), t.Path, t.Row)
 	case address.Member:
-		members, _ := Read(w, a.Node, t.Path, config.FieldRow{At: t.Path, Decl: t.Decl}) // a set reads no status
+		members, _ := Read(w, a.Node, t.Path, config.Row{At: t.Path, Decl: t.Decl}) // a set reads no status
 		if slices.Contains(members, t.Name.String()) {
 			return []line{{at: base, value: t.Name.String()}}, nil
 		}
@@ -125,21 +124,19 @@ func read(w Context, a address.Address) ([]line, *refusal) {
 // list's elements each at its own key.
 func rowLines(w Context, a address.Address, node string, path field.Path, r config.Row) ([]line, *refusal) {
 	at := node + "/" + string(path)
-	if f, ok := r.(config.FieldRow); ok && f.Decl.Multi == field.Elements {
+	if r.Decl.Multi == field.Elements {
 		var out []line
 		for _, e := range elements(w.item(a.Node.(address.Item).ID), events.MustName(string(path))) {
 			out = append(out, line{at: at + "/" + e.key, value: e.line()})
 		}
 		return out, nil
 	}
-	if f, ok := r.(config.FieldRow); ok {
-		if _, status := f.Decl.Kind.(field.Column); status {
-			c, err := w.Column(a.Node.(address.Item).ID) // only a leaf has a status
-			if err != nil {
-				return nil, refuse("configuration", "%v", err)
-			}
-			return []line{{at: at, value: column(c)}}, nil
+	if _, status := r.Decl.Kind.(field.Column); status {
+		c, err := w.Column(a.Node.(address.Item).ID) // only a leaf has a status
+		if err != nil {
+			return nil, refuse("configuration", "%v", err)
 		}
+		return []line{{at: at, value: column(c)}}, nil
 	}
 	values, err := Read(w, a.Node, path, r)
 	if err != nil {

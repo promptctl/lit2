@@ -38,7 +38,7 @@ type Facts struct {
 // Counts is how many of each declaration the version holds. Columns and
 // requirements count the root's and every section's.
 type Counts struct {
-	Levels, Columns, Labels, Requirements, Checks, Links, Sections int
+	Levels, Columns, Labels, Requirements, Links, Sections int
 }
 
 // Facts reads a version's facts for the command event.
@@ -65,7 +65,6 @@ func (s Schema) Facts() Facts {
 			Columns:      cols,
 			Labels:       len(s.labels.Values()),
 			Requirements: reqs,
-			Checks:       len(s.checks),
 			Links:        len(s.links),
 			Sections:     len(s.sections),
 		},
